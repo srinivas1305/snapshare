@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { getOccasionAccess } from '@/lib/occasion-access';
+import { isValidFaceNetVector } from '@/lib/face-vector';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,13 +38,15 @@ export async function POST(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
+    const validFaces = faces.filter((f: any) => isValidFaceNetVector(f?.descriptor));
+
     await prisma.faceDescriptor.deleteMany({
       where: { photoId },
     });
 
-    if (faces.length > 0) {
+    if (validFaces.length > 0) {
       await prisma.faceDescriptor.createMany({
-        data: faces.map((face: any) => ({
+        data: validFaces.map((face: any) => ({
           descriptor: JSON.stringify(face.descriptor),
           x: Number(face.box?.x ?? 0),
           y: Number(face.box?.y ?? 0),
@@ -60,8 +63,8 @@ export async function POST(
     });
 
     return NextResponse.json({
-      message: `Indexed ${faces.length} face(s)`,
-      faceCount: faces.length,
+      message: `Indexed ${validFaces.length} face(s)`,
+      faceCount: validFaces.length,
     });
   } catch (error) {
     console.error('Error updating faces:', error);

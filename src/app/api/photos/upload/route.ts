@@ -3,8 +3,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { savePhoto } from '@/lib/storage';
-import { extractFaces } from '@/lib/face-recognition';
 import { getOccasionAccess } from '@/lib/occasion-access';
+import { isValidFaceNetVector } from '@/lib/face-vector';
 
 const MAX_FILE_SIZE = parseInt(process.env.MAX_FILE_SIZE || '52428800'); // 50MB
 
@@ -27,7 +27,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No files provided' }, { status: 400 });
     }
 
-    // Verify user is occasion owner or accepted collaborator
     const access = await getOccasionAccess(occasionId, session.user.id, session.user.email);
     if (!access) {
       return NextResponse.json({ error: 'Occasion not found' }, { status: 404 });
@@ -67,15 +66,18 @@ export async function POST(request: NextRequest) {
         });
 
         const clientFacesJson = (formData.get(`faces_${file.name}`) || formData.get('faces')) as string;
-        let clientProcessed = false;
 
         if (clientFacesJson) {
           try {
             const faces = JSON.parse(clientFacesJson);
             if (Array.isArray(faces)) {
-              if (faces.length > 0) {
+              const validFaces = faces.filter((f: any) =>
+                isValidFaceNetVector(f?.descriptor)
+              );
+
+              if (validFaces.length > 0) {
                 await prisma.faceDescriptor.createMany({
-                  data: faces.map((face: any) => ({
+                  data: validFaces.map((face: any) => ({
                     descriptor: JSON.stringify(face.descriptor),
                     x: Number(face.box?.x ?? 0),
                     y: Number(face.box?.y ?? 0),
@@ -85,22 +87,18 @@ export async function POST(request: NextRequest) {
                   })),
                 });
               }
+
               await prisma.photo.update({
                 where: { id: photo.id },
                 data: { faceProcessed: true },
               });
-              clientProcessed = true;
             }
           } catch (err) {
             console.error('Failed to save client faces:', err);
           }
         }
-
-        if (!clientProcessed) {
-          processFaces(photo.id, buffer).catch((err) =>
-            console.error(`Face processing failed for ${photo.id}:`, err)
-          );
-        }
+        // If browser face extraction wasn't sent, leave faceProcessed=false so
+        // the photographer can re-index with SSD MobileNet instead of storing RGB heuristics.
 
         uploadedPhotos.push(photo);
       } catch (error) {
@@ -117,29 +115,5 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('Upload error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
-
-async function processFaces(photoId: string, imageBuffer: Buffer) {
-  try {
-    const faces = await extractFaces(imageBuffer);
-    if (faces.length > 0) {
-      await prisma.faceDescriptor.createMany({
-        data: faces.map((face) => ({
-          descriptor: JSON.stringify(face.descriptor),
-          x: face.box.x,
-          y: face.box.y,
-          width: face.box.width,
-          height: face.box.height,
-          photoId,
-        })),
-      });
-    }
-    await prisma.photo.update({
-      where: { id: photoId },
-      data: { faceProcessed: true },
-    });
-  } catch (error) {
-    console.error(`Face processing error for photo ${photoId}:`, error);
   }
 }

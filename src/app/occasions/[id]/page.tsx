@@ -170,9 +170,10 @@ export default function OccasionPage() {
         const loaded = await new Promise<boolean>((resolve) => {
           img.onload = () => resolve(true);
           img.onerror = () => resolve(false);
+          // Scan original uncropped photo so edge & group faces are preserved
           img.src = `/api/photos/serve?path=${encodeURIComponent(
-            photo.thumbnailPath || photo.originalPath
-          )}`;
+            photo.originalPath
+          )}&type=original`;
         });
         if (!loaded) continue;
         const faces = await detectAllFacesInImage(img);

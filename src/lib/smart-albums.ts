@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma';
+import { euclideanDistance, isValidFaceNetVector } from '@/lib/face-vector';
 
 export interface SmartAlbumPerson {
   id: string;
@@ -28,16 +29,6 @@ export interface SmartAlbumsPayload {
   totalFaceCount: number;
 }
 
-function euclideanDistance(a: number[], b: number[]): number {
-  if (a.length !== b.length) return Infinity;
-  let sum = 0;
-  for (let i = 0; i < a.length; i++) {
-    const diff = a[i] - b[i];
-    sum += diff * diff;
-  }
-  return Math.sqrt(sum);
-}
-
 function averageDescriptor(vectors: number[][]): number[] {
   if (vectors.length === 0) return [];
   const len = vectors[0].length;
@@ -53,10 +44,6 @@ function averageDescriptor(vectors: number[][]): number[] {
   return avg;
 }
 
-/**
- * Group an occasion's photos into Smart Albums using stored 128-d FaceNet embeddings,
- * saved custom person names, and composition heuristics (Portraits vs Group Shots).
- */
 export async function buildSmartAlbums(occasionId: string): Promise<SmartAlbumsPayload> {
   const [photos, savedAlbums] = await Promise.all([
     prisma.photo.findMany({
@@ -96,11 +83,15 @@ export async function buildSmartAlbums(occasionId: string): Promise<SmartAlbumsP
   }
 
   const allFaces: ParsedFace[] = [];
+  const validFacesPerPhoto = new Map<string, number>();
+
   for (const photo of photos) {
+    let validCount = 0;
     for (const fd of photo.faceDescriptors) {
       try {
-        const vec = JSON.parse(fd.descriptor) as number[];
-        if (Array.isArray(vec) && vec.length === 128) {
+        const vec = JSON.parse(fd.descriptor);
+        if (isValidFaceNetVector(vec)) {
+          validCount++;
           allFaces.push({
             id: fd.id,
             photoId: photo.id,
@@ -113,6 +104,7 @@ export async function buildSmartAlbums(occasionId: string): Promise<SmartAlbumsP
         // Ignore malformed descriptors
       }
     }
+    validFacesPerPhoto.set(photo.id, validCount);
   }
 
   interface Cluster {
@@ -125,18 +117,17 @@ export async function buildSmartAlbums(occasionId: string): Promise<SmartAlbumsP
   }
 
   const clusters: Cluster[] = [];
-  const ASSIGN_THRESHOLD = 0.56;
+  const ASSIGN_THRESHOLD = 0.54;
 
-  // 1. Seed clusters from saved named SmartAlbums first
   for (const saved of savedAlbums) {
     let centroid: number[] | null = null;
     if (saved.centroidDescriptor) {
       try {
-        const parsed = JSON.parse(saved.centroidDescriptor) as number[];
-        if (Array.isArray(parsed) && parsed.length === 128) {
-          centroid = parsed;
-        }
-      } catch { /* ignore */ }
+        const parsed = JSON.parse(saved.centroidDescriptor);
+        if (isValidFaceNetVector(parsed)) centroid = parsed;
+      } catch {
+        /* ignore */
+      }
     }
     if (!centroid && saved.faceDescriptorId) {
       const refFace = allFaces.find((f) => f.id === saved.faceDescriptorId);
@@ -155,7 +146,6 @@ export async function buildSmartAlbums(occasionId: string): Promise<SmartAlbumsP
     }
   }
 
-  // Sort faces largest-first so clear front-facing portraits seed clean centroids
   const sortedFaces = [...allFaces].sort((a, b) => b.area - a.area);
 
   for (const face of sortedFaces) {
@@ -163,7 +153,6 @@ export async function buildSmartAlbums(occasionId: string): Promise<SmartAlbumsP
     let bestDist = Infinity;
 
     for (const cluster of clusters) {
-      // Avoid putting two different faces from the exact same photo into one person cluster
       if (cluster.photoIds.has(face.photoId)) continue;
       const dist = euclideanDistance(face.vec, cluster.centroid);
       if (dist <= ASSIGN_THRESHOLD && dist < bestDist) {
@@ -175,7 +164,6 @@ export async function buildSmartAlbums(occasionId: string): Promise<SmartAlbumsP
     if (bestCluster) {
       bestCluster.faces.push(face);
       bestCluster.photoIds.add(face.photoId);
-      // Keep named centroids stable unless unseeded, refine auto centroids
       if (!bestCluster.isNamed) {
         bestCluster.centroid = averageDescriptor(bestCluster.faces.map((f) => f.vec));
       }
@@ -191,9 +179,9 @@ export async function buildSmartAlbums(occasionId: string): Promise<SmartAlbumsP
     }
   }
 
-  // Filter: keep all named clusters with >=1 photo, plus auto clusters with >=2 photos
-  // If no auto cluster has >=2 photos yet (small event), keep top distinct single-face clusters
-  const multiPhotoClusters = clusters.filter((c) => c.isNamed ? c.photoIds.size > 0 : c.photoIds.size >= 2);
+  const multiPhotoClusters = clusters.filter((c) =>
+    c.isNamed ? c.photoIds.size > 0 : c.photoIds.size >= 2
+  );
   const selectedClusters =
     multiPhotoClusters.length > 0
       ? multiPhotoClusters
@@ -209,7 +197,6 @@ export async function buildSmartAlbums(occasionId: string): Promise<SmartAlbumsP
 
   for (const cluster of selectedClusters.slice(0, 16)) {
     if (cluster.faces.length === 0) continue;
-    // Choose the largest/clearest face crop as cover portrait
     const coverFace = [...cluster.faces].sort((a, b) => b.area - a.area)[0];
     const coverPhoto = photoMap.get(coverFace.photoId);
     if (!coverPhoto) continue;
@@ -230,15 +217,17 @@ export async function buildSmartAlbums(occasionId: string): Promise<SmartAlbumsP
     });
   }
 
-  // Curated smart categories from face counts
   const portraitIds = photos
-    .filter((p) => p.faceDescriptors.length === 1 || p.faceDescriptors.length === 2)
+    .filter((p) => {
+      const c = validFacesPerPhoto.get(p.id) || 0;
+      return c === 1 || c === 2;
+    })
     .map((p) => p.id);
   const groupIds = photos
-    .filter((p) => p.faceDescriptors.length >= 3)
+    .filter((p) => (validFacesPerPhoto.get(p.id) || 0) >= 3)
     .map((p) => p.id);
   const scenicIds = photos
-    .filter((p) => p.faceProcessed && p.faceDescriptors.length === 0)
+    .filter((p) => p.faceProcessed && (validFacesPerPhoto.get(p.id) || 0) === 0)
     .map((p) => p.id);
 
   const categories: SmartAlbumCategory[] = [];

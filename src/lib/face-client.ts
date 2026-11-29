@@ -1,11 +1,11 @@
 /**
  * Client-Side Face Recognition using face-api.js
- * Runs 100% inside the user's browser using WebGL / WASM.
- * 
- * Uses:
- * - TinyFaceDetector / SSD MobileNet v1 for face detection
- * - FaceLandmark68Net for 68-point facial landmark alignment
- * - FaceRecognitionNet (ResNet-34) for generating true 128-d FaceNet embeddings
+ * Runs inside the browser via WebGL / WASM.
+ *
+ * Uses the high-accuracy model suite in /public/models:
+ * - SsdMobilenetv1 for multi-scale face detection (far better recall on group shots)
+ * - FaceLandmark68Net (full 68-point alignment) for precise face normalization
+ * - FaceRecognitionNet (ResNet-34) for 128-d FaceNet embeddings
  */
 
 declare global {
@@ -22,9 +22,12 @@ export async function loadFaceApiScript(): Promise<void> {
   if (window.faceapi) return;
 
   return new Promise((resolve, reject) => {
-    // Check if already in DOM
     const existing = document.querySelector('script[src="/face-api.min.js"]');
     if (existing) {
+      if (window.faceapi) {
+        resolve();
+        return;
+      }
       existing.addEventListener('load', () => resolve());
       existing.addEventListener('error', (e) => reject(e));
       return;
@@ -34,37 +37,45 @@ export async function loadFaceApiScript(): Promise<void> {
     script.src = '/face-api.min.js';
     script.async = true;
     script.onload = () => resolve();
-    script.onerror = (err) => reject(new Error('Failed to load /face-api.min.js: ' + err));
+    script.onerror = (err) =>
+      reject(new Error('Failed to load /face-api.min.js: ' + err));
     document.head.appendChild(script);
   });
 }
 
-export async function loadFaceModels(onProgress?: (text: string) => void): Promise<void> {
+export async function loadFaceModels(
+  onProgress?: (text: string) => void
+): Promise<void> {
   if (typeof window === 'undefined') return;
   if (modelsLoaded) return;
   if (loadPromise) return loadPromise;
 
   loadPromise = (async () => {
-    onProgress?.('Loading face recognition library...');
-    await loadFaceApiScript();
+    try {
+      onProgress?.('Loading face engine...');
+      await loadFaceApiScript();
 
-    const faceapi = window.faceapi;
-    if (!faceapi) {
-      throw new Error('face-api.js failed to initialize');
+      const faceapi = window.faceapi;
+      if (!faceapi) {
+        throw new Error('face-api.js failed to initialize');
+      }
+
+      onProgress?.('Loading SSD MobileNet & landmark models...');
+      const MODEL_URL = '/models';
+
+      await Promise.all([
+        faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+      ]);
+
+      modelsLoaded = true;
+      onProgress?.('Face recognition ready');
+    } catch (err) {
+      // Allow retries if initial load failed transiently
+      loadPromise = null;
+      throw err;
     }
-
-    onProgress?.('Loading AI neural network models...');
-    const MODEL_URL = '/models';
-
-    // Load TinyFaceDetector, Landmarks, and Face Recognition Net
-    await Promise.all([
-      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-      faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL),
-      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
-    ]);
-
-    modelsLoaded = true;
-    onProgress?.('AI models loaded successfully');
   })();
 
   return loadPromise;
@@ -72,6 +83,7 @@ export async function loadFaceModels(onProgress?: (text: string) => void): Promi
 
 export interface DetectedFace {
   descriptor: number[];
+  confidence?: number;
   box: {
     x: number;
     y: number;
@@ -81,8 +93,42 @@ export interface DetectedFace {
 }
 
 /**
- * Detect all faces in an image element or canvas.
- * Returns array of detected faces with 128-d embeddings and bounding boxes.
+ * Draw an image/video/canvas onto an offscreen canvas bounded to maxDim on its longest side.
+ * Prevents WebGL max-texture-size failures on high-res DSLR uploads while preserving detail.
+ */
+function prepareDetectionCanvas(
+  source: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement,
+  maxDim: number = 1600
+): HTMLCanvasElement {
+  const srcWidth =
+    (source as HTMLVideoElement).videoWidth ||
+    (source as HTMLImageElement).naturalWidth ||
+    source.width ||
+    640;
+  const srcHeight =
+    (source as HTMLVideoElement).videoHeight ||
+    (source as HTMLImageElement).naturalHeight ||
+    source.height ||
+    480;
+
+  const scale = Math.min(1, maxDim / Math.max(srcWidth, srcHeight));
+  const targetWidth = Math.max(1, Math.round(srcWidth * scale));
+  const targetHeight = Math.max(1, Math.round(srcHeight * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.drawImage(source, 0, 0, targetWidth, targetHeight);
+  }
+  return canvas;
+}
+
+/**
+ * Detect all faces in an event photo using SsdMobilenetv1 + full 68-point landmarks.
+ * Returns normalized bounding boxes (0..1) and 128-d FaceNet descriptors.
  */
 export async function detectAllFacesInImage(
   imageSource: HTMLImageElement | HTMLCanvasElement
@@ -90,23 +136,25 @@ export async function detectAllFacesInImage(
   await loadFaceModels();
   const faceapi = window.faceapi;
 
-  const width = imageSource.width || 640;
-  const height = imageSource.height || 480;
+  const canvas = prepareDetectionCanvas(imageSource, 1600);
+  const width = canvas.width;
+  const height = canvas.height;
 
-  const options = new faceapi.TinyFaceDetectorOptions({
-    inputSize: 416,
-    scoreThreshold: 0.35,
+  const options = new faceapi.SsdMobilenetv1Options({
+    minConfidence: 0.42,
+    maxResults: 40,
   });
 
   const detections = await faceapi
-    .detectAllFaces(imageSource, options)
-    .withFaceLandmarks(true)
+    .detectAllFaces(canvas, options)
+    .withFaceLandmarks(false)
     .withFaceDescriptors();
 
   return detections.map((det: any) => {
     const box = det.detection.box;
     return {
       descriptor: Array.from(det.descriptor),
+      confidence: Number(det.detection.score?.toFixed(3) ?? 0),
       box: {
         x: Math.max(0, box.x / width),
         y: Math.max(0, box.y / height),
@@ -118,8 +166,8 @@ export async function detectAllFacesInImage(
 }
 
 /**
- * Detect a single face from camera video or selfie canvas.
- * Returns the face embedding or null if no face is detected.
+ * Detect the primary foreground face from a camera canvas, video stream, or uploaded selfie.
+ * Selects the largest high-confidence face so background passersby don't hijack a selfie.
  */
 export async function detectSingleFace(
   source: HTMLVideoElement | HTMLCanvasElement | HTMLImageElement
@@ -127,24 +175,33 @@ export async function detectSingleFace(
   await loadFaceModels();
   const faceapi = window.faceapi;
 
-  const width = (source as any).videoWidth || source.width || 640;
-  const height = (source as any).videoHeight || source.height || 480;
+  const canvas = prepareDetectionCanvas(source, 1024);
+  const width = canvas.width;
+  const height = canvas.height;
 
-  const options = new faceapi.TinyFaceDetectorOptions({
-    inputSize: 320,
-    scoreThreshold: 0.4,
+  const options = new faceapi.SsdMobilenetv1Options({
+    minConfidence: 0.45,
+    maxResults: 10,
   });
 
-  const detection = await faceapi
-    .detectSingleFace(source, options)
-    .withFaceLandmarks(true)
-    .withFaceDescriptor();
+  const detections = await faceapi
+    .detectAllFaces(canvas, options)
+    .withFaceLandmarks(false)
+    .withFaceDescriptors();
 
-  if (!detection) return null;
+  if (!detections || detections.length === 0) return null;
 
-  const box = detection.detection.box;
+  // Prefer the most prominent foreground face (area * confidence)
+  const best = [...detections].sort((a: any, b: any) => {
+    const areaA = a.detection.box.width * a.detection.box.height * (a.detection.score || 1);
+    const areaB = b.detection.box.width * b.detection.box.height * (b.detection.score || 1);
+    return areaB - areaA;
+  })[0];
+
+  const box = best.detection.box;
   return {
-    descriptor: Array.from(detection.descriptor),
+    descriptor: Array.from(best.descriptor),
+    confidence: Number(best.detection.score?.toFixed(3) ?? 0),
     box: {
       x: Math.max(0, box.x / width),
       y: Math.max(0, box.y / height),
@@ -155,7 +212,7 @@ export async function detectSingleFace(
 }
 
 /**
- * Helper to load an image file into an HTMLImageElement for face extraction
+ * Load an image File into an HTMLImageElement (honors EXIF orientation in modern browsers).
  */
 export function fileToImageElement(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
