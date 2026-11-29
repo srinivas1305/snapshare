@@ -19,7 +19,7 @@ from app.core.deps import (
     sync_user_collaborations,
     to_iso,
 )
-from app.core.security import generate_access_code
+from app.core.security import create_studio_media_token, generate_access_code
 from app.core.storage import storage
 from app.domains.occasions.schemas import (
     CollaborationActionRequest,
@@ -40,7 +40,12 @@ ALLOWED_LOGO_TYPES = {"image/png", "image/jpeg", "image/jpg", "image/webp"}
 MAX_LOGO_BYTES = 5 * 1024 * 1024  # 5 MB
 
 
-def _serialize_occasion(occasion: Occasion, role: str, db: Session) -> OccasionSummary:
+def _serialize_occasion(
+    occasion: Occasion,
+    role: str,
+    acting_user_id: str,
+    db: Session,
+) -> OccasionSummary:
     photo_count = (
         db.scalar(select(func.count(Photo.id)).where(Photo.occasionId == occasion.id)) or 0
     )
@@ -82,6 +87,7 @@ def _serialize_occasion(occasion: Occasion, role: str, db: Session) -> OccasionS
         photoCount=int(photo_count),
         faceProcessedCount=int(face_processed_count),
         collaboratorCount=int(collab_count),
+        mediaToken=create_studio_media_token(occasion.id, acting_user_id),
         createdAt=to_iso(occasion.createdAt) or "",
         updatedAt=to_iso(occasion.updatedAt) or "",
     )
@@ -130,9 +136,9 @@ def list_occasions(
             ).all()
         )
 
-    result = [_serialize_occasion(occ, "OWNER", db) for occ in owned]
+    result = [_serialize_occasion(occ, "OWNER", current_user.id, db) for occ in owned]
     result.extend(
-        _serialize_occasion(occ, collab_role_by_occasion.get(occ.id, "EDITOR"), db)
+        _serialize_occasion(occ, collab_role_by_occasion.get(occ.id, "EDITOR"), current_user.id, db)
         for occ in shared
     )
     result.sort(key=lambda item: item.createdAt, reverse=True)
@@ -161,7 +167,7 @@ def create_occasion(
     db.add(occasion)
     db.commit()
     db.refresh(occasion)
-    return _serialize_occasion(occasion, "OWNER", db)
+    return _serialize_occasion(occasion, "OWNER", current_user.id, db)
 
 
 @router.get("/occasions/{occasion_id}", response_model=OccasionSummary)
@@ -172,7 +178,7 @@ def get_occasion(
 ) -> OccasionSummary:
     """Fetch full details and statistics for an accessible occasion."""
     access = require_occasion_access(occasion_id, current_user, db)
-    return _serialize_occasion(access.occasion, access.role, db)
+    return _serialize_occasion(access.occasion, access.role, current_user.id, db)
 
 
 @router.patch("/occasions/{occasion_id}", response_model=OccasionSummary)
@@ -224,7 +230,7 @@ def update_occasion(
 
     db.commit()
     db.refresh(occ)
-    return _serialize_occasion(occ, access.role, db)
+    return _serialize_occasion(occ, access.role, current_user.id, db)
 
 
 @router.delete("/occasions/{occasion_id}")

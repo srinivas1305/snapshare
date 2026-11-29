@@ -50,6 +50,7 @@ class OccasionSummary(BaseModel):
     photoCount: int
     faceProcessedCount: int
     collaboratorCount: int
+    mediaToken: str | None = None
     createdAt: str
     updatedAt: str
 

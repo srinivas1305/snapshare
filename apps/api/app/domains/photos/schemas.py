@@ -33,6 +33,7 @@ class OccasionPhotoListResponse(BaseModel):
     total: int
     indexedCount: int
     unindexedCount: int
+    mediaToken: str | None = None
 
 
 class UploadErrorItem(BaseModel):
@@ -43,6 +44,7 @@ class UploadErrorItem(BaseModel):
 class BatchUploadResponse(BaseModel):
     uploaded: list[PhotoPublic]
     errors: list[UploadErrorItem]
+    mediaToken: str | None = None
 
 
 class PresignItemRequest(BaseModel):

@@ -15,7 +15,11 @@ from app.core.deps import (
     require_occasion_access,
     to_iso,
 )
-from app.core.security import verify_photo_access_token
+from app.core.security import (
+    create_studio_media_token,
+    verify_photo_access_token,
+    verify_studio_media_token,
+)
 from app.core.storage import storage
 from app.domains.photos.schemas import (
     ALLOWED_PHOTO_MIME_TYPES,
@@ -113,6 +117,7 @@ def list_occasion_photos(
         total=int(total),
         indexedCount=int(indexed_count),
         unindexedCount=max(0, int(total) - int(indexed_count)),
+        mediaToken=create_studio_media_token(occasion_id, current_user.id),
     )
 
 
@@ -178,6 +183,7 @@ async def upload_photos_multipart(
     return BatchUploadResponse(
         uploaded=[serialize_photo(photo, 0) for photo in uploaded],
         errors=errors,
+        mediaToken=create_studio_media_token(occasion_id, current_user.id),
     )
 
 
@@ -280,6 +286,7 @@ def complete_presigned_uploads(
     return BatchUploadResponse(
         uploaded=[serialize_photo(photo, 0) for photo in uploaded],
         errors=errors,
+        mediaToken=create_studio_media_token(occasion_id, current_user.id),
     )
 
 
@@ -350,10 +357,15 @@ def serve_photo(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found")
 
     authorized = False
-    if (
-        current_user is not None and get_occasion_access(photo.occasionId, current_user.id, db)
-    ) or (token and verify_photo_access_token(token, photo.occasionId, photo_id) is not None):
+    if current_user is not None and get_occasion_access(photo.occasionId, current_user.id, db):
         authorized = True
+    elif token:
+        if verify_photo_access_token(token, photo.occasionId, photo_id) is not None:
+            authorized = True
+        else:
+            studio_user_id = verify_studio_media_token(token, photo.occasionId)
+            if studio_user_id and get_occasion_access(photo.occasionId, studio_user_id, db):
+                authorized = True
 
     if not authorized:
         raise HTTPException(

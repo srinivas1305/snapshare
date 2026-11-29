@@ -1,0 +1,318 @@
+import type { SensitivityLevel } from '@snapshare/shared';
+
+export interface UserPublic {
+  id: string;
+  email: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface AuthTokenResponse {
+  user: UserPublic;
+  accessToken: string;
+  refreshToken: string;
+  tokenType: string;
+  expiresIn: number;
+}
+
+export interface OccasionSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  date: string;
+  accessCode: string;
+  isActive: boolean;
+  brandName: string | null;
+  accentColor: string;
+  logoUrl: string | null;
+  photographerBio: string | null;
+  slideshowEnabled: boolean;
+  slideshowInterval: number;
+  userId: string;
+  role: 'OWNER' | 'EDITOR';
+  isOwner: boolean;
+  photoCount: number;
+  faceProcessedCount: number;
+  collaboratorCount: number;
+  mediaToken?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OccasionCreateInput {
+  name: string;
+  description?: string | null;
+  date: string;
+  brandName?: string | null;
+  accentColor?: string;
+  photographerBio?: string | null;
+  slideshowEnabled?: boolean;
+  slideshowInterval?: number;
+}
+
+export interface OccasionUpdateInput {
+  name?: string;
+  description?: string | null;
+  date?: string;
+  isActive?: boolean;
+  brandName?: string | null;
+  accentColor?: string;
+  photographerBio?: string | null;
+  slideshowEnabled?: boolean;
+  slideshowInterval?: number;
+}
+
+export interface OccasionQrResponse {
+  accessCode: string;
+  guestUrl: string;
+  qrDataUrl: string;
+}
+
+export interface CollaboratorPublic {
+  id: string;
+  occasionId: string;
+  userId: string | null;
+  invitedEmail: string;
+  role: string;
+  status: string;
+  userName: string | null;
+  createdAt: string;
+}
+
+export interface CollaborationInviteItem {
+  id: string;
+  occasionId: string;
+  occasionName: string;
+  occasionDate: string;
+  accessCode: string;
+  ownerName: string;
+  ownerEmail: string;
+  role: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface PhotoPublic {
+  id: string;
+  fileName: string;
+  fileSize: number;
+  mimeType: string;
+  width: number | null;
+  height: number | null;
+  faceProcessed: boolean;
+  faceCount: number;
+  occasionId: string;
+  uploadedById: string;
+  thumbnailUrl: string;
+  serveUrl: string;
+  createdAt: string;
+}
+
+export interface OccasionPhotoListResponse {
+  photos: PhotoPublic[];
+  total: number;
+  indexedCount: number;
+  unindexedCount: number;
+  mediaToken?: string | null;
+}
+
+export interface UploadErrorItem {
+  fileName: string;
+  error: string;
+}
+
+export interface BatchUploadResponse {
+  uploaded: PhotoPublic[];
+  errors: UploadErrorItem[];
+  mediaToken?: string | null;
+}
+
+export interface PresignTarget {
+  fileName: string;
+  key: string;
+  uploadUrl: string;
+  method: string;
+  headers: Record<string, string>;
+  expiresIn: number;
+}
+
+export interface PresignBatchResponse {
+  targets: PresignTarget[];
+}
+
+export interface BulkDeleteResponse {
+  deletedCount: number;
+  deletedIds: string[];
+}
+
+export interface FaceBoxInput {
+  descriptor: number[];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface SaveFacesResponse {
+  photoId: string;
+  faceProcessed: boolean;
+  savedCount: number;
+}
+
+export interface MatchedPhotoItem {
+  id: string;
+  fileName: string;
+  width: number | null;
+  height: number | null;
+  distance: number;
+  confidence: number;
+  thumbnailUrl: string;
+  serveUrl: string;
+  createdAt: string;
+}
+
+export interface FaceMatchResponse {
+  occasionId: string;
+  sensitivity: SensitivityLevel;
+  threshold: number;
+  matchToken: string;
+  indexedPhotoCount: number;
+  totalPhotoCount: number;
+  matches: MatchedPhotoItem[];
+}
+
+export interface SmartAlbumPublic {
+  id: string;
+  occasionId: string;
+  name: string;
+  type: string;
+  coverPhotoId: string | null;
+  coverUrl: string | null;
+  photoCount: number;
+  photoIds: string[];
+  createdAt: string;
+}
+
+export interface GalleryPhotoItem {
+  id: string;
+  fileName: string;
+  width: number | null;
+  height: number | null;
+  thumbnailUrl: string;
+  serveUrl: string;
+  createdAt: string;
+}
+
+export interface GalleryResponse {
+  id: string;
+  name: string;
+  description: string | null;
+  date: string;
+  accessCode: string;
+  isActive: boolean;
+  brandName: string | null;
+  accentColor: string;
+  logoUrl: string | null;
+  photographerBio: string | null;
+  slideshowEnabled: boolean;
+  slideshowInterval: number;
+  photoCount: number;
+  faceProcessedCount: number;
+  slideshowToken: string | null;
+  photos: GalleryPhotoItem[];
+}
+
+export type EventType =
+  | 'GALLERY_VIEW'
+  | 'PHOTO_VIEW'
+  | 'DOWNLOAD'
+  | 'FACE_MATCH'
+  | 'QR_SCAN'
+  | 'SHARE'
+  | 'DELIVERY';
+
+export interface DeliveryCreateResponse {
+  deliveryId: string;
+  channel: 'EMAIL' | 'WHATSAPP';
+  status: string;
+  photoCount: number;
+  deliveryUrl: string;
+  deliveryToken: string;
+  whatsappUrl: string | null;
+  mailtoUrl: string | null;
+}
+
+export interface DeliveryPackResponse {
+  id: string;
+  channel: string;
+  status: string;
+  createdAt: string;
+  sentAt: string | null;
+  accessToken: string;
+  occasion: {
+    id: string;
+    name: string;
+    date: string;
+    accessCode: string;
+    brandName: string | null;
+    accentColor: string;
+    logoUrl: string | null;
+    photographerBio: string | null;
+  };
+  photos: Array<{
+    id: string;
+    fileName: string;
+    width: number | null;
+    height: number | null;
+    thumbnailUrl: string;
+    serveUrl: string;
+  }>;
+}
+
+export interface OccasionAnalyticsResponse {
+  occasionId: string;
+  occasionName: string;
+  mediaToken?: string | null;
+  totalPhotos: number;
+  indexedPhotos: number;
+  totalFaces: number;
+  totalStorageBytes: number;
+  smartAlbumCount: number;
+  deliveryCount: number;
+  uniqueVisitors: number;
+  galleryViews: number;
+  photoViews: number;
+  downloads: number;
+  faceMatches: number;
+  qrScans: number;
+  shares: number;
+  dailyActivity: Array<{
+    date: string;
+    galleryViews: number;
+    photoViews: number;
+    downloads: number;
+    faceMatches: number;
+    shares: number;
+  }>;
+  topPhotos: Array<{
+    photoId: string;
+    fileName: string;
+    thumbnailUrl: string;
+    views: number;
+    downloads: number;
+    totalScore: number;
+  }>;
+  contributors: Array<{
+    userId: string;
+    name: string;
+    email: string;
+    photoCount: number;
+    totalBytes: number;
+  }>;
+  recentEvents: Array<{
+    id: string;
+    eventType: string;
+    photoId: string | null;
+    createdAt: string;
+  }>;
+}

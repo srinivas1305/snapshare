@@ -55,8 +55,17 @@ __pycache__/
 *$py.class
 .pytest_cache/
 .ruff_cache/
+apps/api/tests/*.db
 apps/api/*.db
 apps/api/*.db-journal
 apps/api/.env
 apps/api/.env.*
 !apps/api/.env.example
+
+# react web (apps/web)
+apps/web/node_modules/
+apps/web/dist/
+apps/web/.env
+apps/web/.env.*
+!apps/web/.env.example
+packages/*/dist/

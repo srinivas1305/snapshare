@@ -1,0 +1,882 @@
+import type { PhotoPublic, SmartAlbumPublic } from '@snapshare/api-client';
+import { formatBytes, formatEventDate } from '@snapshare/shared';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  BarChart3,
+  CheckSquare,
+  Copy,
+  Download,
+  ExternalLink,
+  Images,
+  Palette,
+  QrCode,
+  RefreshCw,
+  ScanFace,
+  Sparkles,
+  Trash2,
+  Upload,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import AnalyticsPanel from '@/components/AnalyticsPanel';
+import BrandMark from '@/components/BrandMark';
+import PhotoUploader from '@/components/PhotoUploader';
+import SmartAlbumsSection from '@/components/SmartAlbumsSection';
+import { useBackgroundFaceIndexer } from '@/hooks/useBackgroundFaceIndexer';
+import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
+
+type StudioTab = 'catalog' | 'albums' | 'branding' | 'team' | 'analytics';
+
+export default function OccasionDetailPage() {
+  const { id: occasionId = '' } = useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const [activeTab, setActiveTab] = useState<StudioTab>('catalog');
+  const [autoIndex, setAutoIndex] = useState(true);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectedAlbum, setSelectedAlbum] = useState<SmartAlbumPublic | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<PhotoPublic | null>(null);
+  const [busyMessage, setBusyMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  // Branding & Settings form state
+  const [brandName, setBrandName] = useState('');
+  const [accentColor, setAccentColor] = useState('#18181b');
+  const [photographerBio, setPhotographerBio] = useState('');
+  const [slideshowEnabled, setSlideshowEnabled] = useState(false);
+  const [slideshowInterval, setSlideshowInterval] = useState(5);
+  const [savingBrand, setSavingBrand] = useState(false);
+
+  // Collaborator invite state
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<'EDITOR' | 'OWNER'>('EDITOR');
+
+  const occasionQuery = useQuery({
+    queryKey: ['occasion', occasionId],
+    queryFn: () => api.occasions.get(occasionId),
+    enabled: Boolean(occasionId),
+  });
+
+  const photosQuery = useQuery({
+    queryKey: ['occasion-photos', occasionId],
+    queryFn: () => api.photos.list(occasionId, { limit: 500 }),
+    enabled: Boolean(occasionId),
+  });
+
+  const albumsQuery = useQuery({
+    queryKey: ['occasion-albums', occasionId],
+    queryFn: () => api.albums.list(occasionId),
+    enabled: Boolean(occasionId),
+  });
+
+  const qrQuery = useQuery({
+    queryKey: ['occasion-qr', occasionId],
+    queryFn: () => api.occasions.qr(occasionId),
+    enabled: Boolean(occasionId) && activeTab === 'branding',
+  });
+
+  const collaboratorsQuery = useQuery({
+    queryKey: ['occasion-collaborators', occasionId],
+    queryFn: () => api.occasions.listCollaborators(occasionId),
+    enabled: Boolean(occasionId) && activeTab === 'team',
+  });
+
+  const analyticsQuery = useQuery({
+    queryKey: ['occasion-analytics', occasionId],
+    queryFn: () => api.analytics.get(occasionId),
+    enabled: Boolean(occasionId) && activeTab === 'analytics',
+  });
+
+  const occasion = occasionQuery.data;
+  const photos = photosQuery.data?.photos ?? [];
+  const mediaToken = photosQuery.data?.mediaToken ?? occasion?.mediaToken ?? null;
+
+  useEffect(() => {
+    if (!occasion) return;
+    setBrandName(occasion.brandName ?? '');
+    setAccentColor(occasion.accentColor || '#18181b');
+    setPhotographerBio(occasion.photographerBio ?? '');
+    setSlideshowEnabled(occasion.slideshowEnabled);
+    setSlideshowInterval(occasion.slideshowInterval);
+  }, [occasion]);
+
+  const invalidateCatalog = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['occasion-photos', occasionId] });
+    void queryClient.invalidateQueries({ queryKey: ['occasion', occasionId] });
+    void queryClient.invalidateQueries({ queryKey: ['occasions'] });
+  }, [occasionId, queryClient]);
+
+  const indexer = useBackgroundFaceIndexer(
+    () => invalidateCatalog(),
+    () => {
+      invalidateCatalog();
+      void queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
+    }
+  );
+
+  const handlePhotoUploaded = useCallback(
+    (photo: PhotoPublic, sourceFile: File, freshToken?: string | null) => {
+      invalidateCatalog();
+      if (autoIndex) {
+        indexer.enqueuePhotos([
+          {
+            photoId: photo.id,
+            fileName: photo.fileName,
+            file: sourceFile,
+            serveUrl: photo.serveUrl,
+            mediaToken: freshToken ?? mediaToken,
+          },
+        ]);
+      }
+    },
+    [autoIndex, indexer, invalidateCatalog, mediaToken]
+  );
+
+  const displayedPhotos = useMemo(() => {
+    if (!selectedAlbum) return photos;
+    const allowed = new Set(selectedAlbum.photoIds);
+    return photos.filter((p) => allowed.has(p.id));
+  }, [photos, selectedAlbum]);
+
+  const toggleSelect = (photoId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(photoId)) next.delete(photoId);
+      else next.add(photoId);
+      return next;
+    });
+  };
+
+  const handleIndexUnindexed = () => {
+    const queue = photos
+      .filter((p) => !p.faceProcessed)
+      .map((p) => ({
+        photoId: p.id,
+        fileName: p.fileName,
+        serveUrl: p.serveUrl,
+        mediaToken,
+      }));
+    if (queue.length > 0) indexer.enqueuePhotos(queue);
+  };
+
+  const handleReindexAll = async () => {
+    setActionError(null);
+    setBusyMessage('Resetting existing face descriptors...');
+    try {
+      await Promise.all(photos.map((p) => api.faces.clearForPhoto(p.id)));
+      invalidateCatalog();
+      indexer.enqueuePhotos(
+        photos.map((p) => ({
+          photoId: p.id,
+          fileName: p.fileName,
+          serveUrl: p.serveUrl,
+          mediaToken,
+        }))
+      );
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to reset face index');
+    } finally {
+      setBusyMessage(null);
+    }
+  };
+
+  const handleDeleteSingle = async (photoId: string) => {
+    setActionError(null);
+    try {
+      await api.photos.deleteSingle(photoId);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(photoId);
+        return next;
+      });
+      if (lightboxPhoto?.id === photoId) setLightboxPhoto(null);
+      invalidateCatalog();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to delete photo');
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.size === 0) return;
+    setActionError(null);
+    setBusyMessage(`Deleting ${selectedIds.size} selected photo(s)...`);
+    try {
+      await api.photos.bulkDelete(Array.from(selectedIds));
+      setSelectedIds(new Set());
+      invalidateCatalog();
+      void queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Bulk delete failed');
+    } finally {
+      setBusyMessage(null);
+    }
+  };
+
+  const handleDownloadSelected = async () => {
+    if (!occasion || selectedIds.size === 0) return;
+    setActionError(null);
+    try {
+      const res = await api.gallery.download(
+        occasion.accessCode,
+        { photoIds: Array.from(selectedIds) },
+        true
+      );
+      triggerBlobDownload(res.blob, res.fileName);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Download failed');
+    }
+  };
+
+  const handleSaveBranding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!occasion) return;
+    setSavingBrand(true);
+    setActionError(null);
+    try {
+      await api.occasions.update(occasion.id, {
+        brandName: brandName.trim() || null,
+        accentColor,
+        photographerBio: photographerBio.trim() || null,
+        slideshowEnabled,
+        slideshowInterval,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['occasion', occasionId] });
+      setBusyMessage('Studio settings saved');
+      setTimeout(() => setBusyMessage(null), 2000);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to save branding');
+    } finally {
+      setSavingBrand(false);
+    }
+  };
+
+  const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !occasion) return;
+    setActionError(null);
+    try {
+      await api.occasions.uploadLogo(occasion.id, file, file.name);
+      await queryClient.invalidateQueries({ queryKey: ['occasion', occasionId] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Logo upload failed');
+    }
+  };
+
+  const handleInviteCollaborator = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!occasion || !inviteEmail.trim()) return;
+    setActionError(null);
+    try {
+      await api.occasions.inviteCollaborator(occasion.id, {
+        email: inviteEmail.trim(),
+        role: inviteRole,
+      });
+      setInviteEmail('');
+      await queryClient.invalidateQueries({ queryKey: ['occasion-collaborators', occasionId] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Invite failed');
+    }
+  };
+
+  const handleDeleteOccasion = async () => {
+    if (!occasion || !window.confirm(`Delete "${occasion.name}" and all photos permanently?`)) {
+      return;
+    }
+    await api.occasions.remove(occasion.id);
+    navigate('/dashboard', { replace: true });
+  };
+
+  if (occasionQuery.isLoading) {
+    return (
+      <div className="max-w-6xl mx-auto px-4 py-16 text-sm text-neutral-500 font-mono">
+        Loading occasion workspace...
+      </div>
+    );
+  }
+
+  if (!occasion) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 space-y-3">
+        <p className="text-sm text-red-600">Occasion not found or you do not have access.</p>
+        <Link to="/dashboard" className="btn-secondary">
+          Back to dashboard
+        </Link>
+      </div>
+    );
+  }
+
+  const tabs: Array<{ id: StudioTab; label: string; icon: typeof Images }> = [
+    { id: 'catalog', label: `Catalog (${photos.length})`, icon: Images },
+    { id: 'albums', label: 'Smart Albums', icon: Sparkles },
+    { id: 'branding', label: 'Branding & QR', icon: Palette },
+    { id: 'team', label: 'Collaborators', icon: Users },
+    { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+  ];
+
+  const unindexedCount = photos.filter((p) => !p.faceProcessed).length;
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-200 pb-6">
+        <div className="flex items-center gap-3.5">
+          <BrandMark
+            logoUrl={occasion.logoUrl}
+            name={occasion.brandName || occasion.name}
+            accentColor={occasion.accentColor}
+            size="lg"
+          />
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-display font-bold text-neutral-900">{occasion.name}</h1>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-neutral-100 text-neutral-700">
+                {occasion.accessCode}
+              </span>
+            </div>
+            <p className="text-xs text-neutral-500 mt-0.5">
+              {formatEventDate(occasion.date)} · {occasion.role} ·{' '}
+              {photosQuery.data?.indexedCount ?? occasion.faceProcessedCount} of {photos.length}{' '}
+              face-indexed
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              await navigator.clipboard.writeText(occasion.accessCode);
+              setCopiedCode(true);
+              setTimeout(() => setCopiedCode(false), 1500);
+            }}
+            className="btn-secondary text-xs py-1.5 px-3"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            {copiedCode ? 'Copied code' : 'Copy code'}
+          </button>
+          <Link to={`/gallery/${occasion.accessCode}`} className="btn-secondary text-xs py-1.5 px-3">
+            Guest view
+            <ExternalLink className="w-3.5 h-3.5" />
+          </Link>
+          {occasion.slideshowEnabled && (
+            <Link
+              to={`/gallery/${occasion.accessCode}/slideshow`}
+              className="btn-primary text-xs py-1.5 px-3"
+            >
+              Slideshow
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+          )}
+          {occasion.isOwner && (
+            <button
+              type="button"
+              onClick={handleDeleteOccasion}
+              className="btn-danger text-xs py-1.5 px-3"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-1 border-b border-neutral-200 pb-3">
+        {tabs.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setActiveTab(id)}
+            className={`px-3 py-1.5 rounded text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+              activeTab === id
+                ? 'bg-neutral-900 text-white'
+                : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
+            }`}
+          >
+            <Icon className="w-3.5 h-3.5" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {(busyMessage || actionError) && (
+        <div
+          className={`text-xs rounded px-3 py-2 border ${
+            actionError
+              ? 'bg-red-50 border-red-200 text-red-700'
+              : 'bg-neutral-50 border-neutral-200 text-neutral-700'
+          }`}
+        >
+          {actionError || busyMessage}
+        </div>
+      )}
+
+      {activeTab === 'catalog' && (
+        <div className="space-y-6">
+          <PhotoUploader
+            occasionId={occasion.id}
+            autoIndex={autoIndex}
+            onAutoIndexChange={setAutoIndex}
+            onPhotoUploaded={handlePhotoUploaded}
+            onUploadBatchFinished={() => invalidateCatalog()}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border border-neutral-200 rounded-lg p-3.5 bg-neutral-50/70">
+            <div className="text-xs space-y-0.5">
+              <div className="flex items-center gap-2 font-medium text-neutral-900">
+                <ScanFace className="w-4 h-4" />
+                <span>
+                  {indexer.isRunning
+                    ? indexer.modelStage ||
+                      `Indexing "${indexer.activeFileName}" (${indexer.pendingCount} remaining)...`
+                    : indexer.lastSummary ||
+                      `${unindexedCount} photo${unindexedCount === 1 ? '' : 's'} pending indexing`}
+                </span>
+              </div>
+              {selectedAlbum && (
+                <p className="text-neutral-500">
+                  Filtered by album: <strong>{selectedAlbum.name}</strong> ({displayedPhotos.length})
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleIndexUnindexed}
+                disabled={unindexedCount === 0 || indexer.isRunning}
+                className="btn-primary text-xs py-1.5 px-3"
+              >
+                <ScanFace className="w-3.5 h-3.5" />
+                Index new ({unindexedCount})
+              </button>
+              <button
+                type="button"
+                onClick={handleReindexAll}
+                disabled={photos.length === 0 || indexer.isRunning}
+                className="btn-secondary text-xs py-1.5 px-3"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Re-index all
+              </button>
+            </div>
+          </div>
+
+          {photos.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedIds(
+                      selectedIds.size === displayedPhotos.length
+                        ? new Set()
+                        : new Set(displayedPhotos.map((p) => p.id))
+                    )
+                  }
+                  className="btn-secondary text-xs py-1 px-2.5"
+                >
+                  <CheckSquare className="w-3.5 h-3.5" />
+                  {selectedIds.size === displayedPhotos.length && displayedPhotos.length > 0
+                    ? 'Clear selection'
+                    : `Select all (${displayedPhotos.length})`}
+                </button>
+                {selectedAlbum && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAlbum(null)}
+                    className="btn-secondary text-xs py-1 px-2.5"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Clear album filter
+                  </button>
+                )}
+              </div>
+
+              {selectedIds.size > 0 && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadSelected}
+                    className="btn-secondary text-xs py-1 px-2.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Download ({selectedIds.size})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBulkDelete}
+                    className="btn-danger text-xs py-1 px-2.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete selected ({selectedIds.size})
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {displayedPhotos.length === 0 ? (
+            <div className="border border-neutral-200 rounded-lg p-10 text-center text-xs text-neutral-500">
+              No photos in this view yet. Upload photos above to populate the catalog.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {displayedPhotos.map((photo) => {
+                const live = indexer.statusMap[photo.id];
+                const isSelected = selectedIds.has(photo.id);
+                return (
+                  <div
+                    key={photo.id}
+                    className={`group rounded-lg border overflow-hidden bg-white transition-all ${
+                      isSelected ? 'border-neutral-900 ring-1 ring-neutral-900' : 'border-neutral-200'
+                    }`}
+                  >
+                    <div className="relative aspect-square bg-neutral-100">
+                      <button
+                        type="button"
+                        onClick={() => setLightboxPhoto(photo)}
+                        className="block w-full h-full"
+                      >
+                        <img
+                          src={resolveMediaUrl(photo.thumbnailUrl, mediaToken)}
+                          alt={photo.fileName}
+                          className="w-full h-full object-cover"
+                          loading="lazy"
+                        />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleSelect(photo.id)}
+                        className={`absolute top-2 left-2 w-6 h-6 rounded border flex items-center justify-center text-xs transition-colors ${
+                          isSelected
+                            ? 'bg-neutral-900 border-neutral-900 text-white'
+                            : 'bg-white/90 border-neutral-300 text-transparent hover:border-neutral-700'
+                        }`}
+                        aria-label={`Select ${photo.fileName}`}
+                      >
+                        ✓
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSingle(photo.id)}
+                        className="absolute top-2 right-2 p-1 rounded bg-white/90 text-neutral-600 hover:text-red-600 border border-neutral-200 opacity-0 group-hover:opacity-100 transition-opacity"
+                        title="Delete photo"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="p-2 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="truncate font-mono text-neutral-600">{photo.fileName}</span>
+                      <span className="font-mono shrink-0 text-neutral-500">
+                        {live?.status === 'indexing'
+                          ? 'Indexing…'
+                          : live?.status === 'queued'
+                          ? 'Queued'
+                          : photo.faceProcessed
+                          ? `${photo.faceCount}f`
+                          : 'Raw'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'albums' && (
+        <SmartAlbumsSection
+          albums={albumsQuery.data ?? []}
+          mediaToken={mediaToken}
+          indexedPhotoCount={photos.filter((p) => p.faceProcessed).length}
+          selectedAlbumId={selectedAlbum?.id ?? null}
+          onSelectAlbum={(album) => {
+            setSelectedAlbum(album);
+            if (album) setActiveTab('catalog');
+          }}
+          onGenerate={async () => {
+            await api.albums.generate(occasion.id);
+            await queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
+          }}
+          onRename={async (albumId, name) => {
+            await api.albums.rename(occasion.id, albumId, name);
+            await queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
+          }}
+          generating={false}
+        />
+      )}
+
+      {activeTab === 'branding' && (
+        <div className="grid md:grid-cols-12 gap-6">
+          <div className="md:col-span-5 border border-neutral-200 rounded-xl p-5 bg-white space-y-4">
+            <div className="flex items-center gap-2">
+              <QrCode className="w-4 h-4 text-neutral-700" />
+              <h2 className="text-sm font-display font-semibold text-neutral-900">
+                Event QR Code
+              </h2>
+            </div>
+            {qrQuery.data ? (
+              <div className="space-y-3 text-center">
+                <img
+                  src={qrQuery.data.qrDataUrl}
+                  alt="Gallery QR Code"
+                  className="w-52 h-52 mx-auto border border-neutral-200 rounded p-2 bg-white"
+                />
+                <p className="text-xs font-mono text-neutral-500 break-all">
+                  {window.location.origin}/gallery/{occasion.accessCode}
+                </p>
+                <a
+                  href={qrQuery.data.qrDataUrl}
+                  download={`${occasion.accessCode}-qr.png`}
+                  className="btn-secondary text-xs w-full"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download PNG
+                </a>
+              </div>
+            ) : (
+              <p className="text-xs text-neutral-400 font-mono">Generating QR...</p>
+            )}
+          </div>
+
+          <form
+            onSubmit={handleSaveBranding}
+            className="md:col-span-7 border border-neutral-200 rounded-xl p-5 bg-white space-y-4"
+          >
+            <h2 className="text-sm font-display font-semibold text-neutral-900">
+              Studio Identity & Projector Settings
+            </h2>
+
+            {!occasion.isOwner && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+                Only occasion owners can edit branding or slideshow settings.
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <BrandMark
+                logoUrl={occasion.logoUrl}
+                name={brandName || occasion.name}
+                accentColor={accentColor}
+                size="lg"
+              />
+              {occasion.isOwner && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="btn-secondary text-xs py-1.5 px-3 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    Upload Logo (PNG/WebP)
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleLogoFileChange}
+                      className="hidden"
+                    />
+                  </label>
+                  {occasion.logoUrl && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.occasions.deleteLogo(occasion.id);
+                        await queryClient.invalidateQueries({ queryKey: ['occasion', occasionId] });
+                      }}
+                      className="btn-danger text-xs py-1.5 px-3"
+                    >
+                      Remove Logo
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="label">Studio Name</label>
+                <input
+                  value={brandName}
+                  onChange={(e) => setBrandName(e.target.value)}
+                  disabled={!occasion.isOwner}
+                  className="input-field"
+                />
+              </div>
+              <div>
+                <label className="label">Accent Color</label>
+                <div className="flex gap-2">
+                  <input
+                    type="color"
+                    value={accentColor}
+                    onChange={(e) => setAccentColor(e.target.value)}
+                    disabled={!occasion.isOwner}
+                    className="h-9 w-12 rounded border border-neutral-200"
+                  />
+                  <input
+                    value={accentColor}
+                    onChange={(e) => setAccentColor(e.target.value)}
+                    disabled={!occasion.isOwner}
+                    className="input-field font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="label">Photographer Bio</label>
+              <input
+                value={photographerBio}
+                onChange={(e) => setPhotographerBio(e.target.value)}
+                disabled={!occasion.isOwner}
+                className="input-field"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs text-neutral-700">
+                <input
+                  type="checkbox"
+                  checked={slideshowEnabled}
+                  onChange={(e) => setSlideshowEnabled(e.target.checked)}
+                  disabled={!occasion.isOwner}
+                />
+                Enable Live Projector Slideshow
+              </label>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-neutral-500">Interval (s)</span>
+                <input
+                  type="number"
+                  min={2}
+                  max={30}
+                  value={slideshowInterval}
+                  onChange={(e) => setSlideshowInterval(Number(e.target.value) || 5)}
+                  disabled={!occasion.isOwner}
+                  className="input-field w-20 font-mono"
+                />
+              </div>
+            </div>
+
+            {occasion.isOwner && (
+              <button type="submit" disabled={savingBrand} className="btn-primary">
+                {savingBrand ? 'Saving...' : 'Save Studio Settings'}
+              </button>
+            )}
+          </form>
+        </div>
+      )}
+
+      {activeTab === 'team' && (
+        <div className="border border-neutral-200 rounded-xl p-5 bg-white space-y-5">
+          <div>
+            <h2 className="text-sm font-display font-semibold text-neutral-900">
+              Multi-Photographer Team
+            </h2>
+            <p className="text-xs text-neutral-500">
+              Invite second shooters to upload and index directly into this occasion.
+            </p>
+          </div>
+
+          {occasion.isOwner && (
+            <form onSubmit={handleInviteCollaborator} className="flex flex-wrap gap-2">
+              <input
+                type="email"
+                required
+                placeholder="photographer@studio.com"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                className="input-field flex-1 min-w-[220px]"
+              />
+              <select
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value as 'EDITOR' | 'OWNER')}
+                className="input-field w-32"
+              >
+                <option value="EDITOR">EDITOR</option>
+                <option value="OWNER">OWNER</option>
+              </select>
+              <button type="submit" className="btn-primary">
+                <UserPlus className="w-3.5 h-3.5" />
+                Send Invite
+              </button>
+            </form>
+          )}
+
+          <div className="divide-y divide-neutral-100">
+            {(collaboratorsQuery.data ?? []).length === 0 ? (
+              <p className="text-xs text-neutral-400 py-4">No collaborators invited yet.</p>
+            ) : (
+              (collaboratorsQuery.data ?? []).map((collab) => (
+                <div
+                  key={collab.id}
+                  className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <p className="font-medium text-neutral-900">
+                      {collab.userName || collab.invitedEmail}
+                    </p>
+                    <p className="font-mono text-neutral-400">
+                      {collab.invitedEmail} · {collab.role} · {collab.status}
+                    </p>
+                  </div>
+                  {occasion.isOwner && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.occasions.removeCollaborator(occasion.id, collab.id);
+                        await queryClient.invalidateQueries({
+                          queryKey: ['occasion-collaborators', occasionId],
+                        });
+                      }}
+                      className="btn-danger text-xs py-1 px-2.5"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'analytics' && analyticsQuery.data && (
+        <AnalyticsPanel analytics={analyticsQuery.data} />
+      )}
+
+      {lightboxPhoto && (
+        <div
+          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+          onClick={() => setLightboxPhoto(null)}
+        >
+          <div
+            className="max-w-4xl w-full space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between text-white text-xs font-mono">
+              <span>
+                {lightboxPhoto.fileName} ({formatBytes(lightboxPhoto.fileSize)})
+              </span>
+              <button
+                type="button"
+                onClick={() => setLightboxPhoto(null)}
+                className="p-1.5 rounded bg-white/10 hover:bg-white/20"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={resolveMediaUrl(lightboxPhoto.serveUrl, mediaToken)}
+              alt={lightboxPhoto.fileName}
+              className="max-h-[80vh] mx-auto rounded object-contain"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

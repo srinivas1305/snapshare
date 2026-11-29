@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_occasion_access, to_iso
+from app.core.security import create_studio_media_token
 from app.domains.analytics.schemas import (
     ContributorMetric,
     DailyActivityPoint,
@@ -159,6 +160,7 @@ def get_occasion_analytics(
     return OccasionAnalyticsResponse(
         occasionId=occ.id,
         occasionName=occ.name,
+        mediaToken=create_studio_media_token(occ.id, current_user.id),
         totalPhotos=total_photos,
         indexedPhotos=indexed_photos,
         totalFaces=int(total_faces),

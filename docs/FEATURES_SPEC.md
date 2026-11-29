@@ -8,19 +8,19 @@
 
 | Feature | Legacy Next.js | Python API (`apps/api`) | React Web (`apps/web`) | Mobile App (`apps/mobile`) |
 | :--- | :---: | :---: | :---: | :---: |
-| **Photographer Auth & Invites** | NextAuth Cookies | JWT Access + Refresh | Planned (Phase 2) | Planned (Phase 4) |
-| **Event Occasions & QR Codes** | Done | Phase 1 | Planned (Phase 2) | Planned (Phase 4) |
-| **Studio Branding & Logo Upload** | Done | Phase 1 | Planned (Phase 2) | Planned (Phase 4) |
-| **Bulk Direct Photo Upload** | Done | Phase 1 (Multipart + R2 Presign) | Planned (Phase 2) | Planned (Phase 4 Background Upload) |
-| **Parallel Post-Upload Face Indexing** | Done | Phase 1 (`POST /photos/{id}/faces`) | Planned (Phase 2) | Phase 3 Server-Side AI |
-| **Single & Multi-Select Bulk Delete** | Done | Phase 1 (`DELETE`, `POST /bulk-delete`) | Planned (Phase 2) | Planned (Phase 4) |
-| **Guest Selfie Face Matching** | Done (Browser FaceNet) | Phase 1 (`/face/match`) | Phase 2 -> Phase 3 Server | Phase 4 Camera Selfie + Server Match |
-| **Matched-Only Guest Downloads (Single + ZIP)** | Done (HMAC `matchToken`) | Phase 1 (`base64url` HMAC Parity) | Planned (Phase 2) | Planned (Phase 4 Camera Roll Save) |
-| **Smart Albums (Person / Portraits / Groups / Details)** | Done | Phase 1 (`/albums`) | Planned (Phase 2) | Planned (Phase 4) |
-| **Live Event Slideshow Mode** | Done | Phase 1 (`?mode=slideshow`) | Planned (Phase 2) | TV / Kiosk Cast (Future) |
-| **Email & WhatsApp Photo Delivery Packs** | Done (Resend + wa.me) | Phase 1 (`/deliver`) | Planned (Phase 2) | Native Share Sheet (Phase 4) |
-| **Multi-Photographer Collaboration** | Done (`OWNER` / `EDITOR`) | Phase 1 | Planned (Phase 2) | Planned (Phase 4) |
-| **Engagement Analytics Dashboard** | Done | Phase 1 (`/analytics`) | Planned (Phase 2) | Planned (Phase 4) |
+| **Photographer Auth & Invites** | NextAuth Cookies | JWT Access + Refresh | Phase 2 (`AuthContext`) | Planned (Phase 4) |
+| **Event Occasions & QR Codes** | Done | Phase 1 | Phase 2 | Planned (Phase 4) |
+| **Studio Branding & Logo Upload** | Done | Phase 1 | Phase 2 | Planned (Phase 4) |
+| **Bulk Direct Photo Upload** | Done | Phase 1 (Multipart + R2 Presign) | Phase 2 (`PhotoUploader`) | Planned (Phase 4 Background Upload) |
+| **Parallel Post-Upload Face Indexing** | Done | Phase 1 (`POST /photos/{id}/faces`) | Phase 2 (`useBackgroundFaceIndexer`) | Phase 3 Server-Side AI |
+| **Single & Multi-Select Bulk Delete** | Done | Phase 1 (`DELETE`, `POST /bulk-delete`) | Phase 2 (`OccasionDetailPage`) | Planned (Phase 4) |
+| **Guest Selfie Face Matching** | Done (Browser FaceNet) | Phase 1 (`/face/match`) | Phase 2 (`GuestGalleryPage`) -> Phase 3 | Phase 4 Camera Selfie + Server Match |
+| **Matched-Only Guest Downloads (Single + ZIP)** | Done (HMAC `matchToken`) | Phase 1 (`base64url` HMAC Parity) | Phase 2 | Planned (Phase 4 Camera Roll Save) |
+| **Smart Albums (Person / Portraits / Groups / Details)** | Done | Phase 1 (`/albums`) | Phase 2 (`SmartAlbumsSection`) | Planned (Phase 4) |
+| **Live Event Slideshow Mode** | Done | Phase 1 (`?mode=slideshow`) | Phase 2 (`SlideshowPage`) | TV / Kiosk Cast (Future) |
+| **Email & WhatsApp Photo Delivery Packs** | Done (Resend + wa.me) | Phase 1 (`/deliver`) | Phase 2 (`DeliveryPanel` + `DeliveryPackPage`) | Native Share Sheet (Phase 4) |
+| **Multi-Photographer Collaboration** | Done (`OWNER` / `EDITOR`) | Phase 1 | Phase 2 | Planned (Phase 4) |
+| **Engagement Analytics Dashboard** | Done | Phase 1 (`/analytics`) | Phase 2 (`AnalyticsPanel`) | Planned (Phase 4) |
 
 ---
 

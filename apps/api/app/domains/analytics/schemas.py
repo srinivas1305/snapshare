@@ -39,6 +39,7 @@ class RecentEventItem(BaseModel):
 class OccasionAnalyticsResponse(BaseModel):
     occasionId: str
     occasionName: str
+    mediaToken: str | None = None
     totalPhotos: int
     indexedPhotos: int
     totalFaces: int

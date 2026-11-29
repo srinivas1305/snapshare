@@ -179,3 +179,24 @@ def test_editor_can_only_delete_own_photos(client) -> None:
         client.delete(f"/api/v1/photos/{editor_photo_id}", headers=editor_headers).status_code
         == 200
     )
+
+    # Studio mediaToken lets <img> render owner_photo without Bearer header,
+    # and revoking the collaborator immediately invalidates their studio mediaToken.
+    ed_list = client.get(f"/api/v1/occasions/{occ_id}/photos", headers=editor_headers).json()
+    ed_media_token = ed_list["mediaToken"]
+    assert (
+        client.get(f"/api/v1/photos/{owner_photo_id}/serve?token={ed_media_token}").status_code
+        == 200
+    )
+
+    assert (
+        client.delete(
+            f"/api/v1/occasions/{occ_id}/collaborators/{collab_id}",
+            headers=owner_headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get(f"/api/v1/photos/{owner_photo_id}/serve?token={ed_media_token}").status_code
+        == 403
+    )

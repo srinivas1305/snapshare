@@ -19,6 +19,7 @@ Event photo delivery platform for photographers and guests. Photographers upload
 
 - [docs/MIGRATION_PLAN.md](./docs/MIGRATION_PLAN.md) — Phased architecture migration roadmap (Python API -> React Web -> Server Face AI -> Expo iOS/Android) & branch workflow.
 - [docs/PHASE_1_PYTHON_API.md](./docs/PHASE_1_PYTHON_API.md) — Phase 1 standalone Python FastAPI backend (`apps/api`) specification, endpoints, and setup guide.
+- [docs/PHASE_2_REACT_WEB.md](./docs/PHASE_2_REACT_WEB.md) — Phase 2 React + Vite web client (`apps/web`) and shared packages (`packages/shared`, `packages/api-client`).
 - [docs/FEATURES_SPEC.md](./docs/FEATURES_SPEC.md) — Cross-platform feature matrix and security/privacy invariants.
 - [IMPLEMENTATION.md](./IMPLEMENTATION.md) — Legacy Next.js 14 architecture, design system, Prisma models, and API reference.
 - [DEPLOYMENT.md](./DEPLOYMENT.md) — Step-by-step Vercel, Neon PostgreSQL, and Cloudflare R2 setup.
@@ -48,3 +49,13 @@ cp .env.example .env
 ```
 
 Open `http://localhost:8000/docs` (Swagger OpenAPI UI).
+
+### React Web (`apps/web` — Phase 2)
+
+```bash
+cd apps/web
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` (proxies `/api` to FastAPI on `:8000`).

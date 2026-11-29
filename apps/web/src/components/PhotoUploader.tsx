@@ -1,0 +1,198 @@
+import type { PhotoPublic } from '@snapshare/api-client';
+import { ApiError } from '@snapshare/api-client';
+import { MAX_UPLOAD_BYTES } from '@snapshare/shared';
+import { CheckCircle2, CloudUpload, Sparkles } from 'lucide-react';
+import { useCallback, useRef, useState } from 'react';
+import { useDropzone } from 'react-dropzone';
+import { api } from '@/lib/api';
+
+interface PhotoUploaderProps {
+  occasionId: string;
+  autoIndex: boolean;
+  onAutoIndexChange: (value: boolean) => void;
+  onPhotoUploaded: (photo: PhotoPublic, sourceFile: File, mediaToken?: string | null) => void;
+  onUploadBatchFinished: () => void;
+}
+
+export default function PhotoUploader({
+  occasionId,
+  autoIndex,
+  onAutoIndexChange,
+  onPhotoUploaded,
+  onUploadBatchFinished,
+}: PhotoUploaderProps) {
+  const [uploading, setUploading] = useState(false);
+  const [totalQueued, setTotalQueued] = useState(0);
+  const [completedCount, setCompletedCount] = useState(0);
+  const [failedCount, setFailedCount] = useState(0);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [lastSummary, setLastSummary] = useState<string | null>(null);
+  const useMultipartFallbackRef = useRef<boolean | null>(null);
+
+  const uploadSingleFile = useCallback(
+    async (file: File) => {
+      if (file.size > MAX_UPLOAD_BYTES) {
+        throw new Error(`${file.name}: exceeds 50 MB limit`);
+      }
+
+      // Attempt direct-to-R2 presigned upload once per session unless local mode returns 501
+      if (useMultipartFallbackRef.current !== true) {
+        try {
+          const presigned = await api.photos.presignUploads(occasionId, [
+            {
+              fileName: file.name,
+              contentType: file.type || 'image/jpeg',
+              fileSize: file.size,
+            },
+          ]);
+          const target = presigned.targets[0];
+          if (target) {
+            const putResp = await fetch(target.uploadUrl, {
+              method: target.method,
+              headers: target.headers,
+              body: file,
+            });
+            if (!putResp.ok) {
+              throw new Error(`Direct upload failed (${putResp.status})`);
+            }
+            const completed = await api.photos.completeUploads(occasionId, [
+              {
+                key: target.key,
+                fileName: file.name,
+                contentType: file.type || 'image/jpeg',
+              },
+            ]);
+            if (completed.uploaded[0]) {
+              useMultipartFallbackRef.current = false;
+              onPhotoUploaded(completed.uploaded[0], file, completed.mediaToken);
+              return;
+            }
+          }
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 501) {
+            useMultipartFallbackRef.current = true;
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      const batch = await api.photos.uploadMultipart(occasionId, [{ file, fileName: file.name }]);
+      if (batch.errors.length > 0 && batch.uploaded.length === 0) {
+        throw new Error(`${file.name}: ${batch.errors[0].error}`);
+      }
+      for (const uploaded of batch.uploaded) {
+        onPhotoUploaded(uploaded, file, batch.mediaToken);
+      }
+    },
+    [occasionId, onPhotoUploaded]
+  );
+
+  const onDrop = useCallback(
+    async (acceptedFiles: File[]) => {
+      if (acceptedFiles.length === 0) return;
+
+      setUploading(true);
+      setTotalQueued(acceptedFiles.length);
+      setCompletedCount(0);
+      setFailedCount(0);
+      setErrors([]);
+      setLastSummary(null);
+
+      let cursor = 0;
+      let okCount = 0;
+      let errCount = 0;
+      const errList: string[] = [];
+
+      const worker = async () => {
+        while (cursor < acceptedFiles.length) {
+          const file = acceptedFiles[cursor++];
+          try {
+            await uploadSingleFile(file);
+            okCount += 1;
+            setCompletedCount((c) => c + 1);
+          } catch (err) {
+            errCount += 1;
+            setFailedCount((c) => c + 1);
+            errList.push(err instanceof Error ? err.message : `${file.name}: upload failed`);
+          }
+        }
+      };
+
+      const concurrency = Math.min(3, acceptedFiles.length);
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+      setErrors(errList);
+      setUploading(false);
+      setLastSummary(
+        `Uploaded ${okCount} photo${okCount === 1 ? '' : 's'}${
+          errCount > 0 ? ` (${errCount} failed)` : ''
+        }.`
+      );
+      onUploadBatchFinished();
+    },
+    [onUploadBatchFinished, uploadSingleFile]
+  );
+
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop,
+    accept: { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.avif'] },
+    multiple: true,
+    disabled: uploading,
+  });
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="inline-flex items-center gap-2 text-xs text-neutral-700 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={autoIndex}
+            onChange={(e) => onAutoIndexChange(e.target.checked)}
+            className="rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900"
+          />
+          <Sparkles className="w-3.5 h-3.5 text-accent" />
+          <span>Index faces in parallel right after each upload</span>
+        </label>
+        <span className="text-[11px] font-mono text-neutral-400">
+          Direct upload (all scenes accepted)
+        </span>
+      </div>
+
+      <div
+        {...getRootProps()}
+        className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors cursor-pointer ${
+          isDragActive
+            ? 'border-neutral-900 bg-neutral-50'
+            : 'border-neutral-200 hover:border-neutral-400 bg-white'
+        } ${uploading ? 'opacity-70 pointer-events-none' : ''}`}
+      >
+        <input {...getInputProps()} />
+        <CloudUpload className="w-6 h-6 text-neutral-400 mx-auto mb-2" />
+        <p className="text-sm font-medium text-neutral-800">
+          {uploading
+            ? `Uploading ${completedCount + failedCount} of ${totalQueued} photos...`
+            : 'Drag & drop full-resolution event photos, or click to select'}
+        </p>
+        <p className="text-xs text-neutral-400 mt-1 font-mono">
+          JPEG, PNG, WebP, HEIC, AVIF up to 50 MB each
+        </p>
+      </div>
+
+      {lastSummary && (
+        <div className="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-3 py-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{lastSummary}</span>
+        </div>
+      )}
+
+      {errors.length > 0 && (
+        <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2 space-y-1">
+          {errors.slice(0, 5).map((msg, i) => (
+            <p key={i}>{msg}</p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

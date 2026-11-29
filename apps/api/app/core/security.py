@@ -106,19 +106,8 @@ def _b64url_decode(encoded: str) -> bytes:
     return base64.urlsafe_b64decode(encoded + padding)
 
 
-def create_photo_access_token(
-    occasion_id: str,
-    photo_ids: list[str],
-    ttl_seconds: int = PHOTO_TOKEN_TTL_SECONDS,
-) -> str:
-    """Mint an HMAC-SHA256 photo match token matching Next.js access-token.ts format."""
+def _sign_hmac_payload(payload: dict[str, Any]) -> str:
     settings = get_settings()
-    unique_ids = list(dict.fromkeys(pid for pid in photo_ids if pid))
-    payload = {
-        "occasionId": occasion_id,
-        "photoIds": unique_ids,
-        "exp": int(time.time() * 1000) + ttl_seconds * 1000,
-    }
     encoded = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     sig = hmac.new(
         settings.effective_photo_token_secret.encode("utf-8"),
@@ -128,12 +117,7 @@ def create_photo_access_token(
     return f"{encoded}.{_b64url_encode(sig)}"
 
 
-def verify_photo_access_token(
-    token: str | None,
-    occasion_id: str,
-    photo_id: str | None = None,
-) -> list[str] | None:
-    """Verify an HMAC photo match token and optionally check membership of photo_id."""
+def _decode_hmac_payload(token: str | None) -> dict[str, Any] | None:
     if not token or "." not in token:
         return None
     settings = get_settings()
@@ -147,24 +131,77 @@ def verify_photo_access_token(
         provided_sig = _b64url_decode(sig_b64)
         if not hmac.compare_digest(expected_sig, provided_sig):
             return None
-
         payload = json.loads(_b64url_decode(encoded).decode("utf-8"))
-        if payload.get("occasionId") != occasion_id:
-            return None
-
         exp = payload.get("exp")
         if not isinstance(exp, (int, float)) or exp < int(time.time() * 1000):
             return None
-
-        allowed_ids = payload.get("photoIds")
-        if not isinstance(allowed_ids, list):
-            return None
-        allowed_strs = [str(item) for item in allowed_ids]
-        if photo_id is not None and photo_id not in allowed_strs:
-            return None
-        return allowed_strs
+        return payload
     except (ValueError, TypeError, json.JSONDecodeError):
         return None
+
+
+def create_photo_access_token(
+    occasion_id: str,
+    photo_ids: list[str],
+    ttl_seconds: int = PHOTO_TOKEN_TTL_SECONDS,
+) -> str:
+    """Mint an HMAC-SHA256 photo match token matching Next.js access-token.ts format."""
+    unique_ids = list(dict.fromkeys(pid for pid in photo_ids if pid))
+    return _sign_hmac_payload(
+        {
+            "occasionId": occasion_id,
+            "photoIds": unique_ids,
+            "exp": int(time.time() * 1000) + ttl_seconds * 1000,
+        }
+    )
+
+
+def verify_photo_access_token(
+    token: str | None,
+    occasion_id: str,
+    photo_id: str | None = None,
+) -> list[str] | None:
+    """Verify an HMAC photo match token and optionally check membership of photo_id."""
+    payload = _decode_hmac_payload(token)
+    if payload is None or payload.get("occasionId") != occasion_id:
+        return None
+
+    allowed_ids = payload.get("photoIds")
+    if not isinstance(allowed_ids, list):
+        return None
+    allowed_strs = [str(item) for item in allowed_ids]
+    if photo_id is not None and photo_id not in allowed_strs:
+        return None
+    return allowed_strs
+
+
+def create_studio_media_token(
+    occasion_id: str,
+    user_id: str,
+    ttl_seconds: int = 12 * 60 * 60,
+) -> str:
+    """Mint a compact signed token allowing <img> elements to fetch studio occasion assets."""
+    return _sign_hmac_payload(
+        {
+            "scope": "studio",
+            "occasionId": occasion_id,
+            "userId": user_id,
+            "exp": int(time.time() * 1000) + ttl_seconds * 1000,
+        }
+    )
+
+
+def verify_studio_media_token(token: str | None, occasion_id: str) -> str | None:
+    """Verify a compact studio media token and return userId if valid and unexpired."""
+    payload = _decode_hmac_payload(token)
+    if (
+        payload is None
+        or payload.get("scope") != "studio"
+        or payload.get("occasionId") != occasion_id
+    ):
+        return None
+    user_id = payload.get("userId")
+    return str(user_id) if user_id else None
 
 
 def hash_ip(ip_address: str | None) -> str | None:

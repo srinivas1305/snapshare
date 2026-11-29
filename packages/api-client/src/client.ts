@@ -1,0 +1,459 @@
+import type { SensitivityLevel } from '@snapshare/shared';
+import type { TokenStorage } from './storage';
+import { MemoryTokenStorage } from './storage';
+import type {
+  AuthTokenResponse,
+  BatchUploadResponse,
+  BulkDeleteResponse,
+  CollaborationInviteItem,
+  CollaboratorPublic,
+  DeliveryCreateResponse,
+  DeliveryPackResponse,
+  EventType,
+  FaceBoxInput,
+  FaceMatchResponse,
+  GalleryResponse,
+  OccasionAnalyticsResponse,
+  OccasionCreateInput,
+  OccasionPhotoListResponse,
+  OccasionQrResponse,
+  OccasionSummary,
+  OccasionUpdateInput,
+  PresignBatchResponse,
+  SaveFacesResponse,
+  SmartAlbumPublic,
+  UserPublic,
+} from './types';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: string;
+
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.name = 'ApiError';
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export interface ApiClientConfig {
+  /** Base origin (e.g. "http://localhost:8000" or "" when using a dev proxy). */
+  baseUrl?: string;
+  tokenStorage?: TokenStorage;
+  onUnauthorized?: () => void;
+  fetchImpl?: typeof fetch;
+}
+
+export class SnapShareApiClient {
+  readonly baseUrl: string;
+  readonly tokenStorage: TokenStorage;
+  private readonly onUnauthorized?: () => void;
+  private readonly fetchImpl: typeof fetch;
+  private refreshPromise: Promise<string | null> | null = null;
+
+  constructor(config: ApiClientConfig = {}) {
+    this.baseUrl = (config.baseUrl ?? '').replace(/\/+$/, '');
+    this.tokenStorage = config.tokenStorage ?? new MemoryTokenStorage();
+    this.onUnauthorized = config.onUnauthorized;
+    this.fetchImpl = config.fetchImpl ?? ((...args) => fetch(...args));
+  }
+
+  /** Resolve a relative API path (/api/v1/...) against the configured baseUrl. */
+  resolveUrl(path: string | null | undefined): string {
+    if (!path) return '';
+    if (
+      path.startsWith('http://') ||
+      path.startsWith('https://') ||
+      path.startsWith('data:') ||
+      path.startsWith('blob:')
+    ) {
+      return path;
+    }
+    const clean = path.startsWith('/') ? path : `/${path}`;
+    return `${this.baseUrl}${clean}`;
+  }
+
+  private async request<T>(
+    path: string,
+    options: RequestInit & { auth?: boolean; skipRefresh?: boolean } = {}
+  ): Promise<T> {
+    const resp = await this.rawFetch(path, options);
+    if (!resp.ok) {
+      const detail = await this.extractErrorDetail(resp);
+      throw new ApiError(resp.status, detail);
+    }
+    if (resp.status === 204) {
+      return undefined as T;
+    }
+    return (await resp.json()) as T;
+  }
+
+  private async rawFetch(
+    path: string,
+    options: RequestInit & { auth?: boolean; skipRefresh?: boolean } = {}
+  ): Promise<Response> {
+    const { auth = true, skipRefresh = false, headers: initHeaders, ...fetchOpts } = options;
+    const headers = new Headers(initHeaders);
+
+    if (auth) {
+      const tokens = await this.tokenStorage.getTokens();
+      if (tokens?.accessToken && !headers.has('Authorization')) {
+        headers.set('Authorization', `Bearer ${tokens.accessToken}`);
+      }
+    }
+
+    const url = this.resolveUrl(path.startsWith('/api') || path.startsWith('/health') ? path : `/api/v1${path}`);
+    let resp = await this.fetchImpl(url, { ...fetchOpts, headers });
+
+    if (resp.status === 401 && auth && !skipRefresh) {
+      const freshAccess = await this.tryRefreshAccessToken();
+      if (freshAccess) {
+        const retryHeaders = new Headers(initHeaders);
+        retryHeaders.set('Authorization', `Bearer ${freshAccess}`);
+        resp = await this.fetchImpl(url, { ...fetchOpts, headers: retryHeaders });
+      } else {
+        await this.tokenStorage.clearTokens();
+        this.onUnauthorized?.();
+      }
+    }
+
+    return resp;
+  }
+
+  private async tryRefreshAccessToken(): Promise<string | null> {
+    if (this.refreshPromise) {
+      return this.refreshPromise;
+    }
+
+    this.refreshPromise = (async () => {
+      try {
+        const tokens = await this.tokenStorage.getTokens();
+        if (!tokens?.refreshToken) return null;
+
+        const url = this.resolveUrl('/api/v1/auth/refresh');
+        const resp = await this.fetchImpl(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: tokens.refreshToken }),
+        });
+        if (!resp.ok) return null;
+        const fresh = (await resp.json()) as AuthTokenResponse;
+        await this.tokenStorage.setTokens({
+          accessToken: fresh.accessToken,
+          refreshToken: fresh.refreshToken,
+        });
+        return fresh.accessToken;
+      } catch {
+        return null;
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+
+    return this.refreshPromise;
+  }
+
+  private async extractErrorDetail(resp: Response): Promise<string> {
+    try {
+      const body = (await resp.json()) as { detail?: string | Array<{ msg?: string }>; error?: string };
+      if (typeof body.detail === 'string') return body.detail;
+      if (Array.isArray(body.detail) && body.detail[0]?.msg) return body.detail[0].msg;
+      if (body.error) return body.error;
+    } catch {
+      // Ignore parse failures
+    }
+    return `Request failed (${resp.status})`;
+  }
+
+  private jsonBody(data: unknown): RequestInit {
+    return {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    };
+  }
+
+  readonly auth = {
+    register: async (input: {
+      name: string;
+      email: string;
+      password: string;
+    }): Promise<AuthTokenResponse> => {
+      const data = await this.request<AuthTokenResponse>('/auth/register', {
+        method: 'POST',
+        auth: false,
+        ...this.jsonBody(input),
+      });
+      await this.tokenStorage.setTokens({
+        accessToken: data.accessToken,
+        refreshToken: data.refreshToken,
+      });
+      return data;
+    },
+
+    login: async (input: { email: string; password: string }): Promise<AuthTokenResponse> => {
+      const data = await this.request<AuthTokenResponse>('/auth/login', {
+        method: 'POST',
+        auth: false,
+        ...this.jsonBody(input),
+      });
+      await this.tokenStorage.setTokens({
+        accessToken: data.accessToken,
+        refreshToken: data.refreshToken,
+      });
+      return data;
+    },
+
+    me: (): Promise<UserPublic> => this.request<UserPublic>('/auth/me'),
+
+    logout: async (): Promise<void> => {
+      await this.tokenStorage.clearTokens();
+    },
+  };
+
+  readonly occasions = {
+    list: (): Promise<OccasionSummary[]> => this.request<OccasionSummary[]>('/occasions'),
+
+    create: (input: OccasionCreateInput): Promise<OccasionSummary> =>
+      this.request<OccasionSummary>('/occasions', {
+        method: 'POST',
+        ...this.jsonBody(input),
+      }),
+
+    get: (occasionId: string): Promise<OccasionSummary> =>
+      this.request<OccasionSummary>(`/occasions/${occasionId}`),
+
+    update: (occasionId: string, input: OccasionUpdateInput): Promise<OccasionSummary> =>
+      this.request<OccasionSummary>(`/occasions/${occasionId}`, {
+        method: 'PATCH',
+        ...this.jsonBody(input),
+      }),
+
+    remove: (occasionId: string): Promise<{ deleted: boolean }> =>
+      this.request<{ deleted: boolean }>(`/occasions/${occasionId}`, { method: 'DELETE' }),
+
+    qr: (occasionId: string): Promise<OccasionQrResponse> =>
+      this.request<OccasionQrResponse>(`/occasions/${occasionId}/qr`),
+
+    uploadLogo: (occasionId: string, file: Blob, fileName = 'logo.png'): Promise<{ logoUrl: string }> => {
+      const form = new FormData();
+      form.append('file', file, fileName);
+      return this.request<{ logoUrl: string }>(`/occasions/${occasionId}/logo`, {
+        method: 'POST',
+        body: form,
+      });
+    },
+
+    deleteLogo: (occasionId: string): Promise<{ removed: boolean }> =>
+      this.request<{ removed: boolean }>(`/occasions/${occasionId}/logo`, { method: 'DELETE' }),
+
+    listCollaborators: (occasionId: string): Promise<CollaboratorPublic[]> =>
+      this.request<CollaboratorPublic[]>(`/occasions/${occasionId}/collaborators`),
+
+    inviteCollaborator: (
+      occasionId: string,
+      input: { email: string; role?: 'EDITOR' | 'OWNER' }
+    ): Promise<CollaboratorPublic> =>
+      this.request<CollaboratorPublic>(`/occasions/${occasionId}/collaborators`, {
+        method: 'POST',
+        ...this.jsonBody(input),
+      }),
+
+    removeCollaborator: (occasionId: string, collabId: string): Promise<{ removed: boolean }> =>
+      this.request<{ removed: boolean }>(`/occasions/${occasionId}/collaborators/${collabId}`, {
+        method: 'DELETE',
+      }),
+  };
+
+  readonly collaborations = {
+    list: (): Promise<CollaborationInviteItem[]> =>
+      this.request<CollaborationInviteItem[]>('/collaborations'),
+
+    respond: (
+      collabId: string,
+      action: 'accept' | 'decline'
+    ): Promise<CollaborationInviteItem> =>
+      this.request<CollaborationInviteItem>(`/collaborations/${collabId}`, {
+        method: 'PATCH',
+        ...this.jsonBody({ action }),
+      }),
+  };
+
+  readonly photos = {
+    list: (
+      occasionId: string,
+      params?: { faceProcessed?: boolean; limit?: number; offset?: number }
+    ): Promise<OccasionPhotoListResponse> => {
+      const qs = new URLSearchParams();
+      if (params?.faceProcessed !== undefined) {
+        qs.set('faceProcessed', String(params.faceProcessed));
+      }
+      if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+      if (params?.offset !== undefined) qs.set('offset', String(params.offset));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return this.request<OccasionPhotoListResponse>(`/occasions/${occasionId}/photos${suffix}`);
+    },
+
+    uploadMultipart: (
+      occasionId: string,
+      files: Array<{ file: Blob; fileName: string }>
+    ): Promise<BatchUploadResponse> => {
+      const form = new FormData();
+      for (const item of files) {
+        form.append('files', item.file, item.fileName);
+      }
+      return this.request<BatchUploadResponse>(`/occasions/${occasionId}/photos`, {
+        method: 'POST',
+        body: form,
+      });
+    },
+
+    presignUploads: (
+      occasionId: string,
+      files: Array<{ fileName: string; contentType: string; fileSize: number }>
+    ): Promise<PresignBatchResponse> =>
+      this.request<PresignBatchResponse>(`/occasions/${occasionId}/uploads/presign`, {
+        method: 'POST',
+        ...this.jsonBody({ files }),
+      }),
+
+    completeUploads: (
+      occasionId: string,
+      items: Array<{ key: string; fileName: string; contentType: string }>
+    ): Promise<BatchUploadResponse> =>
+      this.request<BatchUploadResponse>(`/occasions/${occasionId}/uploads/complete`, {
+        method: 'POST',
+        ...this.jsonBody({ items }),
+      }),
+
+    deleteSingle: (photoId: string): Promise<{ deleted: boolean; id: string }> =>
+      this.request<{ deleted: boolean; id: string }>(`/photos/${photoId}`, {
+        method: 'DELETE',
+      }),
+
+    bulkDelete: (photoIds: string[]): Promise<BulkDeleteResponse> =>
+      this.request<BulkDeleteResponse>('/photos/bulk-delete', {
+        method: 'POST',
+        ...this.jsonBody({ photoIds }),
+      }),
+  };
+
+  readonly faces = {
+    saveForPhoto: (
+      photoId: string,
+      faces: FaceBoxInput[],
+      replace = true
+    ): Promise<SaveFacesResponse> =>
+      this.request<SaveFacesResponse>(`/photos/${photoId}/faces`, {
+        method: 'POST',
+        ...this.jsonBody({ faces, replace }),
+      }),
+
+    clearForPhoto: (photoId: string): Promise<{ reset: boolean; photoId: string }> =>
+      this.request<{ reset: boolean; photoId: string }>(`/photos/${photoId}/faces`, {
+        method: 'DELETE',
+      }),
+
+    matchGuestSelfie: (input: {
+      accessCode: string;
+      descriptor: number[];
+      sensitivity?: SensitivityLevel;
+    }): Promise<FaceMatchResponse> =>
+      this.request<FaceMatchResponse>('/face/match', {
+        method: 'POST',
+        auth: false,
+        ...this.jsonBody(input),
+      }),
+  };
+
+  readonly albums = {
+    list: (occasionId: string): Promise<SmartAlbumPublic[]> =>
+      this.request<SmartAlbumPublic[]>(`/occasions/${occasionId}/albums`),
+
+    generate: (occasionId: string): Promise<SmartAlbumPublic[]> =>
+      this.request<SmartAlbumPublic[]>(`/occasions/${occasionId}/albums`, {
+        method: 'POST',
+      }),
+
+    rename: (occasionId: string, albumId: string, name: string): Promise<SmartAlbumPublic> =>
+      this.request<SmartAlbumPublic>(`/occasions/${occasionId}/albums`, {
+        method: 'PATCH',
+        ...this.jsonBody({ albumId, name }),
+      }),
+  };
+
+  readonly gallery = {
+    get: (
+      accessCode: string,
+      params?: { mode?: 'slideshow'; since?: string; auth?: boolean }
+    ): Promise<GalleryResponse> => {
+      const qs = new URLSearchParams();
+      if (params?.mode) qs.set('mode', params.mode);
+      if (params?.since) qs.set('since', params.since);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return this.request<GalleryResponse>(`/gallery/${accessCode}${suffix}`, {
+        auth: params?.auth ?? false,
+      });
+    },
+
+    download: async (
+      accessCode: string,
+      input: { photoIds: string[]; token?: string | null },
+      useAuth = false
+    ): Promise<{ blob: Blob; fileName: string; contentType: string }> => {
+      const resp = await this.rawFetch(`/gallery/${accessCode}/download`, {
+        method: 'POST',
+        auth: useAuth,
+        ...this.jsonBody(input),
+      });
+      if (!resp.ok) {
+        throw new ApiError(resp.status, await this.extractErrorDetail(resp));
+      }
+      const disposition = resp.headers.get('content-disposition') ?? '';
+      const match = /filename="?([^";]+)"?/i.exec(disposition);
+      const fileName = match?.[1] ?? (input.photoIds.length > 1 ? 'snapshare-photos.zip' : 'photo.jpg');
+      return {
+        blob: await resp.blob(),
+        fileName,
+        contentType: resp.headers.get('content-type') ?? 'application/octet-stream',
+      };
+    },
+
+    recordEvent: (
+      accessCode: string,
+      input: { eventType: EventType; photoId?: string }
+    ): Promise<{ recorded: boolean; id: string }> =>
+      this.request<{ recorded: boolean; id: string }>(`/gallery/${accessCode}/events`, {
+        method: 'POST',
+        auth: false,
+        ...this.jsonBody(input),
+      }),
+  };
+
+  readonly delivery = {
+    create: (
+      accessCode: string,
+      input: {
+        channel: 'EMAIL' | 'WHATSAPP';
+        recipientEmail?: string;
+        recipientPhone?: string;
+        photoIds: string[];
+        token?: string | null;
+      },
+      useAuth = false
+    ): Promise<DeliveryCreateResponse> =>
+      this.request<DeliveryCreateResponse>(`/gallery/${accessCode}/deliver`, {
+        method: 'POST',
+        auth: useAuth,
+        ...this.jsonBody(input),
+      }),
+
+    getPack: (deliveryId: string): Promise<DeliveryPackResponse> =>
+      this.request<DeliveryPackResponse>(`/delivery/${deliveryId}`, { auth: false }),
+  };
+
+  readonly analytics = {
+    get: (occasionId: string): Promise<OccasionAnalyticsResponse> =>
+      this.request<OccasionAnalyticsResponse>(`/occasions/${occasionId}/analytics`),
+  };
+}
