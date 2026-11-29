@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
 import prisma from '@/lib/prisma';
+import { authOptions } from '@/lib/auth';
 import { recordViewEvent } from '@/lib/analytics';
+import { verifyPhotoToken } from '@/lib/access-token';
+import { getOccasionAccess } from '@/lib/occasion-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,7 +14,7 @@ export async function POST(
 ) {
   try {
     const body = await request.json();
-    const { channel, recipientEmail, recipientPhone, photoIds } = body;
+    const { channel, recipientEmail, recipientPhone, photoIds, matchToken } = body;
 
     if (!['EMAIL', 'WHATSAPP'].includes(channel)) {
       return NextResponse.json({ error: 'Channel must be EMAIL or WHATSAPP' }, { status: 400 });
@@ -33,7 +37,33 @@ export async function POST(
       return NextResponse.json({ error: 'Gallery not found' }, { status: 404 });
     }
 
-    // Validate photoIds belong to this occasion
+    // Authorize: valid face-match token covering requested photoIds OR occasion team member
+    let authorized = false;
+    const verifiedToken = verifyPhotoToken(matchToken);
+    if (verifiedToken && verifiedToken.occasionId === occasion.id) {
+      const allowed = new Set(verifiedToken.photoIds);
+      authorized = photoIds.every((id: string) => allowed.has(id));
+    }
+
+    if (!authorized) {
+      const session = await getServerSession(authOptions);
+      if (session?.user) {
+        const access = await getOccasionAccess(
+          occasion.id,
+          session.user.id,
+          session.user.email
+        );
+        authorized = Boolean(access);
+      }
+    }
+
+    if (!authorized) {
+      return NextResponse.json(
+        { error: 'Face verification required before delivering photos' },
+        { status: 403 }
+      );
+    }
+
     const validPhotos = await prisma.photo.findMany({
       where: {
         occasionId: occasion.id,
@@ -43,7 +73,10 @@ export async function POST(
     });
 
     if (validPhotos.length === 0) {
-      return NextResponse.json({ error: 'No matching photos found for delivery' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'No matching photos found for delivery' },
+        { status: 400 }
+      );
     }
 
     const validIds = validPhotos.map((p) => p.id);
@@ -55,7 +88,8 @@ export async function POST(
       data: {
         occasionId: occasion.id,
         channel,
-        recipientEmail: channel === 'EMAIL' ? String(recipientEmail).trim().toLowerCase() : null,
+        recipientEmail:
+          channel === 'EMAIL' ? String(recipientEmail).trim().toLowerCase() : null,
         recipientPhone: channel === 'WHATSAPP' ? cleanedPhone : null,
         photoIds: JSON.stringify(validIds),
         status: 'READY',
@@ -63,10 +97,14 @@ export async function POST(
     });
 
     const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
-    const proto = request.headers.get('x-forwarded-proto') || (host?.includes('localhost') ? 'http' : 'https');
-    const baseUrl = host ? `${proto}://${host}` : process.env.NEXTAUTH_URL || 'http://localhost:3000';
+    const proto =
+      request.headers.get('x-forwarded-proto') ||
+      (host?.includes('localhost') ? 'http' : 'https');
+    const baseUrl = host
+      ? `${proto}://${host}`
+      : process.env.NEXTAUTH_URL || 'http://localhost:3000';
     const packUrl = `${baseUrl}/gallery/${params.code}/delivery/${delivery.id}`;
-    const zipUrl = `${baseUrl}/api/photos/download?ids=${validIds.join(',')}`;
+    const zipUrl = `${baseUrl}/api/photos/download?ids=${validIds.join(',')}&deliveryId=${delivery.id}`;
 
     let emailSent = false;
     const resendKey = process.env.RESEND_API_KEY;
@@ -89,7 +127,7 @@ export async function POST(
                 <p style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #737373; margin-bottom: 8px;">${occasion.brandName || occasion.user.name}</p>
                 <h1 style="font-size: 22px; font-weight: 600; margin: 0 0 12px;">${occasion.name}</h1>
                 <p style="font-size: 14px; color: #525252; line-height: 1.5;">
-                  We gathered ${validIds.length} full-resolution photo${validIds.length === 1 ? '' : 's'} for you.
+                  We gathered ${validIds.length} full-resolution photo${validIds.length === 1 ? '' : 's'} matched to you.
                 </p>
                 <p style="margin: 24px 0;">
                   <a href="${packUrl}" style="display: inline-block; background: #18181b; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 500; padding: 10px 18px; border-radius: 4px;">
@@ -129,7 +167,9 @@ export async function POST(
       : `https://wa.me/?text=${encodeURIComponent(messageText)}`;
 
     const mailtoUrl = delivery.recipientEmail
-      ? `mailto:${delivery.recipientEmail}?subject=${encodeURIComponent(`Your photos from ${occasion.name}`)}&body=${encodeURIComponent(
+      ? `mailto:${delivery.recipientEmail}?subject=${encodeURIComponent(
+          `Your photos from ${occasion.name}`
+        )}&body=${encodeURIComponent(
           `Here are your ${validIds.length} photo(s) from ${occasion.name}:\n\nView & download pack:\n${packUrl}\n\nDirect ZIP archive:\n${zipUrl}`
         )}`
       : null;

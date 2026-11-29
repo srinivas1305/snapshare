@@ -1,16 +1,14 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import PhotoGallery, { GalleryPhoto } from '@/components/PhotoGallery';
 import CameraCapture from '@/components/CameraCapture';
 import DeliveryPanel from '@/components/DeliveryPanel';
-import SmartAlbumsSection from '@/components/SmartAlbumsSection';
 import BrandMark from '@/components/BrandMark';
 import { formatDate } from '@/lib/utils';
 import type { MatchSensitivity } from '@/lib/face-vector';
-import type { SmartAlbumPerson, SmartAlbumCategory } from '@/lib/smart-albums';
 
 interface GalleryData {
   id: string;
@@ -25,7 +23,7 @@ interface GalleryData {
   photographerBio: string | null;
   slideshowEnabled: boolean;
   photoCount: number;
-  photos: GalleryPhoto[];
+  indexedCount: number;
 }
 
 interface MatchDiagnostics {
@@ -36,41 +34,31 @@ interface MatchDiagnostics {
   unindexedPhotos: number;
 }
 
-type View = 'gallery' | 'scan' | 'results';
+type View = 'scan' | 'results';
 
 function GalleryContent() {
   const params = useParams();
-  const searchParams = useSearchParams();
   const code = params.code as string;
-  const initialPhotoId = searchParams.get('photo');
 
   const [gallery, setGallery] = useState<GalleryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<View>('gallery');
+  const [view, setView] = useState<View>('scan');
 
   const [matched, setMatched] = useState<GalleryPhoto[]>([]);
+  const [matchToken, setMatchToken] = useState<string | null>(null);
   const [matching, setMatching] = useState(false);
   const [matchError, setMatchError] = useState<string | null>(null);
   const [lastDescriptor, setLastDescriptor] = useState<number[] | null>(null);
   const [sensitivity, setSensitivity] = useState<MatchSensitivity>('balanced');
   const [diagnostics, setDiagnostics] = useState<MatchDiagnostics | null>(null);
-
-  const [smartPeople, setSmartPeople] = useState<SmartAlbumPerson[]>([]);
-  const [smartCategories, setSmartCategories] = useState<SmartAlbumCategory[]>([]);
-  const [activeAlbumId, setActiveAlbumId] = useState<string | null>(null);
-  const [activeAlbumPhotoIds, setActiveAlbumPhotoIds] = useState<string[] | null>(null);
-
-  const [deliverIds, setDeliverIds] = useState<string[] | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
   const viewRecordedRef = useRef(false);
 
   useEffect(() => {
-    Promise.all([
-      fetch(`/api/gallery/${code}`).then((r) => r.json()),
-      fetch(`/api/gallery/${code}/albums`).then((r) => r.json()).catch(() => null),
-    ])
-      .then(([galleryData, albumsData]) => {
+    fetch(`/api/gallery/${code}`)
+      .then((r) => r.json())
+      .then((galleryData) => {
         if (galleryData?.id) {
           setGallery(galleryData);
           if (!viewRecordedRef.current) {
@@ -84,21 +72,10 @@ function GalleryContent() {
         } else {
           setError(galleryData?.error || 'Gallery not found');
         }
-        if (albumsData?.people) {
-          setSmartPeople(albumsData.people);
-          setSmartCategories(albumsData.categories || []);
-        }
       })
       .catch(() => setError('Could not load gallery'))
       .finally(() => setLoading(false));
   }, [code]);
-
-  const filteredPhotos = useMemo(() => {
-    if (!gallery) return [];
-    if (!activeAlbumPhotoIds) return gallery.photos;
-    const allowed = new Set(activeAlbumPhotoIds);
-    return gallery.photos.filter((p) => allowed.has(p.id));
-  }, [gallery, activeAlbumPhotoIds]);
 
   const runDescriptorMatch = async (
     descriptor: number[],
@@ -119,6 +96,7 @@ function GalleryContent() {
       const data = await res.json();
       if (res.ok) {
         setMatched(data.matches || []);
+        setMatchToken(data.matchToken || null);
         setDiagnostics(data.diagnostics || null);
         setView('results');
       } else {
@@ -159,7 +137,7 @@ function GalleryContent() {
       try {
         await navigator.share({
           title: gallery?.name || 'Event Gallery',
-          text: `Browse photos from ${gallery?.name}`,
+          text: `Find your photos from ${gallery?.name}`,
           url,
         });
         return;
@@ -229,26 +207,9 @@ function GalleryContent() {
             <button
               onClick={() => setView('scan')}
               className="text-xs font-medium py-2 px-4 rounded transition-opacity duration-150"
-              style={
-                view === 'scan' || view === 'results'
-                  ? { backgroundColor: accent, color: '#ffffff' }
-                  : { backgroundColor: '#18181b', color: '#ffffff' }
-              }
+              style={{ backgroundColor: accent, color: '#ffffff' }}
             >
-              Find my photos
-            </button>
-            <button
-              onClick={() => {
-                setView('gallery');
-                setDeliverIds(null);
-              }}
-              className={`text-xs font-medium py-2 px-4 rounded border transition-colors duration-150 ${
-                view === 'gallery'
-                  ? 'border-neutral-900 bg-neutral-100 text-neutral-900'
-                  : 'border-neutral-200 bg-white text-neutral-600 hover:border-neutral-400'
-              }`}
-            >
-              Browse all ({gallery.photoCount})
+              {view === 'results' ? 'New selfie scan' : 'Find my photos'}
             </button>
             {gallery.slideshowEnabled && (
               <Link
@@ -262,80 +223,56 @@ function GalleryContent() {
               onClick={shareGalleryLink}
               className="btn-secondary text-xs py-2 px-3"
             >
-              {shareCopied ? 'Link copied' : 'Share gallery'}
+              {shareCopied ? 'Link copied' : 'Share invite'}
             </button>
           </div>
         </div>
 
-        {view === 'gallery' && (
-          <div className="space-y-6">
-            {deliverIds && deliverIds.length > 0 && (
-              <DeliveryPanel
-                accessCode={code}
-                occasionName={gallery.name}
-                photoIds={deliverIds}
-                accentColor={accent}
-              />
-            )}
-
-            <SmartAlbumsSection
-              people={smartPeople}
-              categories={smartCategories}
-              activeAlbumId={activeAlbumId}
-              onSelectAlbum={(id, photoIds) => {
-                setActiveAlbumId(id);
-                setActiveAlbumPhotoIds(photoIds);
-              }}
-              accentColor={accent}
-            />
-
-            <PhotoGallery
-              photos={filteredPhotos}
-              selectable={true}
-              accessCode={code}
-              accentColor={accent}
-              initialPhotoId={initialPhotoId}
-              onDeliverSelected={(ids) => setDeliverIds(ids)}
-            />
-          </div>
-        )}
-
+        {/* Face Scan (Only guest entry point — keeps un-matched guests private) */}
         {view === 'scan' && (
           <div className="max-w-md mx-auto py-4">
             <div className="text-center mb-6">
               <p className="text-[11px] font-mono text-neutral-400 uppercase tracking-wider">
-                Face search
+                Private photo lookup · {gallery.indexedCount} / {gallery.photoCount} indexed
               </p>
               <h2 className="text-xl font-display font-semibold text-neutral-900 tracking-tight mt-1">
-                Find every photo you appear in
+                Find only the photos you appear in
               </h2>
               <p className="text-xs text-neutral-500 mt-1.5">
-                Take a selfie or pick a clear photo from your camera roll.
+                Take a selfie or choose a portrait from your camera roll to unlock and download your photos.
               </p>
             </div>
+
+            {gallery.photoCount > 0 && gallery.indexedCount === 0 && (
+              <div className="border border-amber-200 bg-amber-50/70 rounded px-3.5 py-2.5 text-xs text-amber-900 mb-4 text-center">
+                The photographer has uploaded {gallery.photoCount} photo(s) and is still indexing faces. Check back shortly.
+              </div>
+            )}
+
             {matchError && (
               <div className="text-xs text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2 mb-4">
                 {matchError}
               </div>
             )}
+
             <CameraCapture
               onCapture={handleSelfie}
-              onCancel={() => setView('gallery')}
               loading={matching}
               accentColor={accent}
             />
           </div>
         )}
 
+        {/* Face Match Results + Delivery */}
         {view === 'results' && (
           <div className="space-y-6">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <p className="text-[11px] font-mono text-neutral-400 uppercase tracking-wider">
-                  Match results
+                  Your matched photos
                 </p>
                 <h2 className="text-lg font-display font-semibold text-neutral-900 mt-0.5">
-                  {matched.length} photo{matched.length === 1 ? '' : 's'} matched
+                  {matched.length} photo{matched.length === 1 ? '' : 's'} matched your face
                 </h2>
                 {diagnostics && (
                   <p className="text-[11px] font-mono text-neutral-400 mt-0.5">
@@ -375,12 +312,6 @@ function GalleryContent() {
                 >
                   New selfie
                 </button>
-                <button
-                  onClick={() => setView('gallery')}
-                  className="btn-secondary text-xs py-1.5 px-3"
-                >
-                  Browse all
-                </button>
               </div>
             </div>
 
@@ -395,8 +326,7 @@ function GalleryContent() {
                   )}
                   {diagnostics.skippedLegacy > 0 && (
                     <span>
-                      {diagnostics.skippedLegacy} older face entries need photographer re-indexing
-                      (&ldquo;Scan / re-index faces&rdquo;) for best accuracy.
+                      {diagnostics.skippedLegacy} older face entries still need photographer re-indexing.
                     </span>
                   )}
                 </div>
@@ -408,6 +338,7 @@ function GalleryContent() {
                   accessCode={code}
                   occasionName={gallery.name}
                   photoIds={matched.map((p) => p.id)}
+                  matchToken={matchToken}
                   accentColor={accent}
                 />
                 <PhotoGallery
@@ -415,6 +346,9 @@ function GalleryContent() {
                   selectable={true}
                   accessCode={code}
                   accentColor={accent}
+                  downloadQuerySuffix={
+                    matchToken ? `token=${encodeURIComponent(matchToken)}` : undefined
+                  }
                 />
               </>
             ) : (
@@ -425,7 +359,7 @@ function GalleryContent() {
                 <p className="text-xs text-neutral-500 mt-1.5 max-w-md mx-auto">
                   {sensitivity !== 'broad'
                     ? 'Try switching to Broad sensitivity above, or try another selfie with even front lighting.'
-                    : 'Try uploading a clear portrait from your camera roll, or browse Smart Albums.'}
+                    : 'Try uploading a clear front-facing portrait from your camera roll.'}
                 </p>
                 <div className="flex flex-wrap justify-center gap-2.5 mt-5">
                   {sensitivity !== 'broad' && lastDescriptor && (
@@ -442,12 +376,6 @@ function GalleryContent() {
                     className="btn-secondary text-xs"
                   >
                     Try another selfie
-                  </button>
-                  <button
-                    onClick={() => setView('gallery')}
-                    className="btn-secondary text-xs"
-                  >
-                    Browse all photos
                   </button>
                 </div>
               </div>
