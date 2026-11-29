@@ -1,0 +1,259 @@
+"""SQLAlchemy 2.0 ORM models matching prisma/schema.prisma table and column names."""
+
+from datetime import UTC, datetime
+
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.database import Base
+from app.core.security import generate_id
+
+
+def utcnow() -> datetime:
+    """Return timezone-aware UTC timestamp."""
+    return datetime.now(UTC)
+
+
+class User(Base):
+    """Registered photographer or collaborator account."""
+
+    __tablename__ = "User"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    email: Mapped[str] = mapped_column("email", String, unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column("name", String, nullable=False)
+    passwordHash: Mapped[str] = mapped_column("passwordHash", String, nullable=False)
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updatedAt: Mapped[datetime] = mapped_column(
+        "updatedAt", DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    occasions: Mapped[list["Occasion"]] = relationship(
+        back_populates="owner", cascade="all, delete-orphan"
+    )
+    uploadedPhotos: Mapped[list["Photo"]] = relationship(
+        back_populates="uploadedBy", cascade="all, delete-orphan"
+    )
+    collaborations: Mapped[list["Collaborator"]] = relationship(back_populates="user")
+
+
+class Occasion(Base):
+    """Event gallery created by a photographer."""
+
+    __tablename__ = "Occasion"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    name: Mapped[str] = mapped_column("name", String, nullable=False)
+    description: Mapped[str | None] = mapped_column("description", Text, nullable=True)
+    date: Mapped[datetime] = mapped_column("date", DateTime(timezone=True), nullable=False)
+    accessCode: Mapped[str] = mapped_column(
+        "accessCode", String, unique=True, nullable=False, index=True
+    )
+    coverImage: Mapped[str | None] = mapped_column("coverImage", String, nullable=True)
+    isActive: Mapped[bool] = mapped_column("isActive", Boolean, nullable=False, default=True)
+    brandName: Mapped[str | None] = mapped_column("brandName", String, nullable=True)
+    accentColor: Mapped[str] = mapped_column(
+        "accentColor", String, nullable=False, default="#18181b"
+    )
+    logoUrl: Mapped[str | None] = mapped_column("logoUrl", String, nullable=True)
+    photographerBio: Mapped[str | None] = mapped_column("photographerBio", Text, nullable=True)
+    slideshowEnabled: Mapped[bool] = mapped_column(
+        "slideshowEnabled", Boolean, nullable=False, default=False
+    )
+    slideshowInterval: Mapped[int] = mapped_column(
+        "slideshowInterval", Integer, nullable=False, default=5
+    )
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updatedAt: Mapped[datetime] = mapped_column(
+        "updatedAt", DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+    userId: Mapped[str] = mapped_column(
+        "userId", String, ForeignKey("User.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+
+    owner: Mapped["User"] = relationship(back_populates="occasions")
+    photos: Mapped[list["Photo"]] = relationship(
+        back_populates="occasion", cascade="all, delete-orphan"
+    )
+    collaborators: Mapped[list["Collaborator"]] = relationship(
+        back_populates="occasion", cascade="all, delete-orphan"
+    )
+    viewEvents: Mapped[list["ViewEvent"]] = relationship(
+        back_populates="occasion", cascade="all, delete-orphan"
+    )
+    smartAlbums: Mapped[list["SmartAlbum"]] = relationship(
+        back_populates="occasion", cascade="all, delete-orphan"
+    )
+    deliveries: Mapped[list["PhotoDelivery"]] = relationship(
+        back_populates="occasion", cascade="all, delete-orphan"
+    )
+
+
+class Photo(Base):
+    """Uploaded full-resolution photograph belonging to an Occasion."""
+
+    __tablename__ = "Photo"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    fileName: Mapped[str] = mapped_column("fileName", String, nullable=False)
+    originalPath: Mapped[str] = mapped_column("originalPath", String, nullable=False)
+    thumbnailPath: Mapped[str | None] = mapped_column("thumbnailPath", String, nullable=True)
+    fileSize: Mapped[int] = mapped_column("fileSize", Integer, nullable=False)
+    mimeType: Mapped[str] = mapped_column("mimeType", String, nullable=False)
+    width: Mapped[int | None] = mapped_column("width", Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column("height", Integer, nullable=True)
+    faceProcessed: Mapped[bool] = mapped_column(
+        "faceProcessed", Boolean, nullable=False, default=False
+    )
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    occasionId: Mapped[str] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    uploadedById: Mapped[str] = mapped_column(
+        "uploadedById",
+        String,
+        ForeignKey("User.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    occasion: Mapped["Occasion"] = relationship(back_populates="photos")
+    uploadedBy: Mapped["User"] = relationship(back_populates="uploadedPhotos")
+    faceDescriptors: Mapped[list["FaceDescriptor"]] = relationship(
+        back_populates="photo", cascade="all, delete-orphan"
+    )
+
+
+class FaceDescriptor(Base):
+    """128-d FaceNet embedding and normalized bounding box for a detected face."""
+
+    __tablename__ = "FaceDescriptor"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    descriptor: Mapped[str] = mapped_column("descriptor", Text, nullable=False)
+    x: Mapped[float] = mapped_column("x", Float, nullable=False)
+    y: Mapped[float] = mapped_column("y", Float, nullable=False)
+    width: Mapped[float] = mapped_column("width", Float, nullable=False)
+    height: Mapped[float] = mapped_column("height", Float, nullable=False)
+    photoId: Mapped[str] = mapped_column(
+        "photoId", String, ForeignKey("Photo.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+
+    photo: Mapped["Photo"] = relationship(back_populates="faceDescriptors")
+
+
+class Collaborator(Base):
+    """Multi-photographer collaboration membership or invitation."""
+
+    __tablename__ = "Collaborator"
+    __table_args__ = (Index("idx_collaborator_occasion_email", "occasionId", "invitedEmail"),)
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    occasionId: Mapped[str] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    userId: Mapped[str | None] = mapped_column(
+        "userId", String, ForeignKey("User.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    invitedEmail: Mapped[str] = mapped_column("invitedEmail", String, nullable=False, index=True)
+    role: Mapped[str] = mapped_column("role", String, nullable=False, default="EDITOR")
+    status: Mapped[str] = mapped_column("status", String, nullable=False, default="PENDING")
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    occasion: Mapped["Occasion"] = relationship(back_populates="collaborators")
+    user: Mapped["User | None"] = relationship(back_populates="collaborations")
+
+
+class ViewEvent(Base):
+    """Engagement and analytics event emitted by guest and studio actions."""
+
+    __tablename__ = "ViewEvent"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    occasionId: Mapped[str] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    photoId: Mapped[str | None] = mapped_column("photoId", String, nullable=True)
+    eventType: Mapped[str] = mapped_column("eventType", String, nullable=False, index=True)
+    ipHash: Mapped[str | None] = mapped_column("ipHash", String, nullable=True)
+    userAgent: Mapped[str | None] = mapped_column("userAgent", String, nullable=True)
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )
+
+    occasion: Mapped["Occasion"] = relationship(back_populates="viewEvents")
+
+
+class SmartAlbum(Base):
+    """Automatically clustered person or scene smart album."""
+
+    __tablename__ = "SmartAlbum"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    occasionId: Mapped[str] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column("name", String, nullable=False)
+    type: Mapped[str] = mapped_column("type", String, nullable=False, default="PERSON")
+    faceDescriptorId: Mapped[str | None] = mapped_column("faceDescriptorId", String, nullable=True)
+    centroidDescriptor: Mapped[str | None] = mapped_column(
+        "centroidDescriptor", Text, nullable=True
+    )
+    coverPhotoId: Mapped[str | None] = mapped_column("coverPhotoId", String, nullable=True)
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    occasion: Mapped["Occasion"] = relationship(back_populates="smartAlbums")
+
+
+class PhotoDelivery(Base):
+    """Recorded Email or WhatsApp personal photo delivery pack."""
+
+    __tablename__ = "PhotoDelivery"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    occasionId: Mapped[str] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    channel: Mapped[str] = mapped_column("channel", String, nullable=False, default="EMAIL")
+    recipientEmail: Mapped[str | None] = mapped_column("recipientEmail", String, nullable=True)
+    recipientPhone: Mapped[str | None] = mapped_column("recipientPhone", String, nullable=True)
+    photoIds: Mapped[str] = mapped_column("photoIds", Text, nullable=False)
+    status: Mapped[str] = mapped_column("status", String, nullable=False, default="PENDING")
+    sentAt: Mapped[datetime | None] = mapped_column(
+        "sentAt", DateTime(timezone=True), nullable=True
+    )
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    occasion: Mapped["Occasion"] = relationship(back_populates="deliveries")

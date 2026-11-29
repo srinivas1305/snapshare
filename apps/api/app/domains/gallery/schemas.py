@@ -1,0 +1,67 @@
+"""Pydantic schemas for public gallery, slideshow, downloads, and analytics events."""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+VALID_EVENT_TYPES = {
+    "GALLERY_VIEW",
+    "PHOTO_VIEW",
+    "DOWNLOAD",
+    "FACE_MATCH",
+    "QR_SCAN",
+    "SHARE",
+    "DELIVERY",
+}
+
+
+class GalleryPhotoItem(BaseModel):
+    id: str
+    fileName: str
+    width: int | None
+    height: int | None
+    thumbnailUrl: str
+    serveUrl: str
+    createdAt: str
+
+
+class GalleryResponse(BaseModel):
+    id: str
+    name: str
+    description: str | None
+    date: str
+    accessCode: str
+    isActive: bool
+    brandName: str | None
+    accentColor: str
+    logoUrl: str | None
+    photographerBio: str | None
+    slideshowEnabled: bool
+    slideshowInterval: int
+    photoCount: int
+    faceProcessedCount: int
+    slideshowToken: str | None = None
+    photos: list[GalleryPhotoItem] = Field(default_factory=list)
+
+
+class DownloadRequest(BaseModel):
+    photoIds: list[str] = Field(min_length=1, max_length=500)
+    token: str | None = None
+
+
+class EventRecordRequest(BaseModel):
+    eventType: Literal[
+        "GALLERY_VIEW",
+        "PHOTO_VIEW",
+        "DOWNLOAD",
+        "FACE_MATCH",
+        "QR_SCAN",
+        "SHARE",
+        "DELIVERY",
+    ]
+    photoId: str | None = None
+
+
+class GallerySinceQuery(BaseModel):
+    since: datetime | None = None

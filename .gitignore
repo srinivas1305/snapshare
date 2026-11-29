@@ -46,3 +46,17 @@ next-env.d.ts
 # database
 prisma/dev.db
 prisma/dev.db-journal
+
+# python api (apps/api)
+.venv/
+apps/api/.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+apps/api/*.db
+apps/api/*.db-journal
+apps/api/.env
+apps/api/.env.*
+!apps/api/.env.example

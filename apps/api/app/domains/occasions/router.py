@@ -1,0 +1,534 @@
+"""Occasions CRUD, studio branding, QR generation, and multi-photographer collaboration."""
+
+import base64
+import io
+from pathlib import Path
+
+import qrcode
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from PIL import UnidentifiedImageError
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.core.deps import (
+    get_current_user,
+    logo_public_url,
+    require_occasion_access,
+    sync_user_collaborations,
+    to_iso,
+)
+from app.core.security import generate_access_code
+from app.core.storage import storage
+from app.domains.occasions.schemas import (
+    CollaborationActionRequest,
+    CollaborationInviteItem,
+    CollaboratorInviteRequest,
+    CollaboratorPublic,
+    LogoUploadResponse,
+    OccasionCreateRequest,
+    OccasionQrResponse,
+    OccasionSummary,
+    OccasionUpdateRequest,
+)
+from app.models.db_models import Collaborator, Occasion, Photo, User
+
+router = APIRouter(tags=["Occasions & Collaborators"])
+
+ALLOWED_LOGO_TYPES = {"image/png", "image/jpeg", "image/jpg", "image/webp"}
+MAX_LOGO_BYTES = 5 * 1024 * 1024  # 5 MB
+
+
+def _serialize_occasion(occasion: Occasion, role: str, db: Session) -> OccasionSummary:
+    photo_count = (
+        db.scalar(select(func.count(Photo.id)).where(Photo.occasionId == occasion.id)) or 0
+    )
+    face_processed_count = (
+        db.scalar(
+            select(func.count(Photo.id)).where(
+                Photo.occasionId == occasion.id,
+                Photo.faceProcessed.is_(True),
+            )
+        )
+        or 0
+    )
+    collab_count = (
+        db.scalar(
+            select(func.count(Collaborator.id)).where(
+                Collaborator.occasionId == occasion.id,
+                Collaborator.status == "ACCEPTED",
+            )
+        )
+        or 0
+    )
+    typed_role = "OWNER" if role == "OWNER" else "EDITOR"
+    return OccasionSummary(
+        id=occasion.id,
+        name=occasion.name,
+        description=occasion.description,
+        date=to_iso(occasion.date) or "",
+        accessCode=occasion.accessCode,
+        isActive=occasion.isActive,
+        brandName=occasion.brandName,
+        accentColor=occasion.accentColor,
+        logoUrl=logo_public_url(occasion.logoUrl),
+        photographerBio=occasion.photographerBio,
+        slideshowEnabled=occasion.slideshowEnabled,
+        slideshowInterval=occasion.slideshowInterval,
+        userId=occasion.userId,
+        role=typed_role,
+        isOwner=(typed_role == "OWNER"),
+        photoCount=int(photo_count),
+        faceProcessedCount=int(face_processed_count),
+        collaboratorCount=int(collab_count),
+        createdAt=to_iso(occasion.createdAt) or "",
+        updatedAt=to_iso(occasion.updatedAt) or "",
+    )
+
+
+def _unique_access_code(db: Session) -> str:
+    for _ in range(10):
+        code = generate_access_code(8)
+        exists = db.scalar(select(Occasion.id).where(Occasion.accessCode == code))
+        if exists is None:
+            return code
+    raise HTTPException(status_code=500, detail="Unable to allocate unique access code")
+
+
+@router.get("/occasions", response_model=list[OccasionSummary])
+def list_occasions(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[OccasionSummary]:
+    """List occasions owned by or shared with the authenticated photographer."""
+    sync_user_collaborations(current_user.id, current_user.email, db)
+
+    owned = db.scalars(
+        select(Occasion)
+        .where(Occasion.userId == current_user.id)
+        .order_by(Occasion.createdAt.desc())
+    ).all()
+
+    accepted_collabs = db.scalars(
+        select(Collaborator).where(
+            Collaborator.userId == current_user.id,
+            Collaborator.status == "ACCEPTED",
+        )
+    ).all()
+    collab_role_by_occasion = {c.occasionId: c.role for c in accepted_collabs}
+    owned_ids = {occ.id for occ in owned}
+
+    shared_ids = [oid for oid in collab_role_by_occasion if oid not in owned_ids]
+    shared: list[Occasion] = []
+    if shared_ids:
+        shared = list(
+            db.scalars(
+                select(Occasion)
+                .where(Occasion.id.in_(shared_ids))
+                .order_by(Occasion.createdAt.desc())
+            ).all()
+        )
+
+    result = [_serialize_occasion(occ, "OWNER", db) for occ in owned]
+    result.extend(
+        _serialize_occasion(occ, collab_role_by_occasion.get(occ.id, "EDITOR"), db)
+        for occ in shared
+    )
+    result.sort(key=lambda item: item.createdAt, reverse=True)
+    return result
+
+
+@router.post("/occasions", response_model=OccasionSummary, status_code=status.HTTP_201_CREATED)
+def create_occasion(
+    payload: OccasionCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OccasionSummary:
+    """Create a new event occasion with a unique guest access code."""
+    occasion = Occasion(
+        name=payload.name.strip(),
+        description=payload.description.strip() if payload.description else None,
+        date=payload.date,
+        accessCode=_unique_access_code(db),
+        brandName=payload.brandName.strip() if payload.brandName else None,
+        accentColor=payload.accentColor,
+        photographerBio=payload.photographerBio.strip() if payload.photographerBio else None,
+        slideshowEnabled=payload.slideshowEnabled,
+        slideshowInterval=payload.slideshowInterval,
+        userId=current_user.id,
+    )
+    db.add(occasion)
+    db.commit()
+    db.refresh(occasion)
+    return _serialize_occasion(occasion, "OWNER", db)
+
+
+@router.get("/occasions/{occasion_id}", response_model=OccasionSummary)
+def get_occasion(
+    occasion_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OccasionSummary:
+    """Fetch full details and statistics for an accessible occasion."""
+    access = require_occasion_access(occasion_id, current_user, db)
+    return _serialize_occasion(access.occasion, access.role, db)
+
+
+@router.patch("/occasions/{occasion_id}", response_model=OccasionSummary)
+def update_occasion(
+    occasion_id: str,
+    payload: OccasionUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OccasionSummary:
+    """Update occasion metadata; owner-only fields enforce OWNER role."""
+    access = require_occasion_access(occasion_id, current_user, db)
+    occ = access.occasion
+
+    owner_only_fields_sent = any(
+        val is not None
+        for val in (
+            payload.brandName,
+            payload.accentColor,
+            payload.photographerBio,
+            payload.slideshowEnabled,
+            payload.slideshowInterval,
+            payload.isActive,
+        )
+    )
+    if owner_only_fields_sent and not access.is_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only occasion owners can change branding, status, or slideshow settings",
+        )
+
+    if payload.name is not None:
+        occ.name = payload.name.strip()
+    if payload.description is not None:
+        occ.description = payload.description.strip() or None
+    if payload.date is not None:
+        occ.date = payload.date
+    if payload.isActive is not None:
+        occ.isActive = payload.isActive
+    if payload.brandName is not None:
+        occ.brandName = payload.brandName.strip() or None
+    if payload.accentColor is not None:
+        occ.accentColor = payload.accentColor
+    if payload.photographerBio is not None:
+        occ.photographerBio = payload.photographerBio.strip() or None
+    if payload.slideshowEnabled is not None:
+        occ.slideshowEnabled = payload.slideshowEnabled
+    if payload.slideshowInterval is not None:
+        occ.slideshowInterval = payload.slideshowInterval
+
+    db.commit()
+    db.refresh(occ)
+    return _serialize_occasion(occ, access.role, db)
+
+
+@router.delete("/occasions/{occasion_id}")
+def delete_occasion(
+    occasion_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    """Delete an occasion, all cascaded records, and all underlying stored files."""
+    access = require_occasion_access(occasion_id, current_user, db, owner_only=True)
+    occ = access.occasion
+
+    keys_to_delete: list[str] = []
+    if occ.logoUrl:
+        keys_to_delete.append(occ.logoUrl)
+    for photo in db.scalars(select(Photo).where(Photo.occasionId == occ.id)).all():
+        keys_to_delete.append(photo.originalPath)
+        if photo.thumbnailPath:
+            keys_to_delete.append(photo.thumbnailPath)
+
+    storage.delete_files(keys_to_delete)
+    db.delete(occ)
+    db.commit()
+    return {"deleted": True}
+
+
+@router.get("/occasions/{occasion_id}/qr", response_model=OccasionQrResponse)
+def get_occasion_qr(
+    occasion_id: str,
+    output_format: str = Query(default="json", alias="format"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Generate a high-contrast QR code for the occasion's guest gallery URL."""
+    access = require_occasion_access(occasion_id, current_user, db)
+    settings = get_settings()
+    guest_url = f"{settings.app_base_url.rstrip('/')}/gallery/{access.occasion.accessCode}"
+
+    img = qrcode.make(guest_url, box_size=10, border=2)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    png_bytes = buf.getvalue()
+
+    if output_format == "png":
+        return Response(content=png_bytes, media_type="image/png")
+
+    encoded = base64.b64encode(png_bytes).decode("ascii")
+    return OccasionQrResponse(
+        accessCode=access.occasion.accessCode,
+        guestUrl=guest_url,
+        qrDataUrl=f"data:image/png;base64,{encoded}",
+    )
+
+
+@router.post("/occasions/{occasion_id}/logo", response_model=LogoUploadResponse)
+async def upload_occasion_logo(
+    occasion_id: str,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> LogoUploadResponse:
+    """Upload and normalize a <=256px transparent PNG branding logo for an occasion."""
+    access = require_occasion_access(occasion_id, current_user, db, owner_only=True)
+    if (file.content_type or "").lower() not in ALLOWED_LOGO_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Logo must be a PNG, JPEG, or WebP image",
+        )
+
+    data = await file.read()
+    if len(data) > MAX_LOGO_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Logo must be 5 MB or smaller",
+        )
+
+    try:
+        new_key = storage.save_logo(data)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid image file: {exc}") from exc
+
+    if access.occasion.logoUrl:
+        storage.delete_files([access.occasion.logoUrl])
+
+    access.occasion.logoUrl = new_key
+    db.commit()
+    db.refresh(access.occasion)
+    return LogoUploadResponse(logoUrl=logo_public_url(access.occasion.logoUrl) or "")
+
+
+@router.delete("/occasions/{occasion_id}/logo")
+def delete_occasion_logo(
+    occasion_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    """Remove an occasion's custom studio logo from DB and storage."""
+    access = require_occasion_access(occasion_id, current_user, db, owner_only=True)
+    if access.occasion.logoUrl:
+        storage.delete_files([access.occasion.logoUrl])
+        access.occasion.logoUrl = None
+        db.commit()
+    return {"removed": True}
+
+
+@router.get("/logos/{file_name}")
+def serve_logo(file_name: str) -> Response:
+    """Publicly serve normalized studio logo marks referenced in guest galleries."""
+    safe_name = Path(file_name).name
+    data = storage.get_file_bytes(f"logos/{safe_name}")
+    if data is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Logo not found")
+    return Response(
+        content=data,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
+@router.get("/occasions/{occasion_id}/collaborators", response_model=list[CollaboratorPublic])
+def list_occasion_collaborators(
+    occasion_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[CollaboratorPublic]:
+    """List invited and active collaborators for an occasion."""
+    require_occasion_access(occasion_id, current_user, db)
+    rows = db.scalars(
+        select(Collaborator)
+        .where(Collaborator.occasionId == occasion_id)
+        .order_by(Collaborator.createdAt.asc())
+    ).all()
+    user_ids = [r.userId for r in rows if r.userId]
+    users_by_id = (
+        {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()}
+        if user_ids
+        else {}
+    )
+    return [
+        CollaboratorPublic(
+            id=row.id,
+            occasionId=row.occasionId,
+            userId=row.userId,
+            invitedEmail=row.invitedEmail,
+            role=row.role,
+            status=row.status,
+            userName=users_by_id[row.userId].name if row.userId in users_by_id else None,
+            createdAt=to_iso(row.createdAt) or "",
+        )
+        for row in rows
+    ]
+
+
+@router.post(
+    "/occasions/{occasion_id}/collaborators",
+    response_model=CollaboratorPublic,
+    status_code=status.HTTP_201_CREATED,
+)
+def invite_collaborator(
+    occasion_id: str,
+    payload: CollaboratorInviteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CollaboratorPublic:
+    """Invite a co-photographer to an occasion by email (OWNER only)."""
+    access = require_occasion_access(occasion_id, current_user, db, owner_only=True)
+    invited_email = payload.email.strip().lower()
+
+    if invited_email == current_user.email.strip().lower():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You already own this occasion",
+        )
+
+    existing = db.scalar(
+        select(Collaborator).where(
+            Collaborator.occasionId == occasion_id,
+            Collaborator.invitedEmail == invited_email,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This email has already been invited to the occasion",
+        )
+
+    existing_user = db.scalar(select(User).where(User.email == invited_email))
+    collab = Collaborator(
+        occasionId=access.occasion.id,
+        userId=existing_user.id if existing_user else None,
+        invitedEmail=invited_email,
+        role=payload.role,
+        status="PENDING",
+    )
+    db.add(collab)
+    db.commit()
+    db.refresh(collab)
+    return CollaboratorPublic(
+        id=collab.id,
+        occasionId=collab.occasionId,
+        userId=collab.userId,
+        invitedEmail=collab.invitedEmail,
+        role=collab.role,
+        status=collab.status,
+        userName=existing_user.name if existing_user else None,
+        createdAt=to_iso(collab.createdAt) or "",
+    )
+
+
+@router.delete("/occasions/{occasion_id}/collaborators/{collab_id}")
+def remove_collaborator(
+    occasion_id: str,
+    collab_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    """Revoke a collaborator invitation or remove an active collaborator (OWNER only)."""
+    require_occasion_access(occasion_id, current_user, db, owner_only=True)
+    collab = db.scalar(
+        select(Collaborator).where(
+            Collaborator.id == collab_id,
+            Collaborator.occasionId == occasion_id,
+        )
+    )
+    if collab is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collaborator not found")
+    db.delete(collab)
+    db.commit()
+    return {"removed": True}
+
+
+@router.get("/collaborations", response_model=list[CollaborationInviteItem])
+def list_my_collaborations(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[CollaborationInviteItem]:
+    """List pending and active collaboration invitations for the authenticated user."""
+    sync_user_collaborations(current_user.id, current_user.email, db)
+    rows = db.scalars(
+        select(Collaborator)
+        .where(
+            or_(
+                Collaborator.userId == current_user.id,
+                Collaborator.invitedEmail == current_user.email.strip().lower(),
+            )
+        )
+        .order_by(Collaborator.createdAt.desc())
+    ).all()
+
+    items: list[CollaborationInviteItem] = []
+    for row in rows:
+        occ = db.get(Occasion, row.occasionId)
+        if occ is None:
+            continue
+        owner = db.get(User, occ.userId)
+        items.append(
+            CollaborationInviteItem(
+                id=row.id,
+                occasionId=occ.id,
+                occasionName=occ.name,
+                occasionDate=to_iso(occ.date) or "",
+                accessCode=occ.accessCode,
+                ownerName=owner.name if owner else "Studio Owner",
+                ownerEmail=owner.email if owner else "",
+                role=row.role,
+                status=row.status,
+                createdAt=to_iso(row.createdAt) or "",
+            )
+        )
+    return items
+
+
+@router.patch("/collaborations/{collab_id}", response_model=CollaborationInviteItem)
+def respond_to_collaboration(
+    collab_id: str,
+    payload: CollaborationActionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CollaborationInviteItem:
+    """Accept or decline a collaboration invitation."""
+    collab = db.get(Collaborator, collab_id)
+    if collab is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found")
+
+    email_match = collab.invitedEmail == current_user.email.strip().lower()
+    if collab.userId != current_user.id and not email_match:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your invitation")
+
+    collab.userId = current_user.id
+    collab.status = "ACCEPTED" if payload.action == "accept" else "DECLINED"
+    db.commit()
+    db.refresh(collab)
+
+    occ = db.get(Occasion, collab.occasionId)
+    owner = db.get(User, occ.userId) if occ else None
+    return CollaborationInviteItem(
+        id=collab.id,
+        occasionId=collab.occasionId,
+        occasionName=occ.name if occ else "",
+        occasionDate=(to_iso(occ.date) if occ else "") or "",
+        accessCode=occ.accessCode if occ else "",
+        ownerName=owner.name if owner else "Studio Owner",
+        ownerEmail=owner.email if owner else "",
+        role=collab.role,
+        status=collab.status,
+        createdAt=to_iso(collab.createdAt) or "",
+    )

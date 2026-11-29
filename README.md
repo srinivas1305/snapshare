@@ -17,10 +17,15 @@ Event photo delivery platform for photographers and guests. Photographers upload
 
 ## Documentation
 
-- [IMPLEMENTATION.md](./IMPLEMENTATION.md) — Architecture, design system, Prisma models, API reference, and future development roadmap.
+- [docs/MIGRATION_PLAN.md](./docs/MIGRATION_PLAN.md) — Phased architecture migration roadmap (Python API -> React Web -> Server Face AI -> Expo iOS/Android) & branch workflow.
+- [docs/PHASE_1_PYTHON_API.md](./docs/PHASE_1_PYTHON_API.md) — Phase 1 standalone Python FastAPI backend (`apps/api`) specification, endpoints, and setup guide.
+- [docs/FEATURES_SPEC.md](./docs/FEATURES_SPEC.md) — Cross-platform feature matrix and security/privacy invariants.
+- [IMPLEMENTATION.md](./IMPLEMENTATION.md) — Legacy Next.js 14 architecture, design system, Prisma models, and API reference.
 - [DEPLOYMENT.md](./DEPLOYMENT.md) — Step-by-step Vercel, Neon PostgreSQL, and Cloudflare R2 setup.
 
 ## Local Development
+
+### Web (Legacy Next.js 14 — runs alongside Phase 1)
 
 ```bash
 npm install
@@ -31,3 +36,15 @@ npm run dev
 ```
 
 Open `http://localhost:3000`.
+
+### Python API (`apps/api` — Phase 1)
+
+```bash
+cd apps/api
+uv venv .venv --python 3.13
+uv pip install --python .venv/bin/python -e ".[dev]"
+cp .env.example .env
+.venv/bin/uvicorn app.main:app --reload --port 8000
+```
+
+Open `http://localhost:8000/docs` (Swagger OpenAPI UI).

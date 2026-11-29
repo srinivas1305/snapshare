@@ -1,0 +1,97 @@
+"""Pydantic schemas for Occasions, branding, QR codes, and collaborators."""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, Field
+
+HEX_COLOR_PATTERN = r"^#[0-9a-fA-F]{6}$"
+
+
+class OccasionCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=2000)
+    date: datetime
+    brandName: str | None = Field(default=None, max_length=120)
+    accentColor: str = Field(default="#18181b", pattern=HEX_COLOR_PATTERN)
+    photographerBio: str | None = Field(default=None, max_length=1000)
+    slideshowEnabled: bool = False
+    slideshowInterval: int = Field(default=5, ge=2, le=30)
+
+
+class OccasionUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=2000)
+    date: datetime | None = None
+    isActive: bool | None = None
+    brandName: str | None = Field(default=None, max_length=120)
+    accentColor: str | None = Field(default=None, pattern=HEX_COLOR_PATTERN)
+    photographerBio: str | None = Field(default=None, max_length=1000)
+    slideshowEnabled: bool | None = None
+    slideshowInterval: int | None = Field(default=None, ge=2, le=30)
+
+
+class OccasionSummary(BaseModel):
+    id: str
+    name: str
+    description: str | None
+    date: str
+    accessCode: str
+    isActive: bool
+    brandName: str | None
+    accentColor: str
+    logoUrl: str | None
+    photographerBio: str | None
+    slideshowEnabled: bool
+    slideshowInterval: int
+    userId: str
+    role: Literal["OWNER", "EDITOR"]
+    isOwner: bool
+    photoCount: int
+    faceProcessedCount: int
+    collaboratorCount: int
+    createdAt: str
+    updatedAt: str
+
+
+class OccasionQrResponse(BaseModel):
+    accessCode: str
+    guestUrl: str
+    qrDataUrl: str
+
+
+class LogoUploadResponse(BaseModel):
+    logoUrl: str
+
+
+class CollaboratorInviteRequest(BaseModel):
+    email: EmailStr
+    role: Literal["EDITOR", "OWNER"] = "EDITOR"
+
+
+class CollaboratorPublic(BaseModel):
+    id: str
+    occasionId: str
+    userId: str | None
+    invitedEmail: str
+    role: str
+    status: str
+    userName: str | None
+    createdAt: str
+
+
+class CollaborationInviteItem(BaseModel):
+    id: str
+    occasionId: str
+    occasionName: str
+    occasionDate: str
+    accessCode: str
+    ownerName: str
+    ownerEmail: str
+    role: str
+    status: str
+    createdAt: str
+
+
+class CollaborationActionRequest(BaseModel):
+    action: Literal["accept", "decline"]
