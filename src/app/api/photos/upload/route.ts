@@ -1,3 +1,4 @@
+import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -6,7 +7,28 @@ import { savePhoto } from '@/lib/storage';
 import { getOccasionAccess } from '@/lib/occasion-access';
 import { isValidFaceNetVector } from '@/lib/face-vector';
 
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
 const MAX_FILE_SIZE = parseInt(process.env.MAX_FILE_SIZE || '52428800'); // 50MB
+
+const MIME_BY_EXT: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.tif': 'image/tiff',
+  '.tiff': 'image/tiff',
+};
+
+function resolveAllowedMimeType(file: File): string | null {
+  if (file.type === 'image/jpg' || file.type === 'image/pjpeg') return 'image/jpeg';
+  if (['image/jpeg', 'image/png', 'image/webp', 'image/tiff'].includes(file.type)) {
+    return file.type;
+  }
+  const ext = path.extname(file.name || '').toLowerCase();
+  return MIME_BY_EXT[ext] || null;
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -42,14 +64,14 @@ export async function POST(request: NextRequest) {
           continue;
         }
 
-        const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/tiff'];
-        if (!allowedTypes.includes(file.type)) {
+        const resolvedMime = resolveAllowedMimeType(file);
+        if (!resolvedMime) {
           errors.push({ file: file.name, error: 'Unsupported file type' });
           continue;
         }
 
         const buffer = Buffer.from(await file.arrayBuffer());
-        const photoData = await savePhoto(buffer, file.name, file.type);
+        const photoData = await savePhoto(buffer, file.name, resolvedMime);
 
         const photo = await prisma.photo.create({
           data: {
@@ -57,7 +79,7 @@ export async function POST(request: NextRequest) {
             originalPath: photoData.originalPath,
             thumbnailPath: photoData.thumbnailPath,
             fileSize: photoData.fileSize,
-            mimeType: file.type,
+            mimeType: resolvedMime,
             width: photoData.width,
             height: photoData.height,
             occasionId,
@@ -65,8 +87,8 @@ export async function POST(request: NextRequest) {
           },
         });
 
+        // Optional face descriptors if provided by API caller
         const clientFacesJson = (formData.get(`faces_${file.name}`) || formData.get('faces')) as string;
-
         if (clientFacesJson) {
           try {
             const faces = JSON.parse(clientFacesJson);
@@ -97,8 +119,6 @@ export async function POST(request: NextRequest) {
             console.error('Failed to save client faces:', err);
           }
         }
-        // If browser face extraction wasn't sent, leave faceProcessed=false so
-        // the photographer can re-index with SSD MobileNet instead of storing RGB heuristics.
 
         uploadedPhotos.push(photo);
       } catch (error) {
