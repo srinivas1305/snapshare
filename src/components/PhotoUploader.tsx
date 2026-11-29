@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useState } from 'react';
-import { useDropzone, FileRejection } from 'react-dropzone';
+import { useCallback, useRef, useState } from 'react';
+import { useDropzone } from 'react-dropzone';
 import { formatFileSize } from '@/lib/utils';
 
 interface QueuedFile {
@@ -11,10 +11,42 @@ interface QueuedFile {
   error?: string;
 }
 
+interface SkippedFile {
+  name: string;
+  reason: string;
+}
+
 interface PhotoUploaderProps {
   occasionId: string;
   onPhotosAdded?: () => void;
   onUploadComplete?: () => void;
+}
+
+const MAX_BYTES = 52428800; // 50MB
+const ALLOWED_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.tif', '.tiff']);
+const ALLOWED_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/pjpeg',
+  'image/png',
+  'image/webp',
+  'image/tiff',
+]);
+
+function validateFile(file: File): string | null {
+  if (file.size > MAX_BYTES) {
+    return `Exceeds 50 MB (${formatFileSize(file.size)})`;
+  }
+  const lowerName = (file.name || '').toLowerCase();
+  const dotIdx = lowerName.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? lowerName.slice(dotIdx) : '';
+  const hasAllowedExt = ALLOWED_EXTS.has(ext);
+  const hasAllowedMime = ALLOWED_MIMES.has((file.type || '').toLowerCase());
+
+  if (!hasAllowedExt && !hasAllowedMime) {
+    return `Unsupported format (${ext || file.type || 'unknown'})`;
+  }
+  return null;
 }
 
 export default function PhotoUploader({
@@ -23,44 +55,43 @@ export default function PhotoUploader({
   onUploadComplete,
 }: PhotoUploaderProps) {
   const [files, setFiles] = useState<QueuedFile[]>([]);
+  const [skippedFiles, setSkippedFiles] = useState<SkippedFile[]>([]);
   const [uploading, setUploading] = useState(false);
   const [progressText, setProgressText] = useState<string | null>(null);
-  const [rejectionMessage, setRejectionMessage] = useState<string | null>(null);
+  const skippedRef = useRef<SkippedFile[]>([]);
 
-  const onDrop = useCallback(
-    (acceptedFiles: File[], rejections: FileRejection[]) => {
-      if (rejections.length > 0) {
-        const names = rejections
-          .slice(0, 3)
-          .map((r) => `${r.file.name} (${r.errors[0]?.message || 'unsupported'})`)
-          .join(', ');
-        const extra = rejections.length > 3 ? ` + ${rejections.length - 3} more` : '';
-        setRejectionMessage(`Skipped ${rejections.length} file(s): ${names}${extra}`);
+  const onDrop = useCallback((droppedFiles: File[]) => {
+    const valid: QueuedFile[] = [];
+    const skipped: SkippedFile[] = [];
+
+    droppedFiles.forEach((file, idx) => {
+      const reason = validateFile(file);
+      if (reason) {
+        skipped.push({ name: file.name, reason });
       } else {
-        setRejectionMessage(null);
+        valid.push({
+          id: `${file.name}-${file.size}-${file.lastModified}-${Date.now()}-${idx}`,
+          file,
+          status: 'pending',
+        });
       }
+    });
 
-      if (acceptedFiles.length === 0) return;
+    if (skipped.length > 0) {
+      skippedRef.current = [...skippedRef.current, ...skipped];
+      setSkippedFiles(skippedRef.current);
+    }
 
-      const newItems: QueuedFile[] = acceptedFiles.map((file, idx) => ({
-        id: `${file.name}-${file.size}-${file.lastModified}-${Date.now()}-${idx}`,
-        file,
-        status: 'pending',
-      }));
-      setFiles((prev) => [...prev, ...newItems]);
-    },
-    []
-  );
+    if (valid.length > 0) {
+      setFiles((prev) => [...prev, ...valid]);
+    }
+  }, []);
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
-    accept: {
-      'image/jpeg': ['.jpg', '.jpeg'],
-      'image/png': ['.png'],
-      'image/webp': ['.webp'],
-      'image/tiff': ['.tiff', '.tif'],
-    },
-    maxSize: 52428800,
+    multiple: true,
+    // Keep MIME filtering permissive in dropzone so macOS/Windows drag-drops
+    // with empty or octet-stream types reach our explicit validator instead of disappearing.
   });
 
   const removeFile = (id: string) =>
@@ -91,7 +122,7 @@ export default function PhotoUploader({
         if (res.status === 413) {
           return {
             ok: false,
-            error: 'File exceeds server 4.5 MB limit on serverless upload',
+            error: 'Exceeds Vercel 4.5 MB limit',
           };
         }
         return {
@@ -100,7 +131,11 @@ export default function PhotoUploader({
         };
       }
 
-      if (Array.isArray(parsed?.errors) && parsed.errors.length > 0 && (!parsed.uploaded || parsed.uploaded.length === 0)) {
+      if (
+        Array.isArray(parsed?.errors) &&
+        parsed.errors.length > 0 &&
+        (!parsed.uploaded || parsed.uploaded.length === 0)
+      ) {
         return {
           ok: false,
           error: parsed.errors[0]?.error || 'Upload rejected by server',
@@ -154,7 +189,7 @@ export default function PhotoUploader({
     if (anySucceeded) {
       onPhotosAdded?.();
     }
-    if (failedInRun === 0 && anySucceeded) {
+    if (failedInRun === 0 && skippedRef.current.length === 0 && anySucceeded) {
       onUploadComplete?.();
     }
   };
@@ -173,22 +208,46 @@ export default function PhotoUploader({
             : 'border-neutral-300 hover:border-neutral-400'
         }`}
       >
-        <input {...getInputProps()} />
+        <input
+          {...getInputProps({
+            accept: 'image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff',
+          })}
+        />
         {isDragActive ? (
           <p className="text-sm text-neutral-900 font-medium">Drop photos here</p>
         ) : (
           <>
             <p className="text-sm text-neutral-600">Drag photos here or click to browse</p>
             <p className="text-xs text-neutral-400 mt-1">
-              JPG, PNG, WebP, TIFF — direct bulk upload without face-scan delay
+              JPG, PNG, WebP, TIFF — direct bulk upload without face detection
             </p>
           </>
         )}
       </div>
 
-      {rejectionMessage && (
-        <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2">
-          {rejectionMessage}
+      {skippedFiles.length > 0 && (
+        <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded p-3 space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="font-medium">
+              Skipped {skippedFiles.length} unsupported/oversized file(s)
+            </span>
+            <button
+              onClick={() => {
+                skippedRef.current = [];
+                setSkippedFiles([]);
+              }}
+              className="text-amber-700 hover:text-amber-950"
+            >
+              Dismiss
+            </button>
+          </div>
+          <ul className="space-y-0.5 font-mono text-[11px] text-amber-800 max-h-24 overflow-y-auto">
+            {skippedFiles.map((s, idx) => (
+              <li key={idx}>
+                {s.name} — {s.reason}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -207,13 +266,25 @@ export default function PhotoUploader({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {!uploading && files.length > 0 && (
                 <button
-                  onClick={() => setFiles([])}
+                  onClick={() => {
+                    setFiles([]);
+                    skippedRef.current = [];
+                    setSkippedFiles([]);
+                  }}
                   className="text-xs text-neutral-400 hover:text-neutral-700 transition-colors"
                 >
                   Clear
+                </button>
+              )}
+              {successCount > 0 && !uploading && onUploadComplete && (
+                <button
+                  onClick={onUploadComplete}
+                  className="btn-secondary text-xs py-1.5 px-3"
+                >
+                  View photos ({successCount}) →
                 </button>
               )}
               {errorCount > 0 && !uploading && (
