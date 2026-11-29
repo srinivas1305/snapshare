@@ -11,7 +11,7 @@ import SmartAlbumsSection from '@/components/SmartAlbumsSection';
 import AnalyticsPanel from '@/components/AnalyticsPanel';
 import BrandMark from '@/components/BrandMark';
 import { formatDate } from '@/lib/utils';
-import { loadFaceModels, detectAllFacesInImage } from '@/lib/face-client';
+import { useBackgroundFaceIndexer } from '@/hooks/useBackgroundFaceIndexer';
 import type { SmartAlbumPerson, SmartAlbumCategory } from '@/lib/smart-albums';
 
 interface Collaborator {
@@ -61,9 +61,8 @@ export default function OccasionPage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>('photos');
 
-  // Face indexing
-  const [reindexing, setReindexing] = useState(false);
-  const [reindexStatus, setReindexStatus] = useState<string | null>(null);
+  // Face indexing (shared background & manual worker)
+  const [autoIndexOnUpload, setAutoIndexOnUpload] = useState(true);
 
   // Smart albums
   const [smartPeople, setSmartPeople] = useState<SmartAlbumPerson[]>([]);
@@ -155,7 +154,25 @@ export default function OccasionPage() {
     return occasion.photos.filter((p) => allowed.has(p.id));
   }, [occasion, activeAlbumPhotoIds]);
 
-  const indexPhotos = async (mode: 'new' | 'all') => {
+  const bgIndexer = useBackgroundFaceIndexer(
+    (indexedPhotoId) => {
+      setOccasion((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          photos: prev.photos.map((p) =>
+            p.id === indexedPhotoId ? { ...p, faceProcessed: true } : p
+          ),
+        };
+      });
+    },
+    () => {
+      void fetchOccasion();
+      void fetchSmartAlbums();
+    }
+  );
+
+  const indexPhotos = (mode: 'new' | 'all') => {
     if (!occasion || occasion.photos.length === 0) return;
     const targets =
       mode === 'new'
@@ -163,41 +180,13 @@ export default function OccasionPage() {
         : occasion.photos;
     if (targets.length === 0) return;
 
-    setReindexing(true);
-    setReindexStatus('Loading face models...');
-    try {
-      await loadFaceModels();
-      let total = 0;
-      for (let i = 0; i < targets.length; i++) {
-        const photo = targets[i];
-        setReindexStatus(`Indexing ${i + 1} / ${targets.length}...`);
-        const img = document.createElement('img');
-        img.crossOrigin = 'anonymous';
-        const loaded = await new Promise<boolean>((resolve) => {
-          img.onload = () => resolve(true);
-          img.onerror = () => resolve(false);
-          // Scan original uncropped photo so edge & group faces are preserved
-          img.src = `/api/photos/serve?path=${encodeURIComponent(
-            photo.originalPath
-          )}&type=original`;
-        });
-        if (!loaded) continue;
-        const faces = await detectAllFacesInImage(img);
-        total += faces.length;
-        await fetch(`/api/photos/${photo.id}/faces`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ faces }),
-        });
-      }
-      setReindexStatus(`Indexed ${total} face(s) across ${targets.length} photo(s)`);
-      setTimeout(() => setReindexStatus(null), 4000);
-      await Promise.all([fetchOccasion(), fetchSmartAlbums()]);
-    } catch {
-      setReindexStatus('Indexing failed');
-    } finally {
-      setReindexing(false);
-    }
+    bgIndexer.enqueuePhotos(
+      targets.map((photo) => ({
+        photoId: photo.id,
+        fileName: photo.fileName,
+        originalPath: photo.originalPath,
+      }))
+    );
   };
 
   const saveSettings = async (override?: Partial<{ slideshowEnabled: boolean; slideshowInterval: number }>) => {
@@ -394,6 +383,37 @@ export default function OccasionPage() {
         </div>
       </div>
 
+      {/* Background Face Indexing Progress Bar (persists across tabs) */}
+      {(bgIndexer.isRunning || bgIndexer.lastSummary) && (
+        <div className="mb-5 border border-neutral-200 rounded bg-stone-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {bgIndexer.isRunning ? (
+              <span className="w-2 h-2 rounded-full bg-accent animate-pulse shrink-0" />
+            ) : (
+              <span className="w-2 h-2 rounded-full bg-green-600 shrink-0" />
+            )}
+            <span className="font-mono text-neutral-800 truncate">
+              {bgIndexer.isRunning
+                ? bgIndexer.modelStage ||
+                  `Background face indexing: ${bgIndexer.activeFileName || 'starting...'}${
+                    bgIndexer.pendingCount > 0
+                      ? ` (${bgIndexer.pendingCount} queued)`
+                      : ''
+                  }`
+                : bgIndexer.lastSummary}
+            </span>
+          </div>
+          {!bgIndexer.isRunning && bgIndexer.lastSummary && (
+            <button
+              onClick={bgIndexer.resetSummary}
+              className="text-[11px] font-mono text-neutral-400 hover:text-neutral-800 transition-colors"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Navigation Tabs */}
       <div className="border-b border-neutral-200 mb-6">
         <div className="flex gap-6 overflow-x-auto">
@@ -444,24 +464,23 @@ export default function OccasionPage() {
                   )}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  {reindexStatus && (
-                    <span className="text-[11px] font-mono text-accent">{reindexStatus}</span>
-                  )}
                   {pendingIndexCount > 0 && (
                     <button
                       onClick={() => indexPhotos('new')}
-                      disabled={reindexing}
+                      disabled={bgIndexer.isRunning}
                       className="btn-primary text-xs py-1.5 px-3"
                     >
-                      {reindexing ? 'Indexing...' : `Index new photos (${pendingIndexCount})`}
+                      {bgIndexer.isRunning
+                        ? 'Indexing...'
+                        : `Index new photos (${pendingIndexCount})`}
                     </button>
                   )}
                   <button
                     onClick={() => indexPhotos('all')}
-                    disabled={reindexing}
+                    disabled={bgIndexer.isRunning}
                     className="btn-secondary text-xs py-1.5 px-3"
                   >
-                    {reindexing ? 'Scanning...' : 'Re-index all'}
+                    {bgIndexer.isRunning ? 'Scanning...' : 'Re-index all'}
                   </button>
                 </div>
               </div>
@@ -500,11 +519,19 @@ export default function OccasionPage() {
               Upload photos
             </h2>
             <p className="text-xs text-neutral-500 mt-1">
-              Uploading as <span className="font-mono text-neutral-800">{session?.user?.name}</span>. Originals upload directly without waiting for face detection; run face indexing afterward in the Photos tab.
+              Uploading as <span className="font-mono text-neutral-800">{session?.user?.name}</span>. Photos save immediately; when auto-index is enabled, face recognition runs in parallel right after each file finishes uploading.
             </p>
           </div>
           <PhotoUploader
             occasionId={occasion.id}
+            autoIndexEnabled={autoIndexOnUpload}
+            onAutoIndexChange={setAutoIndexOnUpload}
+            indexStatusMap={bgIndexer.statusMap}
+            onPhotoUploaded={(task) => {
+              if (autoIndexOnUpload) {
+                bgIndexer.enqueuePhotos([task]);
+              }
+            }}
             onPhotosAdded={() => {
               fetchOccasion();
               fetchSmartAlbums();

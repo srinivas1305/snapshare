@@ -3,11 +3,13 @@
 import { useCallback, useRef, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { formatFileSize } from '@/lib/utils';
+import type { IndexStatusEntry, IndexTaskInput } from '@/hooks/useBackgroundFaceIndexer';
 
 interface QueuedFile {
   id: string;
   file: File;
   status: 'pending' | 'uploading' | 'success' | 'error';
+  uploadedPhotoId?: string;
   error?: string;
 }
 
@@ -18,6 +20,10 @@ interface SkippedFile {
 
 interface PhotoUploaderProps {
   occasionId: string;
+  autoIndexEnabled?: boolean;
+  onAutoIndexChange?: (enabled: boolean) => void;
+  indexStatusMap?: Record<string, IndexStatusEntry>;
+  onPhotoUploaded?: (task: IndexTaskInput) => void;
   onPhotosAdded?: () => void;
   onUploadComplete?: () => void;
 }
@@ -51,6 +57,10 @@ function validateFile(file: File): string | null {
 
 export default function PhotoUploader({
   occasionId,
+  autoIndexEnabled = true,
+  onAutoIndexChange,
+  indexStatusMap = {},
+  onPhotoUploaded,
   onPhotosAdded,
   onUploadComplete,
 }: PhotoUploaderProps) {
@@ -90,8 +100,6 @@ export default function PhotoUploader({
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
     multiple: true,
-    // Keep MIME filtering permissive in dropzone so macOS/Windows drag-drops
-    // with empty or octet-stream types reach our explicit validator instead of disappearing.
   });
 
   const removeFile = (id: string) =>
@@ -99,7 +107,7 @@ export default function PhotoUploader({
 
   const uploadSingleItem = async (
     item: QueuedFile
-  ): Promise<{ ok: boolean; error?: string }> => {
+  ): Promise<{ ok: boolean; photoId?: string; error?: string }> => {
     const formData = new FormData();
     formData.append('occasionId', occasionId);
     formData.append('photos', item.file);
@@ -142,7 +150,8 @@ export default function PhotoUploader({
         };
       }
 
-      return { ok: true };
+      const createdId = parsed?.uploaded?.[0]?.id as string | undefined;
+      return { ok: true, photoId: createdId };
     } catch {
       return { ok: false, error: 'Network error during upload' };
     }
@@ -171,8 +180,20 @@ export default function PhotoUploader({
       if (result.ok) {
         anySucceeded = true;
         setFiles((prev) =>
-          prev.map((f) => (f.id === current.id ? { ...f, status: 'success' } : f))
+          prev.map((f) =>
+            f.id === current.id
+              ? { ...f, status: 'success', uploadedPhotoId: result.photoId }
+              : f
+          )
         );
+        // Trigger immediate parallel post-upload face indexing without blocking next upload
+        if (result.photoId && onPhotoUploaded) {
+          onPhotoUploaded({
+            photoId: result.photoId,
+            fileName: current.file.name,
+            file: current.file,
+          });
+        }
       } else {
         failedInRun++;
         setFiles((prev) =>
@@ -210,7 +231,8 @@ export default function PhotoUploader({
       >
         <input
           {...getInputProps({
-            accept: 'image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff',
+            accept:
+              'image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff',
           })}
         />
         {isDragActive ? (
@@ -219,11 +241,31 @@ export default function PhotoUploader({
           <>
             <p className="text-sm text-neutral-600">Drag photos here or click to browse</p>
             <p className="text-xs text-neutral-400 mt-1">
-              JPG, PNG, WebP, TIFF — direct bulk upload without face detection
+              JPG, PNG, WebP, TIFF — uploads directly without pre-scan blocking
             </p>
           </>
         )}
       </div>
+
+      {/* Parallel post-upload indexing toggle */}
+      {onAutoIndexChange && (
+        <label className="flex items-start justify-between gap-4 border border-neutral-200 rounded p-3 bg-stone-50/60 cursor-pointer">
+          <div>
+            <p className="text-xs font-medium text-neutral-900">
+              Auto-index faces immediately after each upload
+            </p>
+            <p className="text-[11px] text-neutral-500 mt-0.5">
+              Runs in a parallel background queue after each photo saves. Manual indexing remains available in Photos.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={autoIndexEnabled}
+            onChange={(e) => onAutoIndexChange(e.target.checked)}
+            className="h-4 w-4 accent-neutral-900 rounded mt-0.5 shrink-0"
+          />
+        </label>
+      )}
 
       {skippedFiles.length > 0 && (
         <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded p-3 space-y-1">
@@ -308,42 +350,69 @@ export default function PhotoUploader({
           </div>
 
           <div className="max-h-56 overflow-y-auto space-y-px border border-neutral-100 rounded p-1">
-            {files.map((f) => (
-              <div
-                key={f.id}
-                className="flex items-center justify-between py-1.5 px-2 rounded text-xs hover:bg-neutral-50 transition-colors duration-150 gap-2"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      f.status === 'success'
-                        ? 'bg-green-500'
-                        : f.status === 'error'
-                        ? 'bg-red-500'
-                        : f.status === 'uploading'
-                        ? 'bg-amber-400 animate-pulse'
-                        : 'bg-neutral-300'
-                    }`}
-                  />
-                  <span className="text-neutral-700 truncate">{f.file.name}</span>
-                  <span className="text-neutral-400 font-mono shrink-0">
-                    {formatFileSize(f.file.size)}
-                  </span>
-                  {f.error && (
-                    <span className="text-red-600 text-[11px] truncate">{f.error}</span>
+            {files.map((f) => {
+              const indexEntry = f.uploadedPhotoId
+                ? indexStatusMap[f.uploadedPhotoId]
+                : undefined;
+
+              return (
+                <div
+                  key={f.id}
+                  className="flex items-center justify-between py-1.5 px-2 rounded text-xs hover:bg-neutral-50 transition-colors duration-150 gap-2"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        f.status === 'success'
+                          ? 'bg-green-500'
+                          : f.status === 'error'
+                          ? 'bg-red-500'
+                          : f.status === 'uploading'
+                          ? 'bg-amber-400 animate-pulse'
+                          : 'bg-neutral-300'
+                      }`}
+                    />
+                    <span className="text-neutral-700 truncate">{f.file.name}</span>
+                    <span className="text-neutral-400 font-mono shrink-0">
+                      {formatFileSize(f.file.size)}
+                    </span>
+                    {indexEntry?.status === 'queued' && (
+                      <span className="text-[10px] font-mono text-neutral-400 shrink-0">
+                        · indexing queued
+                      </span>
+                    )}
+                    {indexEntry?.status === 'indexing' && (
+                      <span className="text-[10px] font-mono text-accent shrink-0">
+                        · indexing faces...
+                      </span>
+                    )}
+                    {indexEntry?.status === 'indexed' && (
+                      <span className="text-[10px] font-mono text-green-700 shrink-0">
+                        · {indexEntry.faceCount ?? 0} face
+                        {indexEntry.faceCount === 1 ? '' : 's'} indexed
+                      </span>
+                    )}
+                    {indexEntry?.status === 'failed' && (
+                      <span className="text-[10px] font-mono text-amber-700 shrink-0">
+                        · index skipped (use Photos tab)
+                      </span>
+                    )}
+                    {f.error && (
+                      <span className="text-red-600 text-[11px] truncate">{f.error}</span>
+                    )}
+                  </div>
+                  {(f.status === 'pending' || f.status === 'error') && !uploading && (
+                    <button
+                      onClick={() => removeFile(f.id)}
+                      className="text-neutral-400 hover:text-neutral-700 ml-2 transition-colors shrink-0"
+                      title="Remove from queue"
+                    >
+                      ×
+                    </button>
                   )}
                 </div>
-                {(f.status === 'pending' || f.status === 'error') && !uploading && (
-                  <button
-                    onClick={() => removeFile(f.id)}
-                    className="text-neutral-400 hover:text-neutral-700 ml-2 transition-colors shrink-0"
-                    title="Remove from queue"
-                  >
-                    ×
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

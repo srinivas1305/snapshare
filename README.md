@@ -5,7 +5,7 @@ Event photo delivery platform for photographers and guests. Photographers upload
 ## Key Features
 
 - **Private Face-Matched Guest Delivery**: Guests scan a QR code, match via live selfie or uploaded portrait, and can only view and download photos matched to their own face (`strict`/`balanced`/`broad` sensitivity + signed HMAC tokens).
-- **Direct Bulk Upload & Batch Delete**: Fast 1-per-request photo uploads with on-demand face indexing (**Index new photos** / **Re-index all**) and individual or multi-select photo deletion across catalog and R2/S3 storage.
+- **Direct Bulk Upload + Parallel Background Indexing**: Fast 1-per-request photo uploads immediately trigger a parallel background face-indexing queue (`useBackgroundFaceIndexer`) per uploaded file (toggleable), while keeping manual **Index new photos** / **Re-index all** and individual or multi-select photo deletion across catalog and R2/S3 storage.
 - **Smart Albums**: Photographer-side face clustering into person albums alongside `Portraits & Couples`, `Group Shots`, and `Details & Venue` filters, with custom naming.
 - **Live Slideshow Mode**: Dedicated dark-canvas projector route (`/gallery/[code]/slideshow`) with 8-second incremental upload polling, keyboard shortcuts, and an optional scannable venue QR overlay.
 - **Email & WhatsApp Delivery + Manual Downloads**: Generates permanent Personal Photo Pack URLs (`/gallery/[code]/delivery/[deliveryId]`), supports direct Resend email delivery (with `mailto:` fallback), prefilled WhatsApp sharing, and uncompressed single/ZIP archive downloads.
