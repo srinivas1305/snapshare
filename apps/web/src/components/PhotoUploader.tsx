@@ -47,11 +47,18 @@ export default function PhotoUploader({
           ]);
           const target = presigned.targets[0];
           if (target) {
-            const putResp = await fetch(target.uploadUrl, {
-              method: target.method,
-              headers: target.headers,
-              body: file,
-            });
+            let putResp: Response;
+            try {
+              putResp = await fetch(target.uploadUrl, {
+                method: target.method,
+                headers: target.headers,
+                body: file,
+              });
+            } catch {
+              // Network/CORS error on direct bucket PUT — fall back to server multipart
+              useMultipartFallbackRef.current = true;
+              throw new ApiError(501, 'Direct bucket PUT blocked, falling back to multipart');
+            }
             if (!putResp.ok) {
               throw new Error(`Direct upload failed (${putResp.status})`);
             }

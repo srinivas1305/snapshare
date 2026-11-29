@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     app_base_url: str = "http://localhost:3000"
     api_base_url: str = "http://localhost:8000"
     cors_origins: str = "http://localhost:3000,http://localhost:5173,http://localhost:8081"
+    cors_origin_regex: str = ""
 
     # Storage
     upload_dir: str = str(REPO_ROOT / "uploads")

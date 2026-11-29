@@ -20,6 +20,7 @@ Event photo delivery platform for photographers and guests. Photographers upload
 - [docs/MIGRATION_PLAN.md](./docs/MIGRATION_PLAN.md) — Phased architecture migration roadmap (Python API -> React Web -> Server Face AI -> Expo iOS/Android) & branch workflow.
 - [docs/PHASE_1_PYTHON_API.md](./docs/PHASE_1_PYTHON_API.md) — Phase 1 standalone Python FastAPI backend (`apps/api`) specification, endpoints, and setup guide.
 - [docs/PHASE_2_REACT_WEB.md](./docs/PHASE_2_REACT_WEB.md) — Phase 2 React + Vite web client (`apps/web`) and shared packages (`packages/shared`, `packages/api-client`).
+- [docs/DEPLOYMENT_V2.md](./docs/DEPLOYMENT_V2.md) — Deploying `feat/v2-restructure` (`apps/api` + `apps/web`) to Render, Railway, Vercel, Neon, and Cloudflare R2.
 - [docs/FEATURES_SPEC.md](./docs/FEATURES_SPEC.md) — Cross-platform feature matrix and security/privacy invariants.
 - [IMPLEMENTATION.md](./IMPLEMENTATION.md) — Legacy Next.js 14 architecture, design system, Prisma models, and API reference.
 - [DEPLOYMENT.md](./DEPLOYMENT.md) — Step-by-step Vercel, Neon PostgreSQL, and Cloudflare R2 setup.
