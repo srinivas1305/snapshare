@@ -1,66 +1,50 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { extractFaces } from '@/lib/face-recognition';
 import { recordViewEvent } from '@/lib/analytics';
+import {
+  distanceToConfidence,
+  euclideanDistance,
+  FACE_MATCH_THRESHOLDS,
+  isValidFaceNetVector,
+  MatchSensitivity,
+} from '@/lib/face-vector';
 
 export const dynamic = 'force-dynamic';
-
-function euclideanDistance(a: number[], b: number[]): number {
-  if (a.length !== b.length) return Infinity;
-  let sum = 0;
-  for (let i = 0; i < a.length; i++) {
-    const diff = a[i] - b[i];
-    sum += diff * diff;
-  }
-  return Math.sqrt(sum);
-}
-
-function cosineSimilarity(a: number[], b: number[]): number {
-  if (a.length !== b.length) return 0;
-  let dot = 0, normA = 0, normB = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    normA += a[i] * a[i];
-    normB += b[i] * b[i];
-  }
-  if (normA === 0 || normB === 0) return 0;
-  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
-}
 
 export async function POST(request: NextRequest) {
   try {
     const contentType = request.headers.get('content-type') || '';
     let accessCode = '';
     let selfieDescriptor: number[] | null = null;
+    let sensitivity: MatchSensitivity = 'balanced';
 
     if (contentType.includes('application/json')) {
       const body = await request.json();
       accessCode = body.accessCode;
-      if (Array.isArray(body.descriptor) && body.descriptor.length === 128) {
+      if (isValidFaceNetVector(body.descriptor)) {
         selfieDescriptor = body.descriptor;
+      }
+      if (body.sensitivity && body.sensitivity in FACE_MATCH_THRESHOLDS) {
+        sensitivity = body.sensitivity as MatchSensitivity;
       }
     } else {
       const formData = await request.formData();
       accessCode = formData.get('accessCode') as string;
       const descriptorJson = formData.get('descriptor') as string;
+      const rawSens = formData.get('sensitivity') as string;
+
+      if (rawSens && rawSens in FACE_MATCH_THRESHOLDS) {
+        sensitivity = rawSens as MatchSensitivity;
+      }
 
       if (descriptorJson) {
         try {
           const parsed = JSON.parse(descriptorJson);
-          if (Array.isArray(parsed) && parsed.length === 128) {
+          if (isValidFaceNetVector(parsed)) {
             selfieDescriptor = parsed;
           }
-        } catch { /* ignore */ }
-      }
-
-      if (!selfieDescriptor) {
-        const selfie = formData.get('selfie') as File;
-        if (selfie) {
-          const selfieBuffer = Buffer.from(await selfie.arrayBuffer());
-          const selfieFaces = await extractFaces(selfieBuffer);
-          if (selfieFaces.length > 0) {
-            selfieDescriptor = selfieFaces[0].descriptor;
-          }
+        } catch {
+          /* ignore */
         }
       }
     }
@@ -71,7 +55,10 @@ export async function POST(request: NextRequest) {
 
     if (!selfieDescriptor) {
       return NextResponse.json(
-        { error: 'No face detected in the selfie. Please ensure your face is well-lit and facing the camera.' },
+        {
+          error:
+            'No valid face embedding extracted from the selfie. Retake facing the camera or upload a clear portrait.',
+        },
         { status: 400 }
       );
     }
@@ -85,31 +72,46 @@ export async function POST(request: NextRequest) {
     }
 
     if (!occasion.isActive) {
-      return NextResponse.json({ error: 'This gallery is no longer active' }, { status: 403 });
+      return NextResponse.json(
+        { error: 'This gallery is no longer active' },
+        { status: 403 }
+      );
     }
 
-    const storedDescriptors = await prisma.faceDescriptor.findMany({
-      where: {
-        photo: {
-          occasionId: occasion.id,
+    const [storedDescriptors, unindexedCount] = await Promise.all([
+      prisma.faceDescriptor.findMany({
+        where: {
+          photo: { occasionId: occasion.id },
         },
-      },
-      select: {
-        photoId: true,
-        descriptor: true,
-      },
-    });
+        select: {
+          photoId: true,
+          descriptor: true,
+        },
+      }),
+      prisma.photo.count({
+        where: {
+          occasionId: occasion.id,
+          faceProcessed: false,
+        },
+      }),
+    ]);
 
+    const threshold = FACE_MATCH_THRESHOLDS[sensitivity];
     const photoBestDistance = new Map<string, number>();
-    const MATCH_THRESHOLD = 0.62;
+    let validFaceCount = 0;
+    let skippedLegacy = 0;
 
     for (const stored of storedDescriptors) {
       try {
-        const storedVec = JSON.parse(stored.descriptor) as number[];
-        const dist = euclideanDistance(selfieDescriptor, storedVec);
-        const sim = cosineSimilarity(selfieDescriptor, storedVec);
+        const storedVec = JSON.parse(stored.descriptor);
+        if (!isValidFaceNetVector(storedVec)) {
+          skippedLegacy++;
+          continue;
+        }
+        validFaceCount++;
 
-        if (dist <= MATCH_THRESHOLD || sim >= 0.80) {
+        const dist = euclideanDistance(selfieDescriptor, storedVec);
+        if (dist <= threshold) {
           const existing = photoBestDistance.get(stored.photoId);
           if (existing === undefined || dist < existing) {
             photoBestDistance.set(stored.photoId, dist);
@@ -126,12 +128,24 @@ export async function POST(request: NextRequest) {
       where: {
         id: { in: matchedPhotoIds },
       },
+      include: {
+        uploadedBy: { select: { name: true } },
+      },
     });
 
     matchedPhotos.sort((a, b) => {
       const distA = photoBestDistance.get(a.id) ?? Infinity;
       const distB = photoBestDistance.get(b.id) ?? Infinity;
       return distA - distB;
+    });
+
+    const matchesWithScore = matchedPhotos.map((p) => {
+      const dist = photoBestDistance.get(p.id) ?? 1;
+      return {
+        ...p,
+        matchDistance: Number(dist.toFixed(3)),
+        matchConfidence: distanceToConfidence(dist),
+      };
     });
 
     await recordViewEvent({
@@ -141,9 +155,16 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json({
-      matches: matchedPhotos,
+      matches: matchesWithScore,
       totalPhotos: storedDescriptors.length,
-      matchCount: matchedPhotos.length,
+      matchCount: matchesWithScore.length,
+      diagnostics: {
+        sensitivity,
+        threshold,
+        scannedFaces: validFaceCount,
+        skippedLegacy,
+        unindexedPhotos: unindexedCount,
+      },
     });
   } catch (error) {
     console.error('Face match error:', error);

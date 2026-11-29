@@ -1,12 +1,34 @@
+import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { savePhoto } from '@/lib/storage';
-import { extractFaces } from '@/lib/face-recognition';
 import { getOccasionAccess } from '@/lib/occasion-access';
+import { isValidFaceNetVector } from '@/lib/face-vector';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const MAX_FILE_SIZE = parseInt(process.env.MAX_FILE_SIZE || '52428800'); // 50MB
+
+const MIME_BY_EXT: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.tif': 'image/tiff',
+  '.tiff': 'image/tiff',
+};
+
+function resolveAllowedMimeType(file: File): string | null {
+  if (file.type === 'image/jpg' || file.type === 'image/pjpeg') return 'image/jpeg';
+  if (['image/jpeg', 'image/png', 'image/webp', 'image/tiff'].includes(file.type)) {
+    return file.type;
+  }
+  const ext = path.extname(file.name || '').toLowerCase();
+  return MIME_BY_EXT[ext] || null;
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -27,7 +49,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No files provided' }, { status: 400 });
     }
 
-    // Verify user is occasion owner or accepted collaborator
     const access = await getOccasionAccess(occasionId, session.user.id, session.user.email);
     if (!access) {
       return NextResponse.json({ error: 'Occasion not found' }, { status: 404 });
@@ -43,14 +64,14 @@ export async function POST(request: NextRequest) {
           continue;
         }
 
-        const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/tiff'];
-        if (!allowedTypes.includes(file.type)) {
+        const resolvedMime = resolveAllowedMimeType(file);
+        if (!resolvedMime) {
           errors.push({ file: file.name, error: 'Unsupported file type' });
           continue;
         }
 
         const buffer = Buffer.from(await file.arrayBuffer());
-        const photoData = await savePhoto(buffer, file.name, file.type);
+        const photoData = await savePhoto(buffer, file.name, resolvedMime);
 
         const photo = await prisma.photo.create({
           data: {
@@ -58,7 +79,7 @@ export async function POST(request: NextRequest) {
             originalPath: photoData.originalPath,
             thumbnailPath: photoData.thumbnailPath,
             fileSize: photoData.fileSize,
-            mimeType: file.type,
+            mimeType: resolvedMime,
             width: photoData.width,
             height: photoData.height,
             occasionId,
@@ -66,16 +87,19 @@ export async function POST(request: NextRequest) {
           },
         });
 
+        // Optional face descriptors if provided by API caller
         const clientFacesJson = (formData.get(`faces_${file.name}`) || formData.get('faces')) as string;
-        let clientProcessed = false;
-
         if (clientFacesJson) {
           try {
             const faces = JSON.parse(clientFacesJson);
             if (Array.isArray(faces)) {
-              if (faces.length > 0) {
+              const validFaces = faces.filter((f: any) =>
+                isValidFaceNetVector(f?.descriptor)
+              );
+
+              if (validFaces.length > 0) {
                 await prisma.faceDescriptor.createMany({
-                  data: faces.map((face: any) => ({
+                  data: validFaces.map((face: any) => ({
                     descriptor: JSON.stringify(face.descriptor),
                     x: Number(face.box?.x ?? 0),
                     y: Number(face.box?.y ?? 0),
@@ -85,21 +109,15 @@ export async function POST(request: NextRequest) {
                   })),
                 });
               }
+
               await prisma.photo.update({
                 where: { id: photo.id },
                 data: { faceProcessed: true },
               });
-              clientProcessed = true;
             }
           } catch (err) {
             console.error('Failed to save client faces:', err);
           }
-        }
-
-        if (!clientProcessed) {
-          processFaces(photo.id, buffer).catch((err) =>
-            console.error(`Face processing failed for ${photo.id}:`, err)
-          );
         }
 
         uploadedPhotos.push(photo);
@@ -117,29 +135,5 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('Upload error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
-
-async function processFaces(photoId: string, imageBuffer: Buffer) {
-  try {
-    const faces = await extractFaces(imageBuffer);
-    if (faces.length > 0) {
-      await prisma.faceDescriptor.createMany({
-        data: faces.map((face) => ({
-          descriptor: JSON.stringify(face.descriptor),
-          x: face.box.x,
-          y: face.box.y,
-          width: face.box.width,
-          height: face.box.height,
-          photoId,
-        })),
-      });
-    }
-    await prisma.photo.update({
-      where: { id: photoId },
-      data: { faceProcessed: true },
-    });
-  } catch (error) {
-    console.error(`Face processing error for photo ${photoId}:`, error);
   }
 }

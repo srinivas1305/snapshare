@@ -9,6 +9,7 @@ import DeliveryPanel from '@/components/DeliveryPanel';
 import SmartAlbumsSection from '@/components/SmartAlbumsSection';
 import BrandMark from '@/components/BrandMark';
 import { formatDate } from '@/lib/utils';
+import type { MatchSensitivity } from '@/lib/face-vector';
 import type { SmartAlbumPerson, SmartAlbumCategory } from '@/lib/smart-albums';
 
 interface GalleryData {
@@ -27,6 +28,14 @@ interface GalleryData {
   photos: GalleryPhoto[];
 }
 
+interface MatchDiagnostics {
+  sensitivity: MatchSensitivity;
+  threshold: number;
+  scannedFaces: number;
+  skippedLegacy: number;
+  unindexedPhotos: number;
+}
+
 type View = 'gallery' | 'scan' | 'results';
 
 function GalleryContent() {
@@ -43,6 +52,9 @@ function GalleryContent() {
   const [matched, setMatched] = useState<GalleryPhoto[]>([]);
   const [matching, setMatching] = useState(false);
   const [matchError, setMatchError] = useState<string | null>(null);
+  const [lastDescriptor, setLastDescriptor] = useState<number[] | null>(null);
+  const [sensitivity, setSensitivity] = useState<MatchSensitivity>('balanced');
+  const [diagnostics, setDiagnostics] = useState<MatchDiagnostics | null>(null);
 
   const [smartPeople, setSmartPeople] = useState<SmartAlbumPerson[]>([]);
   const [smartCategories, setSmartCategories] = useState<SmartAlbumCategory[]>([]);
@@ -88,26 +100,26 @@ function GalleryContent() {
     return gallery.photos.filter((p) => allowed.has(p.id));
   }, [gallery, activeAlbumPhotoIds]);
 
-  const handleSelfie = async (blob: Blob, descriptor?: number[]) => {
+  const runDescriptorMatch = async (
+    descriptor: number[],
+    targetSensitivity: MatchSensitivity
+  ) => {
     setMatching(true);
     setMatchError(null);
     try {
-      let res: Response;
-      if (descriptor?.length === 128) {
-        res = await fetch('/api/face/match', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ accessCode: code, descriptor }),
-        });
-      } else {
-        const form = new FormData();
-        form.append('selfie', blob, 'selfie.jpg');
-        form.append('accessCode', code);
-        res = await fetch('/api/face/match', { method: 'POST', body: form });
-      }
+      const res = await fetch('/api/face/match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accessCode: code,
+          descriptor,
+          sensitivity: targetSensitivity,
+        }),
+      });
       const data = await res.json();
       if (res.ok) {
-        setMatched(data.matches);
+        setMatched(data.matches || []);
+        setDiagnostics(data.diagnostics || null);
         setView('results');
       } else {
         setMatchError(data.error || 'Matching failed');
@@ -116,6 +128,22 @@ function GalleryContent() {
       setMatchError('Something went wrong. Please try again.');
     } finally {
       setMatching(false);
+    }
+  };
+
+  const handleSelfie = async (_blob: Blob, descriptor?: number[]) => {
+    if (!descriptor || descriptor.length !== 128) {
+      setMatchError('No clear face detected. Please try again or upload a clearer photo.');
+      return;
+    }
+    setLastDescriptor(descriptor);
+    await runDescriptorMatch(descriptor, sensitivity);
+  };
+
+  const changeSensitivity = async (next: MatchSensitivity) => {
+    setSensitivity(next);
+    if (lastDescriptor) {
+      await runDescriptorMatch(lastDescriptor, next);
     }
   };
 
@@ -168,11 +196,9 @@ function GalleryContent() {
 
   return (
     <div>
-      {/* Custom branded hairline rule */}
       <div className="h-[3px] w-full" style={{ backgroundColor: accent }} />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
-        {/* Branded Gallery Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 mb-8 border-b border-neutral-200">
           <div className="flex items-start gap-4">
             <BrandMark
@@ -241,7 +267,6 @@ function GalleryContent() {
           </div>
         </div>
 
-        {/* Gallery & Smart Albums */}
         {view === 'gallery' && (
           <div className="space-y-6">
             {deliverIds && deliverIds.length > 0 && (
@@ -275,7 +300,6 @@ function GalleryContent() {
           </div>
         )}
 
-        {/* Face Scan */}
         {view === 'scan' && (
           <div className="max-w-md mx-auto py-4">
             <div className="text-center mb-6">
@@ -286,7 +310,7 @@ function GalleryContent() {
                 Find every photo you appear in
               </h2>
               <p className="text-xs text-neutral-500 mt-1.5">
-                Position your face inside the frame and take one quick selfie.
+                Take a selfie or pick a clear photo from your camera roll.
               </p>
             </div>
             {matchError && (
@@ -303,27 +327,80 @@ function GalleryContent() {
           </div>
         )}
 
-        {/* Face Match Results + Delivery */}
         {view === 'results' && (
           <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <p className="text-[11px] font-mono text-neutral-400 uppercase tracking-wider">
                   Match results
                 </p>
                 <h2 className="text-lg font-display font-semibold text-neutral-900 mt-0.5">
-                  {matched.length} photo{matched.length === 1 ? '' : 's'} matched your selfie
+                  {matched.length} photo{matched.length === 1 ? '' : 's'} matched
                 </h2>
+                {diagnostics && (
+                  <p className="text-[11px] font-mono text-neutral-400 mt-0.5">
+                    Searched {diagnostics.scannedFaces} indexed faces · threshold{' '}
+                    {diagnostics.threshold.toFixed(2)}
+                  </p>
+                )}
               </div>
-              <div className="flex items-center gap-2">
-                <button onClick={() => setView('scan')} className="btn-secondary text-xs py-1.5 px-3">
-                  Scan again
+
+              <div className="flex flex-wrap items-center gap-2">
+                {lastDescriptor && (
+                  <div className="inline-flex border border-neutral-200 rounded p-0.5 bg-white">
+                    {([
+                      ['strict', 'Strict'],
+                      ['balanced', 'Balanced'],
+                      ['broad', 'Broad'],
+                    ] as [MatchSensitivity, string][]).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={matching}
+                        onClick={() => changeSensitivity(key)}
+                        className={`text-xs px-2.5 py-1 rounded transition-colors ${
+                          sensitivity === key
+                            ? 'bg-neutral-900 text-white font-medium'
+                            : 'text-neutral-500 hover:text-neutral-900'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  onClick={() => setView('scan')}
+                  className="btn-secondary text-xs py-1.5 px-3"
+                >
+                  New selfie
                 </button>
-                <button onClick={() => setView('gallery')} className="btn-secondary text-xs py-1.5 px-3">
-                  Browse full gallery
+                <button
+                  onClick={() => setView('gallery')}
+                  className="btn-secondary text-xs py-1.5 px-3"
+                >
+                  Browse all
                 </button>
               </div>
             </div>
+
+            {diagnostics &&
+              (diagnostics.skippedLegacy > 0 || diagnostics.unindexedPhotos > 0) && (
+                <div className="border border-amber-200 bg-amber-50/70 rounded px-3.5 py-2.5 text-xs text-amber-900">
+                  {diagnostics.unindexedPhotos > 0 && (
+                    <span>
+                      {diagnostics.unindexedPhotos} photo
+                      {diagnostics.unindexedPhotos === 1 ? '' : 's'} haven&apos;t been indexed yet.{' '}
+                    </span>
+                  )}
+                  {diagnostics.skippedLegacy > 0 && (
+                    <span>
+                      {diagnostics.skippedLegacy} older face entries need photographer re-indexing
+                      (&ldquo;Scan / re-index faces&rdquo;) for best accuracy.
+                    </span>
+                  )}
+                </div>
+              )}
 
             {matched.length > 0 ? (
               <>
@@ -342,19 +419,34 @@ function GalleryContent() {
               </>
             ) : (
               <div className="border border-dashed border-neutral-200 rounded py-14 text-center px-4">
-                <p className="text-sm font-medium text-neutral-800">No matching photos found</p>
-                <p className="text-xs text-neutral-500 mt-1.5 max-w-md mx-auto">
-                  Photos may still be indexing, or lighting differed significantly from your selfie. Try scanning again or browse the Smart Albums.
+                <p className="text-sm font-medium text-neutral-800">
+                  No matching photos found at &ldquo;{sensitivity}&rdquo; sensitivity
                 </p>
-                <div className="flex justify-center gap-2.5 mt-5">
+                <p className="text-xs text-neutral-500 mt-1.5 max-w-md mx-auto">
+                  {sensitivity !== 'broad'
+                    ? 'Try switching to Broad sensitivity above, or try another selfie with even front lighting.'
+                    : 'Try uploading a clear portrait from your camera roll, or browse Smart Albums.'}
+                </p>
+                <div className="flex flex-wrap justify-center gap-2.5 mt-5">
+                  {sensitivity !== 'broad' && lastDescriptor && (
+                    <button
+                      onClick={() => changeSensitivity('broad')}
+                      className="text-white text-xs font-medium px-4 py-2 rounded"
+                      style={{ backgroundColor: accent }}
+                    >
+                      Retry with Broad matching
+                    </button>
+                  )}
                   <button
                     onClick={() => setView('scan')}
-                    className="text-white text-xs font-medium px-4 py-2 rounded"
-                    style={{ backgroundColor: accent }}
+                    className="btn-secondary text-xs"
                   >
                     Try another selfie
                   </button>
-                  <button onClick={() => setView('gallery')} className="btn-secondary text-xs">
+                  <button
+                    onClick={() => setView('gallery')}
+                    className="btn-secondary text-xs"
+                  >
                     Browse all photos
                   </button>
                 </div>

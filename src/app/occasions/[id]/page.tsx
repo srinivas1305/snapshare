@@ -155,24 +155,31 @@ export default function OccasionPage() {
     return occasion.photos.filter((p) => allowed.has(p.id));
   }, [occasion, activeAlbumPhotoIds]);
 
-  const reindexAllPhotos = async () => {
+  const indexPhotos = async (mode: 'new' | 'all') => {
     if (!occasion || occasion.photos.length === 0) return;
+    const targets =
+      mode === 'new'
+        ? occasion.photos.filter((p) => !p.faceProcessed)
+        : occasion.photos;
+    if (targets.length === 0) return;
+
     setReindexing(true);
     setReindexStatus('Loading face models...');
     try {
       await loadFaceModels();
       let total = 0;
-      for (let i = 0; i < occasion.photos.length; i++) {
-        const photo = occasion.photos[i];
-        setReindexStatus(`Indexing ${i + 1} / ${occasion.photos.length}...`);
+      for (let i = 0; i < targets.length; i++) {
+        const photo = targets[i];
+        setReindexStatus(`Indexing ${i + 1} / ${targets.length}...`);
         const img = document.createElement('img');
         img.crossOrigin = 'anonymous';
         const loaded = await new Promise<boolean>((resolve) => {
           img.onload = () => resolve(true);
           img.onerror = () => resolve(false);
+          // Scan original uncropped photo so edge & group faces are preserved
           img.src = `/api/photos/serve?path=${encodeURIComponent(
-            photo.thumbnailPath || photo.originalPath
-          )}`;
+            photo.originalPath
+          )}&type=original`;
         });
         if (!loaded) continue;
         const faces = await detectAllFacesInImage(img);
@@ -183,8 +190,8 @@ export default function OccasionPage() {
           body: JSON.stringify({ faces }),
         });
       }
-      setReindexStatus(`Indexed ${total} faces`);
-      setTimeout(() => setReindexStatus(null), 3500);
+      setReindexStatus(`Indexed ${total} face(s) across ${targets.length} photo(s)`);
+      setTimeout(() => setReindexStatus(null), 4000);
       await Promise.all([fetchOccasion(), fetchSmartAlbums()]);
     } catch {
       setReindexStatus('Indexing failed');
@@ -423,25 +430,43 @@ export default function OccasionPage() {
             accentColor={occasion.accentColor}
           />
 
-          {occasion.photos.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <p className="text-xs text-neutral-400 font-mono">
-                {occasion.photos.filter((p) => p.faceProcessed).length} / {occasion.photos.length} face-indexed
-              </p>
-              <div className="flex items-center gap-3">
-                {reindexStatus && (
-                  <span className="text-[11px] font-mono text-accent">{reindexStatus}</span>
-                )}
-                <button
-                  onClick={reindexAllPhotos}
-                  disabled={reindexing}
-                  className="btn-secondary text-xs py-1.5 px-3"
-                >
-                  {reindexing ? 'Indexing faces...' : 'Scan / re-index faces'}
-                </button>
+          {occasion.photos.length > 0 && (() => {
+            const indexedCount = occasion.photos.filter((p) => p.faceProcessed).length;
+            const pendingIndexCount = occasion.photos.length - indexedCount;
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <p className="text-xs text-neutral-500 font-mono">
+                  {indexedCount} / {occasion.photos.length} face-indexed
+                  {pendingIndexCount > 0 && (
+                    <span className="text-accent ml-2">
+                      · {pendingIndexCount} pending
+                    </span>
+                  )}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {reindexStatus && (
+                    <span className="text-[11px] font-mono text-accent">{reindexStatus}</span>
+                  )}
+                  {pendingIndexCount > 0 && (
+                    <button
+                      onClick={() => indexPhotos('new')}
+                      disabled={reindexing}
+                      className="btn-primary text-xs py-1.5 px-3"
+                    >
+                      {reindexing ? 'Indexing...' : `Index new photos (${pendingIndexCount})`}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => indexPhotos('all')}
+                    disabled={reindexing}
+                    className="btn-secondary text-xs py-1.5 px-3"
+                  >
+                    {reindexing ? 'Scanning...' : 'Re-index all'}
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           <PhotoGallery
             photos={visiblePhotos}
@@ -465,11 +490,15 @@ export default function OccasionPage() {
               Upload photos
             </h2>
             <p className="text-xs text-neutral-500 mt-1">
-              Uploading as <span className="font-mono text-neutral-800">{session?.user?.name}</span>. Originals are stored full-resolution and faces are extracted automatically.
+              Uploading as <span className="font-mono text-neutral-800">{session?.user?.name}</span>. Originals upload directly without waiting for face detection; run face indexing afterward in the Photos tab.
             </p>
           </div>
           <PhotoUploader
             occasionId={occasion.id}
+            onPhotosAdded={() => {
+              fetchOccasion();
+              fetchSmartAlbums();
+            }}
             onUploadComplete={() => {
               fetchOccasion();
               fetchSmartAlbums();

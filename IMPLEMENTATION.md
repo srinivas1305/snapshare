@@ -62,10 +62,11 @@ All occasion children (`Photo`, `Collaborator`, `ViewEvent`, `SmartAlbum`, `Phot
 ## 4. Feature Modules & Implementation Details
 
 ### 4.1 AI Face Recognition & Re-indexing
-- **Client extraction**: `src/lib/face-client.ts` dynamically loads `/face-api.min.js` and weights from `/public/models/` (`tinyFaceDetector`, `faceLandmark68TinyNet`, `faceRecognitionNet`).
-- **Upload path**: `src/components/PhotoUploader.tsx` scans each photo in batches of 3 in the browser and attaches `faces_<fileName>` JSON embeddings to `POST /api/photos/upload`.
-- **Re-indexing**: `src/app/occasions/[id]/page.tsx` can scan existing photos in-browser and overwrite descriptors via `POST /api/photos/[id]/faces`.
-- **Matching**: `src/app/api/face/match/route.ts` accepts a client-computed 128-d `descriptor` (or falls back to `src/lib/face-recognition.ts`) and matches when `euclideanDistance <= 0.62` OR `cosineSimilarity >= 0.80`, sorting matches by best distance.
+- **Client extraction**: `src/lib/face-client.ts` dynamically loads `/face-api.min.js` and full weights from `/public/models/` (`ssdMobilenetv1`, full `faceLandmark68Net`, `faceRecognitionNet`). High-res photos are normalized onto an offscreen canvas (`<= 1600px` max side) before inference to prevent WebGL texture overflow while preserving edge and group faces.
+- **Upload path**: `src/components/PhotoUploader.tsx` uploads each queued photo directly 1-per-request to `POST /api/photos/upload` without running client-side face detection first, ensuring fast, reliable bulk uploads and isolated per-file retry/error reporting (`fileRejections` + `413` status handling).
+- **On-demand indexing & re-indexing**: From `src/app/occasions/[id]/page.tsx`, photographers can click **Index new photos (N)** (scans only `!faceProcessed` photos) or **Re-index all**, fetching each photo's uncropped `originalPath` (`&type=original`) and saving embeddings via `POST /api/photos/[id]/faces`. Server validation (`src/lib/face-vector.ts`) filters out non-FaceNet vectors rather than falling back to legacy pixel heuristics.
+- **Selfie capture & upload**: `src/components/CameraCapture.tsx` supports both live camera capture and uploading an existing portrait from the user's photo library, automatically selecting the largest high-confidence foreground face and blocking submission until a 128-d FaceNet embedding is verified.
+- **Matching**: `src/app/api/face/match/route.ts` evaluates signed FaceNet vectors with calibrated Euclidean distance thresholds (`strict: 0.50`, `balanced: 0.56`, `broad: 0.62`), exposes instant sensitivity switching on the results view, and reports diagnostics (`scannedFaces`, `skippedLegacy`, `unindexedPhotos`).
 
 ### 4.2 Smart Albums
 - **Clustering engine**: `src/lib/smart-albums.ts` (`buildSmartAlbums(occasionId)`) seeds clusters from any saved named `SmartAlbum` rows (`centroidDescriptor`), then greedily clusters remaining 128-d face vectors using Euclidean distance `<= 0.56` while preventing two faces from the same photo from merging into one person cluster.

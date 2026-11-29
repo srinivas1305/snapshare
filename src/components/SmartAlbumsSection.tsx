@@ -139,7 +139,7 @@ export default function SmartAlbumsSection({
                     className="flex items-center gap-2.5 text-left"
                   >
                     <FaceCropAvatar
-                      imagePath={person.coverThumbnailPath || person.coverOriginalPath}
+                      imagePath={person.coverOriginalPath || person.coverThumbnailPath || ''}
                       box={person.faceBox}
                       label={person.name}
                       size={36}
