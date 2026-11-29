@@ -66,13 +66,17 @@ All occasion children (`Photo`, `Collaborator`, `ViewEvent`, `SmartAlbum`, `Phot
 - **Upload path**: `src/components/PhotoUploader.tsx` uploads each queued photo directly 1-per-request to `POST /api/photos/upload` without running client-side face detection first, ensuring fast, reliable bulk uploads and isolated per-file retry/error reporting (`fileRejections` + `413` status handling).
 - **On-demand indexing & re-indexing**: From `src/app/occasions/[id]/page.tsx`, photographers can click **Index new photos (N)** (scans only `!faceProcessed` photos) or **Re-index all**, fetching each photo's uncropped `originalPath` (`&type=original`) and saving embeddings via `POST /api/photos/[id]/faces`. Server validation (`src/lib/face-vector.ts`) filters out non-FaceNet vectors rather than falling back to legacy pixel heuristics.
 - **Selfie capture & upload**: `src/components/CameraCapture.tsx` supports both live camera capture and uploading an existing portrait from the user's photo library, automatically selecting the largest high-confidence foreground face and blocking submission until a 128-d FaceNet embedding is verified.
-- **Matching**: `src/app/api/face/match/route.ts` evaluates signed FaceNet vectors with calibrated Euclidean distance thresholds (`strict: 0.50`, `balanced: 0.56`, `broad: 0.62`), exposes instant sensitivity switching on the results view, and reports diagnostics (`scannedFaces`, `skippedLegacy`, `unindexedPhotos`).
+- **Matching & Guest Privacy Lockdown**:
+  - Guests visiting `/gallery/[code]` cannot browse or list all event photos; `GET /api/gallery/[code]` returns occasion metadata without `photos` unless `?mode=slideshow` is called when `slideshowEnabled` is turned on (or signed in as the photographer team), and `GET /api/gallery/[code]/albums` is restricted to the team workspace.
+  - `src/app/api/face/match/route.ts` evaluates signed FaceNet vectors with calibrated Euclidean distance thresholds (`strict: 0.50`, `balanced: 0.56`, `broad: 0.62`), exposes instant sensitivity switching, reports diagnostics (`scannedFaces`, `skippedLegacy`, `unindexedPhotos`), and mints a 7-day HMAC-SHA256 `matchToken` (`src/lib/access-token.ts`) scoped strictly to `(occasionId, matchedPhotoIds)`.
+  - `GET /api/photos/download` and `POST /api/gallery/[code]/deliver` enforce authorization via signed `matchToken`, verified `deliveryId` pack membership, or authenticated team session (`getOccasionAccess`).
 
-### 4.2 Smart Albums
-- **Clustering engine**: `src/lib/smart-albums.ts` (`buildSmartAlbums(occasionId)`) seeds clusters from any saved named `SmartAlbum` rows (`centroidDescriptor`), then greedily clusters remaining 128-d face vectors using Euclidean distance `<= 0.56` while preventing two faces from the same photo from merging into one person cluster.
+### 4.2 Smart Albums & Batch Photo Deletion
+- **Clustering engine**: `src/lib/smart-albums.ts` (`buildSmartAlbums(occasionId)`) seeds clusters from any saved named `SmartAlbum` rows (`centroidDescriptor`), then greedily clusters remaining 128-d face vectors using Euclidean distance `<= 0.54` while preventing two faces from the same photo from merging into one person cluster.
 - **Categories**: Computes `Portraits & Couples` (1–2 faces), `Group Shots` (3+ faces), and `Details & Venue` (`faceProcessed: true` with `0` faces).
-- **Face avatars**: `src/components/FaceCropAvatar.tsx` draws a square portrait crop on `<canvas>` directly from the photo thumbnail using normalized bounding box coordinates with `35%` padding.
+- **Face avatars**: `src/components/FaceCropAvatar.tsx` draws a square portrait crop on `<canvas>` directly from the uncropped original photo (`coverOriginalPath`) using normalized bounding box coordinates with `35%` padding.
 - **Naming persistence**: Photographers/collaborators name clusters via `POST /api/occasions/[id]/albums`, storing the cluster `centroidDescriptor` so newly uploaded photos of the same person match the named album automatically.
+- **Individual & Bulk Deletion**: Photographers can delete individual frames via hover action / lightbox (`DELETE /api/photos/[id]`) or select multiple frames in `PhotoGallery` and click **Delete (N)** (`POST /api/photos/bulk-delete`), which batch-deletes files from R2/S3/local disk (`deletePhotos`) and removes DB rows.
 
 ### 4.3 Live Slideshow Mode
 - **Route**: `src/app/gallery/[code]/slideshow/page.tsx` renders a distraction-free fullscreen stage.
@@ -122,7 +126,7 @@ All occasion children (`Photo`, `Collaborator`, `ViewEvent`, `SmartAlbum`, `Phot
 | `/dashboard` | Auth | Studio summary, pending team invites, occasion ledger |
 | `/occasions/new` | Auth | Create occasion with branding & slideshow defaults |
 | `/occasions/[id]` | Owner / Collaborator | Tabs: Photos (+ Smart Albums), Upload, QR & links, Live slideshow, Analytics, Team, Branding & settings |
-| `/gallery/[code]` | Public | Guest gallery, selfie face search, Smart Albums, sharing & delivery |
+| `/gallery/[code]` | Public | Private selfie face search, matched-only downloads, sharing & delivery |
 | `/gallery/[code]/slideshow` | Public | Live projector slideshow with polling & QR overlay |
 | `/gallery/[code]/delivery/[deliveryId]` | Public | Persistent guest Personal Photo Pack |
 
@@ -138,17 +142,18 @@ All occasion children (`Photo`, `Collaborator`, `ViewEvent`, `SmartAlbum`, `Phot
 | `/api/occasions/[id]/collaborators` | `GET`, `POST`, `DELETE` | Owner / Collaborator | Team member list, invite & removal |
 | `/api/occasions/[id]/albums` | `GET`, `POST`, `DELETE` | Owner / Collaborator | Compute & name Smart Albums |
 | `/api/occasions/[id]/analytics` | `GET` | Owner / Collaborator | Engagement metrics, 7-day chart & contributors |
-| `/api/photos/upload` | `POST` | Owner / Collaborator | Multi-file upload + Sharp thumbnail + face vectors |
+| `/api/photos/upload` | `POST` | Owner / Collaborator | Multi-file upload + Sharp thumbnail |
+| `/api/photos/bulk-delete` | `POST` | Uploader / Owner | Batch delete selected photos from storage & DB |
 | `/api/photos/[id]` | `DELETE` | Uploader / Owner | Delete single photo from storage & DB |
 | `/api/photos/[id]/faces` | `POST` | Owner / Collaborator / Uploader | Replace 128-d face descriptors |
 | `/api/photos/serve` | `GET` | Public | Stream thumbnail, original, or brand logo |
-| `/api/photos/download` | `GET` | Public | Original single download or uncompressed ZIP + analytics |
+| `/api/photos/download` | `GET` | Token / Pack / Team | Original or ZIP download scoped to matched/authorized photos |
 | `/api/qr` | `GET` | Owner / Collaborator | Generate QR PNG, gallery URL & slideshow URL |
-| `/api/face/match` | `POST` | Public | Match 128-d selfie descriptor against occasion faces |
-| `/api/gallery/[code]` | `GET` | Public | Occasion gallery + branding + `?after=` live poll |
-| `/api/gallery/[code]/albums` | `GET` | Public | Guest Smart Albums (People + Categories) |
+| `/api/face/match` | `POST` | Public | Match 128-d selfie descriptor & issue HMAC `matchToken` |
+| `/api/gallery/[code]` | `GET` | Public | Occasion meta + slideshow photos (`?mode=slideshow` when enabled) |
+| `/api/gallery/[code]/albums` | `GET` | Owner / Collaborator | Team Smart Albums endpoint |
 | `/api/gallery/[code]/events` | `POST` | Public | Record view/share analytics events |
-| `/api/gallery/[code]/deliver` | `POST` | Public | Create Email/WhatsApp PhotoDelivery pack |
+| `/api/gallery/[code]/deliver` | `POST` | Token / Team | Create Email/WhatsApp PhotoDelivery pack for matched photos |
 | `/api/gallery/[code]/delivery/[deliveryId]` | `GET` | Public | Fetch photos for a Personal Photo Pack |
 
 ---

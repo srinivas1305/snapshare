@@ -478,6 +478,16 @@ export default function OccasionPage() {
               fetchOccasion();
               fetchSmartAlbums();
             }}
+            onDeleteSelected={async (photoIds) => {
+              const res = await fetch('/api/photos/bulk-delete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ photoIds }),
+              });
+              if (res.ok) {
+                await Promise.all([fetchOccasion(), fetchSmartAlbums()]);
+              }
+            }}
           />
         </div>
       )}

@@ -68,9 +68,15 @@ export default function DeliveryPackPage() {
 
   const downloadAll = () => {
     if (photoIds.length === 1) {
-      window.open(`/api/photos/download?id=${photoIds[0]}`, '_blank');
+      window.open(
+        `/api/photos/download?id=${photoIds[0]}&deliveryId=${encodeURIComponent(deliveryId)}`,
+        '_blank'
+      );
     } else if (photoIds.length > 1) {
-      window.open(`/api/photos/download?ids=${photoIds.join(',')}`, '_blank');
+      window.open(
+        `/api/photos/download?ids=${photoIds.join(',')}&deliveryId=${encodeURIComponent(deliveryId)}`,
+        '_blank'
+      );
     }
   };
 
@@ -143,6 +149,7 @@ export default function DeliveryPackPage() {
           selectable={true}
           accessCode={code}
           accentColor={accent}
+          downloadQuerySuffix={`deliveryId=${encodeURIComponent(deliveryId)}`}
         />
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { recordViewEvent } from '@/lib/analytics';
+import { signPhotoToken } from '@/lib/access-token';
 import {
   distanceToConfidence,
   euclideanDistance,
@@ -154,8 +155,14 @@ export async function POST(request: NextRequest) {
       request,
     });
 
+    const matchToken =
+      matchedPhotoIds.length > 0
+        ? signPhotoToken({ occasionId: occasion.id, photoIds: matchedPhotoIds })
+        : null;
+
     return NextResponse.json({
       matches: matchesWithScore,
+      matchToken,
       totalPhotos: storedDescriptors.length,
       matchCount: matchesWithScore.length,
       diagnostics: {

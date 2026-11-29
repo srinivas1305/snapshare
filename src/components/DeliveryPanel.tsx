@@ -6,6 +6,7 @@ interface DeliveryPanelProps {
   accessCode: string;
   occasionName: string;
   photoIds: string[];
+  matchToken?: string | null;
   accentColor?: string;
 }
 
@@ -15,6 +16,7 @@ export default function DeliveryPanel({
   accessCode,
   occasionName,
   photoIds,
+  matchToken,
   accentColor = '#18181b',
 }: DeliveryPanelProps) {
   const [mode, setMode] = useState<ChannelMode>('download');
@@ -35,10 +37,11 @@ export default function DeliveryPanel({
   if (photoIds.length === 0) return null;
 
   const triggerManualZip = () => {
+    const tokenSuffix = matchToken ? `&token=${encodeURIComponent(matchToken)}` : '';
     if (photoIds.length === 1) {
-      window.open(`/api/photos/download?id=${photoIds[0]}`, '_blank');
+      window.open(`/api/photos/download?id=${photoIds[0]}${tokenSuffix}`, '_blank');
     } else {
-      window.open(`/api/photos/download?ids=${photoIds.join(',')}`, '_blank');
+      window.open(`/api/photos/download?ids=${photoIds.join(',')}${tokenSuffix}`, '_blank');
     }
   };
 
@@ -54,6 +57,7 @@ export default function DeliveryPanel({
           recipientEmail: channel === 'EMAIL' ? email : undefined,
           recipientPhone: channel === 'WHATSAPP' ? phone : undefined,
           photoIds,
+          matchToken,
         }),
       });
       const data = await res.json();
@@ -91,7 +95,8 @@ export default function DeliveryPanel({
             Delivery & export
           </p>
           <p className="text-sm font-medium text-neutral-900 mt-0.5">
-            {photoIds.length} photo{photoIds.length === 1 ? '' : 's'} ready from {occasionName}
+            {photoIds.length} matched photo{photoIds.length === 1 ? '' : 's'} ready from{' '}
+            {occasionName}
           </p>
         </div>
 
@@ -132,7 +137,8 @@ export default function DeliveryPanel({
             className="text-white text-xs font-medium px-4 py-2 rounded transition-opacity duration-150 hover:opacity-90 shrink-0"
             style={{ backgroundColor: accentColor }}
           >
-            Download {photoIds.length === 1 ? 'original' : `all (${photoIds.length} ZIP)`}
+            Download{' '}
+            {photoIds.length === 1 ? 'original' : `all (${photoIds.length} ZIP)`}
           </button>
         </div>
       )}
@@ -158,7 +164,7 @@ export default function DeliveryPanel({
             </button>
           </div>
           <p className="text-[11px] text-neutral-400">
-            Creates a permanent download link and delivers your photo pack via email.
+            Creates a personal download link for your matched photos and sends it via email.
           </p>
         </div>
       )}

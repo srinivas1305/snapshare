@@ -4,8 +4,9 @@ Event photo delivery platform for photographers and guests. Photographers upload
 
 ## Key Features
 
-- **In-Browser AI Face Recognition**: Extracts 128-dimension FaceNet embeddings (`face-api.js`) during upload and selfie matching, with Euclidean (`<= 0.62`) and cosine (`>= 0.80`) scoring.
-- **Smart Albums**: Automatically clusters detected faces into person albums alongside `Portraits & Couples`, `Group Shots`, and `Details & Venue` filters, with custom naming.
+- **Private Face-Matched Guest Delivery**: Guests scan a QR code, match via live selfie or uploaded portrait, and can only view and download photos matched to their own face (`strict`/`balanced`/`broad` sensitivity + signed HMAC tokens).
+- **Direct Bulk Upload & Batch Delete**: Fast 1-per-request photo uploads with on-demand face indexing (**Index new photos** / **Re-index all**) and individual or multi-select photo deletion across catalog and R2/S3 storage.
+- **Smart Albums**: Photographer-side face clustering into person albums alongside `Portraits & Couples`, `Group Shots`, and `Details & Venue` filters, with custom naming.
 - **Live Slideshow Mode**: Dedicated dark-canvas projector route (`/gallery/[code]/slideshow`) with 8-second incremental upload polling, keyboard shortcuts, and an optional scannable venue QR overlay.
 - **Email & WhatsApp Delivery + Manual Downloads**: Generates permanent Personal Photo Pack URLs (`/gallery/[code]/delivery/[deliveryId]`), supports direct Resend email delivery (with `mailto:` fallback), prefilled WhatsApp sharing, and uncompressed single/ZIP archive downloads.
 - **Social Sharing**: Supports Web Share API (`navigator.share`), WhatsApp, X, Email, copyable links, and `?photo=` lightbox deep-linking.
