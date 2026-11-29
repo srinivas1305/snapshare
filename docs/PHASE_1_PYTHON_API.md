@@ -1,7 +1,7 @@
 # Phase 1: Standalone Python FastAPI Backend (`apps/api`)
 
-> **Branch**: `feat/phase-1-python-api` (branched from `origin/main` at `8a95a3d`)  
-> **Status**: Implemented & Verified Locally (Ready for Staging Deploy / PR Review)  
+> **Branch**: `feat/v2-restructure` (Phase 1 milestone off `origin/main` at `8a95a3d`)  
+> **Status**: Implemented & Verified Locally (Staging Ready)  
 > **Owner Stack**: Python 3.13, FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2, PyJWT, bcrypt, boto3, Pillow, qrcode, uv, pytest, ruff
 
 ---
@@ -144,12 +144,11 @@ cp .env.example .env
   - Guest gallery privacy lockdown + `?mode=slideshow&since=...` gating, matched-only serve/single/ZIP downloads, WhatsApp delivery pack, analytics aggregation, OpenAPI schema routes
 - [x] `alembic heads` verifies migration configuration loads `Base.metadata` and `DATABASE_URL` cleanly
 - [x] Existing Next.js TypeScript check (`npx tsc --noEmit`) remains green with zero regressions
-- [ ] Deploy `apps/api/Dockerfile` on `feat/phase-1-python-api` to staging and test against live Neon PostgreSQL + R2 before merging PR to `main`
+- [ ] Deploy `apps/api/Dockerfile` from `feat/v2-restructure` to staging and test against live Neon PostgreSQL + R2 before final merge to `main`
 
 ---
 
 ## 6. Phase 2 Handoff Notes
 
-1. Once `feat/phase-1-python-api` is deployed and smoke-tested on staging (`/health`, `/docs`, login, R2 presign upload, face match), merge PR into `origin/main`.
-2. Next branch: `feat/phase-2-react-web` off updated `origin/main`.
-3. Phase 2 will generate typed TypeScript API hooks from `apps/api`'s `/openapi.json` into `packages/api-client` and scaffold `apps/web` (React + Vite + React Router + TanStack Query), keeping `docs/PHASE_2_REACT_WEB.md` and `docs/MIGRATION_PLAN.md` updated.
+1. All Phase 2 work (`apps/web`, `packages/api-client`, `packages/shared`) lands on this same integration branch **`feat/v2-restructure`** cleanly alongside `apps/api`.
+2. See [`docs/PHASE_2_REACT_WEB.md`](./PHASE_2_REACT_WEB.md) for the React Web migration architecture, client packages, and verification status.
