@@ -46,7 +46,7 @@ export default function LiveSlideshowPage() {
 
   // Initial load + QR generation
   useEffect(() => {
-    fetch(`/api/gallery/${code}`)
+    fetch(`/api/gallery/${code}?mode=slideshow`)
       .then((r) => r.json())
       .then((data) => {
         if (data?.id) {
@@ -78,8 +78,8 @@ export default function LiveSlideshowPage() {
       try {
         const after = latestTimestampRef.current;
         const url = after
-          ? `/api/gallery/${code}?after=${encodeURIComponent(after)}`
-          : `/api/gallery/${code}`;
+          ? `/api/gallery/${code}?mode=slideshow&after=${encodeURIComponent(after)}`
+          : `/api/gallery/${code}?mode=slideshow`;
         const res = await fetch(url);
         if (!res.ok) return;
         const data = await res.json();

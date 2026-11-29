@@ -23,7 +23,7 @@ export default function NewOccasionPage() {
   const [photographerBio, setPhotographerBio] = useState('');
   const [accentColor, setAccentColor] = useState('#18181b');
   const [logoFile, setLogoFile] = useState<File | null>(null);
-  const [slideshowEnabled, setSlideshowEnabled] = useState(true);
+  const [slideshowEnabled, setSlideshowEnabled] = useState(false);
   const [slideshowInterval, setSlideshowInterval] = useState(5);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
