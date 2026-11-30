@@ -87,4 +87,93 @@ describe('@snapshare/api-client auth refresh & requests', () => {
       refreshToken: 'fresh-refresh',
     });
   });
+
+  it('sends Phase 3 server face indexing, autoIndex query param, and selfie image matching', async () => {
+    const storage = new MemoryTokenStorage();
+    await storage.setTokens({ accessToken: 'tok-1', refreshToken: 'ref-1' });
+
+    const seen: Array<{ url: string; method: string; hasAuth: boolean; body: unknown }> = [];
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      seen.push({
+        url,
+        method: init?.method ?? 'GET',
+        hasAuth: headers.has('Authorization'),
+        body: init?.body,
+      });
+
+      if (url.includes('/uploads/complete')) {
+        return new Response(
+          JSON.stringify({ uploaded: [], errors: [], mediaToken: 'mtok' }),
+          { status: 201 }
+        );
+      }
+      if (url.endsWith('/occasions/occ-1/index')) {
+        return new Response(
+          JSON.stringify({
+            queuedCount: 3,
+            snapshot: {
+              occasionId: 'occ-1',
+              totalPhotos: 3,
+              indexedPhotos: 0,
+              queuedJobs: 3,
+              runningJobs: 0,
+              completedJobs: 0,
+              failedJobs: 0,
+              jobs: [],
+            },
+          }),
+          { status: 202 }
+        );
+      }
+      if (url.endsWith('/face/match-image')) {
+        return new Response(
+          JSON.stringify({
+            matchToken: 'signed-match',
+            matches: [],
+            indexedPhotoCount: 3,
+            sensitivity: 'strict',
+            threshold: 0.45,
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const client = new SnapShareApiClient({
+      baseUrl: 'https://api.example.com',
+      tokenStorage: storage,
+      fetchImpl: mockFetch as typeof fetch,
+    });
+
+    await client.photos.completeUploads(
+      'occ-1',
+      [{ key: 'uploads/1.jpg', fileName: '1.jpg', contentType: 'image/jpeg' }],
+      { autoIndex: true }
+    );
+    expect(seen[0].url).toBe('https://api.example.com/api/v1/occasions/occ-1/uploads/complete?autoIndex=true');
+    expect(seen[0].hasAuth).toBe(true);
+
+    const queued = await client.faces.enqueueServerIndex('occ-1', { reindexAll: true });
+    expect(queued.queuedCount).toBe(3);
+    expect(seen[1].url).toBe('https://api.example.com/api/v1/occasions/occ-1/index');
+    expect(seen[1].method).toBe('POST');
+
+    const selfie = new File([new Uint8Array([255, 216, 255])], 'guest.jpg', { type: 'image/jpeg' });
+    const matched = await client.faces.matchGuestSelfieImage({
+      accessCode: 'WED2026',
+      file: selfie,
+      sensitivity: 'strict',
+    });
+    expect(matched.matchToken).toBe('signed-match');
+    expect(seen[2].url).toBe('https://api.example.com/api/v1/face/match-image');
+    expect(seen[2].hasAuth).toBe(false);
+    expect(seen[2].body).toBeInstanceOf(FormData);
+    const form = seen[2].body as FormData;
+    expect(form.get('accessCode')).toBe('WED2026');
+    expect(form.get('sensitivity')).toBe('strict');
+    expect(form.get('file')).toBeTruthy();
+  });
 });

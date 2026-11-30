@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import PhotoUploader from '@/components/PhotoUploader';
@@ -97,5 +97,88 @@ describe('Phase 2 React web UI', () => {
 
     getSpy.mockRestore();
     eventSpy.mockRestore();
+  });
+
+  it('uploads guest portrait directly to server AI matching endpoint and updates sensitivity', async () => {
+    const getSpy = vi.spyOn(api.gallery, 'get').mockResolvedValue({
+      id: 'occ-1',
+      name: 'Meera & Dev Sangeet',
+      description: 'Dance night',
+      date: '2026-12-12T18:00:00Z',
+      accessCode: 'MD2026',
+      isActive: true,
+      brandName: 'Atelier Frame',
+      accentColor: '#18181b',
+      logoUrl: null,
+      photographerBio: null,
+      slideshowEnabled: false,
+      slideshowInterval: 5,
+      photoCount: 12,
+      faceProcessedCount: 12,
+      slideshowToken: null,
+      photos: [],
+    });
+    const eventSpy = vi
+      .spyOn(api.gallery, 'recordEvent')
+      .mockResolvedValue({ recorded: true, id: 'ev-2' });
+    const matchSpy = vi.spyOn(api.faces, 'matchGuestSelfieImage').mockResolvedValue({
+      occasionId: 'occ-1',
+      matchToken: 'mt-123',
+      indexedPhotoCount: 12,
+      totalPhotoCount: 12,
+      sensitivity: 'balanced',
+      threshold: 0.36,
+      matches: [
+        {
+          id: 'p1',
+          fileName: 'dance-01.jpg',
+          width: 1200,
+          height: 800,
+          distance: 0.25,
+          confidence: 75,
+          thumbnailUrl: '/api/v1/photos/p1/serve?type=thumb',
+          serveUrl: '/api/v1/photos/p1/serve',
+          createdAt: '2026-12-12T18:10:00Z',
+        },
+      ],
+    });
+
+    const { container } = renderWithProviders(
+      <Routes>
+        <Route path="/gallery/:code" element={<GuestGalleryPage />} />
+      </Routes>,
+      '/gallery/MD2026'
+    );
+
+    expect(await screen.findByText('Meera & Dev Sangeet')).toBeInTheDocument();
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const portrait = new File([new Uint8Array([1, 2, 3])], 'portrait.jpg', {
+      type: 'image/jpeg',
+    });
+    fireEvent.change(fileInput, { target: { files: [portrait] } });
+
+    expect(await screen.findByText('Your Matched Photos (1)')).toBeInTheDocument();
+    expect(matchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accessCode: 'MD2026',
+        sensitivity: 'balanced',
+      })
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Strict' }));
+    await waitFor(() =>
+      expect(matchSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          accessCode: 'MD2026',
+          sensitivity: 'strict',
+        })
+      )
+    );
+    expect(screen.getByText('Your Matched Photos (1)')).toBeInTheDocument();
+
+    getSpy.mockRestore();
+    eventSpy.mockRestore();
+    matchSpy.mockRestore();
   });
 });

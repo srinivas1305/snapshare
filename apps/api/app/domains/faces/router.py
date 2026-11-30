@@ -1,31 +1,69 @@
-"""Face descriptor indexing, selfie matching, and Smart Album clustering routes."""
+"""Face indexing, InsightFace/pgvector matching, background jobs, SSE, and Smart Albums."""
 
+import asyncio
 import json
 import re
+from dataclasses import asdict
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import delete, select
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
+from fastapi.responses import StreamingResponse
+from PIL import UnidentifiedImageError
+from sqlalchemy import delete, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_occasion_access, to_iso
-from app.core.security import create_photo_access_token, hash_ip
+from app.core.deps import (
+    get_current_user,
+    get_occasion_access,
+    get_optional_user,
+    require_occasion_access,
+    to_iso,
+)
+from app.core.security import create_photo_access_token, hash_ip, verify_studio_media_token
+from app.domains.faces.ai_engine import face_ai_engine
+from app.domains.faces.jobs import face_index_queue
 from app.domains.faces.schemas import (
+    EnqueueIndexResponse,
     FaceMatchRequest,
     FaceMatchResponse,
     MatchedPhotoItem,
     RenameAlbumRequest,
     SaveFacesRequest,
     SaveFacesResponse,
+    ServerIndexRequest,
+    ServerIndexStatusResponse,
     SmartAlbumPublic,
 )
 from app.domains.faces.vector import (
+    ARCFACE_DIMENSION,
+    ARCFACE_SIMILARITY_THRESHOLDS,
     FACE_MATCH_THRESHOLDS,
+    FACENET_DIMENSION,
+    MODEL_ARCFACE_512,
+    MODEL_FACENET_128,
+    SMART_ALBUM_ARCFACE_SIMILARITY,
     SMART_ALBUM_ASSIGN_THRESHOLD,
+    cosine_similarity,
     distance_to_confidence,
     euclidean_distance,
+    format_pgvector_literal,
+    is_valid_arcface_vector,
     is_valid_facenet_vector,
+    l2_normalize,
     parse_descriptor_json,
+    similarity_to_confidence,
 )
 from app.models.db_models import FaceDescriptor, Occasion, Photo, SmartAlbum, User, ViewEvent
 
@@ -39,33 +77,65 @@ def save_photo_faces(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SaveFacesResponse:
-    """Persist validated 128-d face descriptors for an uploaded photo."""
+    """Persist validated face descriptors (128-d FaceNet or 512-d ArcFace) for a photo."""
     photo = db.get(Photo, photo_id)
     if photo is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found")
     require_occasion_access(photo.occasionId, current_user, db)
 
+    expected_dim = (
+        ARCFACE_DIMENSION if payload.modelVersion == MODEL_ARCFACE_512 else FACENET_DIMENSION
+    )
     for face in payload.faces:
-        if not is_valid_facenet_vector(face.descriptor):
+        valid = (
+            is_valid_arcface_vector(face.descriptor)
+            if expected_dim == ARCFACE_DIMENSION
+            else is_valid_facenet_vector(face.descriptor)
+        )
+        if not valid:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="All descriptors must be valid signed 128-dimensional FaceNet vectors",
+                detail=(
+                    f"All descriptors must be valid {expected_dim}-d {payload.modelVersion} vectors"
+                ),
             )
 
     if payload.replace:
         db.execute(delete(FaceDescriptor).where(FaceDescriptor.photoId == photo_id))
 
+    saved_arcface: list[tuple[FaceDescriptor, list[float]]] = []
     for face in payload.faces:
-        db.add(
-            FaceDescriptor(
-                photoId=photo_id,
-                descriptor=json.dumps([float(v) for v in face.descriptor]),
-                x=float(face.x),
-                y=float(face.y),
-                width=float(face.width),
-                height=float(face.height),
-            )
+        vec = (
+            l2_normalize(face.descriptor)
+            if payload.modelVersion == MODEL_ARCFACE_512
+            else [float(v) for v in face.descriptor]
         )
+        row = FaceDescriptor(
+            photoId=photo_id,
+            descriptor=json.dumps(vec),
+            modelVersion=payload.modelVersion,
+            x=float(face.x),
+            y=float(face.y),
+            width=float(face.width),
+            height=float(face.height),
+        )
+        db.add(row)
+        if payload.modelVersion == MODEL_ARCFACE_512:
+            saved_arcface.append((row, vec))
+
+    db.flush()
+    if saved_arcface and db.bind is not None and db.bind.dialect.name == "postgresql":
+        try:
+            for row, vec in saved_arcface:
+                db.execute(
+                    text(
+                        'UPDATE "FaceDescriptor" SET "embedding512" = CAST(:vec AS vector) '
+                        "WHERE id = :fid"
+                    ),
+                    {"vec": format_pgvector_literal(vec), "fid": row.id},
+                )
+        except SQLAlchemyError:
+            pass
 
     photo.faceProcessed = True
     db.commit()
@@ -94,14 +164,259 @@ def clear_photo_faces(
     return {"reset": True, "photoId": photo_id}
 
 
+@router.post("/occasions/{occasion_id}/index", response_model=EnqueueIndexResponse)
+def enqueue_server_indexing(
+    occasion_id: str,
+    payload: ServerIndexRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> EnqueueIndexResponse:
+    """Enqueue server-side InsightFace ONNX indexing jobs for pending or all photos."""
+    require_occasion_access(occasion_id, current_user, db)
+    jobs = face_index_queue.enqueue_photos(
+        db=db,
+        occasion_id=occasion_id,
+        photo_ids=payload.photoIds,
+        reindex_all=payload.reindexAll,
+    )
+    snapshot = face_index_queue.build_status_snapshot(db, occasion_id)
+    return EnqueueIndexResponse(
+        queuedCount=len(jobs),
+        snapshot=ServerIndexStatusResponse(**asdict(snapshot)),
+    )
+
+
+@router.get("/occasions/{occasion_id}/index/status", response_model=ServerIndexStatusResponse)
+def get_server_indexing_status(
+    occasion_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ServerIndexStatusResponse:
+    """Return current server-side face indexing progress and job statuses."""
+    require_occasion_access(occasion_id, current_user, db)
+    snapshot = face_index_queue.build_status_snapshot(db, occasion_id)
+    return ServerIndexStatusResponse(**asdict(snapshot))
+
+
+@router.get("/occasions/{occasion_id}/index/stream")
+async def stream_server_indexing_progress(
+    occasion_id: str,
+    token: str | None = Query(default=None),
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """Stream real-time Server-Sent Events (SSE) for indexing jobs via JWT or studio token."""
+    authorized = False
+    if current_user is not None and get_occasion_access(occasion_id, current_user.id, db):
+        authorized = True
+    elif token:
+        studio_user_id = verify_studio_media_token(token, occasion_id)
+        if studio_user_id and get_occasion_access(occasion_id, studio_user_id, db):
+            authorized = True
+
+    if not authorized:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Unauthorized stream")
+
+    initial = asdict(face_index_queue.build_status_snapshot(db, occasion_id))
+    loop = asyncio.get_running_loop()
+    queue = face_index_queue.subscribe(occasion_id, loop)
+
+    async def event_generator():
+        try:
+            yield f"data: {json.dumps({'type': 'snapshot', **initial})}\n\n"
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    yield f"data: {json.dumps(event)}\n\n"
+                except TimeoutError:
+                    yield ": heartbeat\n\n"
+        finally:
+            face_index_queue.unsubscribe(occasion_id, queue)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+def _match_arcface_photos(
+    db: Session,
+    occasion_id: str,
+    indexed_photos: list[Photo],
+    query_vec: list[float],
+    min_similarity: float,
+) -> list[tuple[Photo, float, int]]:
+    """Find best matching indexed photos for a 512-d ArcFace query via pgvector or cosine."""
+    normalized_query = l2_normalize(query_vec)
+    photos_by_id = {p.id: p for p in indexed_photos}
+    if not photos_by_id:
+        return []
+
+    max_cosine_dist = 1.0 - min_similarity
+
+    # Fast HNSW path when running on PostgreSQL with pgvector active
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        try:
+            rows = db.execute(
+                text(
+                    """
+                    SELECT p.id, MIN(f."embedding512" <=> CAST(:qvec AS vector)) AS cosine_dist
+                    FROM "FaceDescriptor" f
+                    JOIN "Photo" p ON p.id = f."photoId"
+                    WHERE p."occasionId" = :occ_id
+                      AND p."faceProcessed" = true
+                      AND f."modelVersion" = :model_ver
+                      AND f."embedding512" IS NOT NULL
+                    GROUP BY p.id
+                    HAVING MIN(f."embedding512" <=> CAST(:qvec AS vector)) <= :max_dist
+                    ORDER BY cosine_dist ASC
+                    """
+                ),
+                {
+                    "qvec": format_pgvector_literal(normalized_query),
+                    "occ_id": occasion_id,
+                    "model_ver": MODEL_ARCFACE_512,
+                    "max_dist": max_cosine_dist,
+                },
+            ).all()
+            if rows:
+                return [
+                    (
+                        photos_by_id[pid],
+                        float(dist),
+                        similarity_to_confidence(1.0 - float(dist)),
+                    )
+                    for pid, dist in rows
+                    if pid in photos_by_id
+                ]
+        except SQLAlchemyError:
+            db.rollback()
+
+    # Portable Python cosine similarity fallback (SQLite or non-pgvector environments)
+    descriptors = db.scalars(
+        select(FaceDescriptor).where(
+            FaceDescriptor.photoId.in_(list(photos_by_id.keys())),
+            FaceDescriptor.modelVersion == MODEL_ARCFACE_512,
+        )
+    ).all()
+    best_sim_by_photo: dict[str, float] = {}
+    for row in descriptors:
+        vec = parse_descriptor_json(row.descriptor, expected_dim=ARCFACE_DIMENSION)
+        if vec is None:
+            continue
+        sim = cosine_similarity(normalized_query, vec)
+        if sim >= min_similarity:
+            prev = best_sim_by_photo.get(row.photoId)
+            if prev is None or sim > prev:
+                best_sim_by_photo[row.photoId] = sim
+
+    return [
+        (photos_by_id[pid], 1.0 - sim, similarity_to_confidence(sim))
+        for pid, sim in sorted(best_sim_by_photo.items(), key=lambda kv: kv[1], reverse=True)
+    ]
+
+
+def _match_facenet_photos(
+    db: Session,
+    indexed_photos: list[Photo],
+    query_vec: list[float],
+    max_distance: float,
+) -> list[tuple[Photo, float, int]]:
+    photos_by_id = {p.id: p for p in indexed_photos}
+    if not photos_by_id:
+        return []
+
+    descriptors = db.scalars(
+        select(FaceDescriptor).where(
+            FaceDescriptor.photoId.in_(list(photos_by_id.keys())),
+            FaceDescriptor.modelVersion == MODEL_FACENET_128,
+        )
+    ).all()
+    best_dist_by_photo: dict[str, float] = {}
+    for row in descriptors:
+        vec = parse_descriptor_json(row.descriptor, expected_dim=FACENET_DIMENSION)
+        if vec is None:
+            continue
+        dist = euclidean_distance(query_vec, vec)
+        if dist <= max_distance:
+            prev = best_dist_by_photo.get(row.photoId)
+            if prev is None or dist < prev:
+                best_dist_by_photo[row.photoId] = dist
+
+    return [
+        (photos_by_id[pid], dist, distance_to_confidence(dist))
+        for pid, dist in sorted(best_dist_by_photo.items(), key=lambda kv: kv[1])
+    ]
+
+
+def _finalize_match_response(
+    db: Session,
+    request: Request,
+    occasion: Occasion,
+    sensitivity: str,
+    threshold: float,
+    indexed_count: int,
+    total_count: int,
+    scored_matches: list[tuple[Photo, float, int]],
+) -> FaceMatchResponse:
+    matches = [
+        MatchedPhotoItem(
+            id=photo.id,
+            fileName=photo.fileName,
+            width=photo.width,
+            height=photo.height,
+            distance=round(dist, 4),
+            confidence=confidence,
+            thumbnailUrl=f"/api/v1/photos/{photo.id}/serve?type=thumb",
+            serveUrl=f"/api/v1/photos/{photo.id}/serve",
+            createdAt=to_iso(photo.createdAt) or "",
+        )
+        for photo, dist, confidence in scored_matches
+    ]
+
+    match_token = create_photo_access_token(occasion.id, [m.id for m in matches])
+    client_ip = request.client.host if request.client else None
+    db.add(
+        ViewEvent(
+            occasionId=occasion.id,
+            eventType="FACE_MATCH",
+            ipHash=hash_ip(client_ip),
+            userAgent=(request.headers.get("user-agent") or "")[:300] or None,
+        )
+    )
+    db.commit()
+
+    return FaceMatchResponse(
+        occasionId=occasion.id,
+        sensitivity=sensitivity,
+        threshold=threshold,
+        matchToken=match_token,
+        indexedPhotoCount=indexed_count,
+        totalPhotoCount=total_count,
+        matches=matches,
+    )
+
+
 @router.post("/face/match", response_model=FaceMatchResponse)
 def match_guest_face(
     payload: FaceMatchRequest,
     request: Request,
     db: Session = Depends(get_db),
 ) -> FaceMatchResponse:
-    """Match a guest's selfie descriptor against an occasion's indexed faces and mint matchToken."""
-    if not is_valid_facenet_vector(payload.descriptor):
+    """Match a guest's embedding vector (128-d FaceNet or 512-d ArcFace) and mint matchToken."""
+    is_arcface = len(payload.descriptor) == ARCFACE_DIMENSION
+    if is_arcface:
+        if not is_valid_arcface_vector(payload.descriptor):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid ArcFace descriptor: expected 512 finite floats",
+            )
+    elif not is_valid_facenet_vector(payload.descriptor):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid selfie descriptor: expected 128 finite signed floats",
@@ -116,74 +431,106 @@ def match_guest_face(
             detail="Gallery not found or inactive",
         )
 
-    threshold = FACE_MATCH_THRESHOLDS[payload.sensitivity]
-    query_vec = [float(x) for x in payload.descriptor]
+    photos = list(
+        db.scalars(
+            select(Photo).where(Photo.occasionId == occasion.id).order_by(Photo.createdAt.desc())
+        ).all()
+    )
+    indexed_photos = [p for p in photos if p.faceProcessed]
+
+    if is_arcface:
+        threshold = ARCFACE_SIMILARITY_THRESHOLDS[payload.sensitivity]
+        scored = _match_arcface_photos(
+            db, occasion.id, indexed_photos, payload.descriptor, threshold
+        )
+    else:
+        threshold = FACE_MATCH_THRESHOLDS[payload.sensitivity]
+        scored = _match_facenet_photos(db, indexed_photos, payload.descriptor, threshold)
+
+    return _finalize_match_response(
+        db=db,
+        request=request,
+        occasion=occasion,
+        sensitivity=payload.sensitivity,
+        threshold=threshold,
+        indexed_count=len(indexed_photos),
+        total_count=len(photos),
+        scored_matches=scored,
+    )
+
+
+@router.post("/face/match-image", response_model=FaceMatchResponse)
+async def match_guest_selfie_image(
+    request: Request,
+    accessCode: str = Form(min_length=1, max_length=32),
+    sensitivity: Literal["strict", "balanced", "broad"] = Form(default="balanced"),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+) -> FaceMatchResponse:
+    """Extract selfie embedding server-side with InsightFace ONNX and match via pgvector."""
+    occasion = db.scalar(select(Occasion).where(Occasion.accessCode == accessCode.strip().upper()))
+    if occasion is None or not occasion.isActive:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Gallery not found or inactive",
+        )
+
+    image_bytes = await file.read()
+    if not image_bytes:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty selfie image")
+
+    try:
+        primary_face = face_ai_engine.extract_primary_face(image_bytes)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unable to read selfie image: {exc}",
+        ) from exc
+
+    if primary_face is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "No clear face detected in selfie. Look directly at the camera in good lighting."
+            ),
+        )
 
     photos = list(
         db.scalars(
             select(Photo).where(Photo.occasionId == occasion.id).order_by(Photo.createdAt.desc())
         ).all()
     )
-    total_count = len(photos)
     indexed_photos = [p for p in photos if p.faceProcessed]
-    indexed_ids = [p.id for p in indexed_photos]
-    photos_by_id = {p.id: p for p in indexed_photos}
-
-    best_distance_by_photo: dict[str, float] = {}
-    if indexed_ids:
-        descriptors = db.scalars(
-            select(FaceDescriptor).where(FaceDescriptor.photoId.in_(indexed_ids))
-        ).all()
-        for row in descriptors:
-            vec = parse_descriptor_json(row.descriptor)
-            if vec is None:
-                continue
-            dist = euclidean_distance(query_vec, vec)
-            if dist <= threshold:
-                prev = best_distance_by_photo.get(row.photoId)
-                if prev is None or dist < prev:
-                    best_distance_by_photo[row.photoId] = dist
-
-    matches: list[MatchedPhotoItem] = []
-    for photo_id, dist in sorted(best_distance_by_photo.items(), key=lambda kv: kv[1]):
-        photo = photos_by_id[photo_id]
-        matches.append(
-            MatchedPhotoItem(
-                id=photo.id,
-                fileName=photo.fileName,
-                width=photo.width,
-                height=photo.height,
-                distance=round(dist, 4),
-                confidence=distance_to_confidence(dist),
-                thumbnailUrl=f"/api/v1/photos/{photo.id}/serve?type=thumb",
-                serveUrl=f"/api/v1/photos/{photo.id}/serve",
-                createdAt=to_iso(photo.createdAt) or "",
-            )
-        )
-
-    matched_ids = [m.id for m in matches]
-    match_token = create_photo_access_token(occasion.id, matched_ids)
-
-    client_ip = request.client.host if request.client else None
-    db.add(
-        ViewEvent(
-            occasionId=occasion.id,
-            eventType="FACE_MATCH",
-            ipHash=hash_ip(client_ip),
-            userAgent=(request.headers.get("user-agent") or "")[:300] or None,
-        )
+    threshold = ARCFACE_SIMILARITY_THRESHOLDS[sensitivity]
+    scored = _match_arcface_photos(
+        db, occasion.id, indexed_photos, primary_face.descriptor, threshold
     )
-    db.commit()
 
-    return FaceMatchResponse(
-        occasionId=occasion.id,
-        sensitivity=payload.sensitivity,
+    return _finalize_match_response(
+        db=db,
+        request=request,
+        occasion=occasion,
+        sensitivity=sensitivity,
         threshold=threshold,
-        matchToken=match_token,
-        indexedPhotoCount=len(indexed_photos),
-        totalPhotoCount=total_count,
-        matches=matches,
+        indexed_count=len(indexed_photos),
+        total_count=len(photos),
+        scored_matches=scored,
     )
+
+
+def _vectors_match_for_album(centroid: list[float], candidate: list[float]) -> bool:
+    if len(centroid) != len(candidate):
+        return False
+    if len(centroid) == ARCFACE_DIMENSION:
+        return cosine_similarity(centroid, candidate) >= SMART_ALBUM_ARCFACE_SIMILARITY
+    return euclidean_distance(centroid, candidate) <= SMART_ALBUM_ASSIGN_THRESHOLD
+
+
+def _parse_any_centroid(raw: str | None) -> list[float] | None:
+    vec512 = parse_descriptor_json(raw, expected_dim=ARCFACE_DIMENSION)
+    if vec512 is not None:
+        return vec512
+    return parse_descriptor_json(raw, expected_dim=FACENET_DIMENSION)
 
 
 def _album_photo_ids(
@@ -200,16 +547,17 @@ def _album_photo_ids(
     if album.type == "DETAILS":
         return [p.id for p in indexed_photos if face_count_by_photo.get(p.id, 0) == 0]
 
-    centroid = parse_descriptor_json(album.centroidDescriptor)
+    centroid = _parse_any_centroid(album.centroidDescriptor)
     if centroid is None:
         return [album.coverPhotoId] if album.coverPhotoId else []
 
-    matched: list[str] = []
-    for photo in indexed_photos:
-        vecs = face_vecs_by_photo.get(photo.id, [])
-        if any(euclidean_distance(centroid, v) <= SMART_ALBUM_ASSIGN_THRESHOLD for v in vecs):
-            matched.append(photo.id)
-    return matched
+    return [
+        photo.id
+        for photo in indexed_photos
+        if any(
+            _vectors_match_for_album(centroid, vec) for vec in face_vecs_by_photo.get(photo.id, [])
+        )
+    ]
 
 
 def _load_occasion_face_context(
@@ -229,7 +577,8 @@ def _load_occasion_face_context(
         rows = db.scalars(select(FaceDescriptor).where(FaceDescriptor.photoId.in_(photo_ids))).all()
         for row in rows:
             face_count_by_photo[row.photoId] = face_count_by_photo.get(row.photoId, 0) + 1
-            vec = parse_descriptor_json(row.descriptor)
+            dim = ARCFACE_DIMENSION if row.modelVersion == MODEL_ARCFACE_512 else FACENET_DIMENSION
+            vec = parse_descriptor_json(row.descriptor, expected_dim=dim)
             if vec is not None:
                 face_vecs_by_photo.setdefault(row.photoId, []).append(vec)
     return indexed_photos, face_vecs_by_photo, face_count_by_photo
@@ -288,34 +637,46 @@ def generate_smart_albums(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[SmartAlbumPublic]:
-    """Cluster indexed faces into Person, Portraits, Groups, and Details Smart Albums."""
+    """Cluster indexed faces (512-d ArcFace or 128-d FaceNet) into Smart Albums."""
     require_occasion_access(occasion_id, current_user, db)
     indexed_photos, face_vecs_by_photo, face_count_by_photo = _load_occasion_face_context(
         occasion_id, db
     )
 
-    # Preserve custom human-chosen Person album names when centroids closely match
+    # Prefer clustering 512-d ArcFace embeddings when present in the occasion
+    has_arcface = any(
+        len(v) == ARCFACE_DIMENSION for vecs in face_vecs_by_photo.values() for v in vecs
+    )
+    target_dim = ARCFACE_DIMENSION if has_arcface else FACENET_DIMENSION
+
     previous_custom_names: list[tuple[list[float], str]] = []
-    existing_albums = db.scalars(
-        select(SmartAlbum).where(SmartAlbum.occasionId == occasion_id)
-    ).all()
-    for prev in existing_albums:
+    for prev in db.scalars(select(SmartAlbum).where(SmartAlbum.occasionId == occasion_id)).all():
         if prev.type == "PERSON" and not re.match(r"^Person \d+$", prev.name):
-            vec = parse_descriptor_json(prev.centroidDescriptor)
+            vec = parse_descriptor_json(prev.centroidDescriptor, expected_dim=target_dim)
             if vec is not None:
                 previous_custom_names.append((vec, prev.name))
 
-    # Greedy deterministic clustering over indexed face embeddings
     clusters: list[dict] = []
     for photo in indexed_photos:
         for vec in face_vecs_by_photo.get(photo.id, []):
+            if len(vec) != target_dim:
+                continue
             best_cluster = None
-            best_dist = SMART_ALBUM_ASSIGN_THRESHOLD
-            for cluster in clusters:
-                dist = euclidean_distance(vec, cluster["centroid"])
-                if dist <= best_dist:
-                    best_dist = dist
-                    best_cluster = cluster
+            if target_dim == ARCFACE_DIMENSION:
+                best_score = SMART_ALBUM_ARCFACE_SIMILARITY
+                for cluster in clusters:
+                    sim = cosine_similarity(vec, cluster["centroid"])
+                    if sim >= best_score:
+                        best_score = sim
+                        best_cluster = cluster
+            else:
+                best_dist = SMART_ALBUM_ASSIGN_THRESHOLD
+                for cluster in clusters:
+                    dist = euclidean_distance(vec, cluster["centroid"])
+                    if dist <= best_dist:
+                        best_dist = dist
+                        best_cluster = cluster
+
             if best_cluster is None:
                 clusters.append(
                     {
@@ -331,18 +692,26 @@ def generate_smart_albums(
                 sum_vec = [a + b for a, b in zip(best_cluster["sum_vec"], vec, strict=True)]
                 best_cluster["sum_vec"] = sum_vec
                 best_cluster["count"] = n
-                best_cluster["centroid"] = [v / n for v in sum_vec]
+                best_cluster["centroid"] = (
+                    l2_normalize(sum_vec)
+                    if target_dim == ARCFACE_DIMENSION
+                    else [v / n for v in sum_vec]
+                )
                 best_cluster["photo_ids"].add(photo.id)
 
     db.execute(delete(SmartAlbum).where(SmartAlbum.occasionId == occasion_id))
 
     created: list[SmartAlbum] = []
-    # Keep person clusters sorted by appearance frequency (largest first)
     clusters.sort(key=lambda c: len(c["photo_ids"]), reverse=True)
     for idx, cluster in enumerate(clusters, start=1):
         name = f"Person {idx}"
         for prev_vec, prev_name in previous_custom_names:
-            if euclidean_distance(cluster["centroid"], prev_vec) <= 0.45:
+            same = (
+                cosine_similarity(cluster["centroid"], prev_vec) >= 0.60
+                if target_dim == ARCFACE_DIMENSION
+                else euclidean_distance(cluster["centroid"], prev_vec) <= 0.45
+            )
+            if same:
                 name = prev_name
                 break
         album = SmartAlbum(

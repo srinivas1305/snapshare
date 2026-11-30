@@ -9,6 +9,7 @@ import type {
   CollaboratorPublic,
   DeliveryCreateResponse,
   DeliveryPackResponse,
+  EnqueueIndexResponse,
   EventType,
   FaceBoxInput,
   FaceMatchResponse,
@@ -21,6 +22,7 @@ import type {
   OccasionUpdateInput,
   PresignBatchResponse,
   SaveFacesResponse,
+  ServerIndexStatusResponse,
   SmartAlbumPublic,
   UserPublic,
 } from './types';
@@ -296,13 +298,15 @@ export class SnapShareApiClient {
 
     uploadMultipart: (
       occasionId: string,
-      files: Array<{ file: Blob; fileName: string }>
+      files: Array<{ file: Blob; fileName: string }>,
+      options?: { autoIndex?: boolean }
     ): Promise<BatchUploadResponse> => {
       const form = new FormData();
       for (const item of files) {
         form.append('files', item.file, item.fileName);
       }
-      return this.request<BatchUploadResponse>(`/occasions/${occasionId}/photos`, {
+      const suffix = options?.autoIndex ? '?autoIndex=true' : '';
+      return this.request<BatchUploadResponse>(`/occasions/${occasionId}/photos${suffix}`, {
         method: 'POST',
         body: form,
       });
@@ -319,12 +323,18 @@ export class SnapShareApiClient {
 
     completeUploads: (
       occasionId: string,
-      items: Array<{ key: string; fileName: string; contentType: string }>
-    ): Promise<BatchUploadResponse> =>
-      this.request<BatchUploadResponse>(`/occasions/${occasionId}/uploads/complete`, {
-        method: 'POST',
-        ...this.jsonBody({ items }),
-      }),
+      items: Array<{ key: string; fileName: string; contentType: string }>,
+      options?: { autoIndex?: boolean }
+    ): Promise<BatchUploadResponse> => {
+      const suffix = options?.autoIndex ? '?autoIndex=true' : '';
+      return this.request<BatchUploadResponse>(
+        `/occasions/${occasionId}/uploads/complete${suffix}`,
+        {
+          method: 'POST',
+          ...this.jsonBody({ items }),
+        }
+      );
+    },
 
     deleteSingle: (photoId: string): Promise<{ deleted: boolean; id: string }> =>
       this.request<{ deleted: boolean; id: string }>(`/photos/${photoId}`, {
@@ -364,6 +374,40 @@ export class SnapShareApiClient {
         auth: false,
         ...this.jsonBody(input),
       }),
+
+    matchGuestSelfieImage: (input: {
+      accessCode: string;
+      file: Blob;
+      fileName?: string;
+      sensitivity?: SensitivityLevel;
+    }): Promise<FaceMatchResponse> => {
+      const form = new FormData();
+      form.append('accessCode', input.accessCode);
+      form.append('sensitivity', input.sensitivity ?? 'balanced');
+      form.append('file', input.file, input.fileName ?? 'selfie.jpg');
+      return this.request<FaceMatchResponse>('/face/match-image', {
+        method: 'POST',
+        auth: false,
+        body: form,
+      });
+    },
+
+    enqueueServerIndex: (
+      occasionId: string,
+      input: { photoIds?: string[]; reindexAll?: boolean } = {}
+    ): Promise<EnqueueIndexResponse> =>
+      this.request<EnqueueIndexResponse>(`/occasions/${occasionId}/index`, {
+        method: 'POST',
+        ...this.jsonBody(input),
+      }),
+
+    getIndexStatus: (occasionId: string): Promise<ServerIndexStatusResponse> =>
+      this.request<ServerIndexStatusResponse>(`/occasions/${occasionId}/index/status`),
+
+    getIndexStreamUrl: (occasionId: string, mediaToken: string): string =>
+      this.resolveUrl(
+        `/api/v1/occasions/${occasionId}/index/stream?token=${encodeURIComponent(mediaToken)}`
+      ),
   };
 
   readonly albums = {

@@ -21,6 +21,7 @@ from app.core.security import (
     verify_studio_media_token,
 )
 from app.core.storage import storage
+from app.domains.faces.jobs import face_index_queue
 from app.domains.photos.schemas import (
     ALLOWED_PHOTO_MIME_TYPES,
     BatchUploadResponse,
@@ -129,6 +130,7 @@ def list_occasion_photos(
 async def upload_photos_multipart(
     occasion_id: str,
     files: list[UploadFile] = File(...),
+    auto_index: bool = Query(default=False, alias="autoIndex"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> BatchUploadResponse:
@@ -179,6 +181,13 @@ async def upload_photos_multipart(
     db.commit()
     for photo in uploaded:
         db.refresh(photo)
+
+    if auto_index and settings.face_ai_enabled and uploaded:
+        face_index_queue.enqueue_photos(
+            db=db,
+            occasion_id=occasion_id,
+            photo_ids=[photo.id for photo in uploaded],
+        )
 
     return BatchUploadResponse(
         uploaded=[serialize_photo(photo, 0) for photo in uploaded],
@@ -241,6 +250,7 @@ def create_presigned_upload_urls(
 def complete_presigned_uploads(
     occasion_id: str,
     payload: CompleteUploadRequest,
+    auto_index: bool = Query(default=False, alias="autoIndex"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> BatchUploadResponse:
@@ -282,6 +292,13 @@ def complete_presigned_uploads(
     db.commit()
     for photo in uploaded:
         db.refresh(photo)
+
+    if auto_index and get_settings().face_ai_enabled and uploaded:
+        face_index_queue.enqueue_photos(
+            db=db,
+            occasion_id=occasion_id,
+            photo_ids=[photo.id for photo in uploaded],
+        )
 
     return BatchUploadResponse(
         uploaded=[serialize_photo(photo, 0) for photo in uploaded],

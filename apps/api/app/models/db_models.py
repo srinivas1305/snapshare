@@ -91,6 +91,9 @@ class Occasion(Base):
     deliveries: Mapped[list["PhotoDelivery"]] = relationship(
         back_populates="occasion", cascade="all, delete-orphan"
     )
+    indexJobs: Mapped[list["FaceIndexJob"]] = relationship(
+        back_populates="occasion", cascade="all, delete-orphan"
+    )
 
 
 class Photo(Base):
@@ -132,15 +135,21 @@ class Photo(Base):
     faceDescriptors: Mapped[list["FaceDescriptor"]] = relationship(
         back_populates="photo", cascade="all, delete-orphan"
     )
+    indexJobs: Mapped[list["FaceIndexJob"]] = relationship(
+        back_populates="photo", cascade="all, delete-orphan"
+    )
 
 
 class FaceDescriptor(Base):
-    """128-d FaceNet embedding and normalized bounding box for a detected face."""
+    """Face embedding (128-d FaceNet or 512-d ArcFace) and normalized box."""
 
     __tablename__ = "FaceDescriptor"
 
     id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
     descriptor: Mapped[str] = mapped_column("descriptor", Text, nullable=False)
+    modelVersion: Mapped[str] = mapped_column(
+        "modelVersion", String, nullable=False, default="facenet_128", index=True
+    )
     x: Mapped[float] = mapped_column("x", Float, nullable=False)
     y: Mapped[float] = mapped_column("y", Float, nullable=False)
     width: Mapped[float] = mapped_column("width", Float, nullable=False)
@@ -257,3 +266,42 @@ class PhotoDelivery(Base):
     )
 
     occasion: Mapped["Occasion"] = relationship(back_populates="deliveries")
+
+
+class FaceIndexJob(Base):
+    """Background server-side face indexing job status per uploaded photo."""
+
+    __tablename__ = "FaceIndexJob"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    occasionId: Mapped[str] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    photoId: Mapped[str] = mapped_column(
+        "photoId",
+        String,
+        ForeignKey("Photo.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status: Mapped[str] = mapped_column(
+        "status", String, nullable=False, default="QUEUED", index=True
+    )
+    facesDetected: Mapped[int] = mapped_column("facesDetected", Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column("error", Text, nullable=True)
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updatedAt: Mapped[datetime] = mapped_column(
+        "updatedAt", DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+    completedAt: Mapped[datetime | None] = mapped_column(
+        "completedAt", DateTime(timezone=True), nullable=True
+    )
+
+    occasion: Mapped["Occasion"] = relationship(back_populates="indexJobs")
+    photo: Mapped["Photo"] = relationship(back_populates="indexJobs")

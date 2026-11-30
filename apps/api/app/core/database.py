@@ -1,5 +1,6 @@
 """SQLAlchemy 2.0 engine, declarative base, and request session management."""
 
+import logging
 from collections.abc import Generator
 
 from sqlalchemy import create_engine, text
@@ -7,6 +8,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -52,3 +55,51 @@ def check_database_health(db: Session) -> bool:
         return True
     except SQLAlchemyError:
         return False
+
+
+def ensure_phase3_schema(target_engine) -> bool:
+    """Create missing tables and idempotently add Phase 3 pgvector / modelVersion columns."""
+    Base.metadata.create_all(bind=target_engine, checkfirst=True)
+    pgvector_ready = False
+
+    if target_engine.dialect.name == "postgresql":
+        with target_engine.begin() as conn:
+            conn.execute(
+                text(
+                    'ALTER TABLE "FaceDescriptor" '
+                    "ADD COLUMN IF NOT EXISTS \"modelVersion\" TEXT NOT NULL DEFAULT 'facenet_128';"
+                )
+            )
+            try:
+                conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
+                conn.execute(
+                    text(
+                        'ALTER TABLE "FaceDescriptor" '
+                        'ADD COLUMN IF NOT EXISTS "embedding512" vector(512);'
+                    )
+                )
+                conn.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS idx_facedescriptor_embedding512_hnsw "
+                        'ON "FaceDescriptor" USING hnsw ("embedding512" vector_cosine_ops) '
+                        "WITH (m = 16, ef_construction = 64);"
+                    )
+                )
+                pgvector_ready = True
+            except SQLAlchemyError as exc:
+                logger.warning("pgvector extension setup skipped (%s); using JSON fallback", exc)
+    elif target_engine.dialect.name == "sqlite":
+        with target_engine.begin() as conn:
+            cols = {
+                row[1]
+                for row in conn.execute(text('PRAGMA table_info("FaceDescriptor")')).fetchall()
+            }
+            if "modelVersion" not in cols:
+                conn.execute(
+                    text(
+                        'ALTER TABLE "FaceDescriptor" '
+                        "ADD COLUMN \"modelVersion\" TEXT NOT NULL DEFAULT 'facenet_128';"
+                    )
+                )
+
+    return pgvector_ready

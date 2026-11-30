@@ -1,4 +1,4 @@
-import type { PhotoPublic, SmartAlbumPublic } from '@snapshare/api-client';
+import type { PhotoPublic, ServerIndexJobItem, SmartAlbumPublic } from '@snapshare/api-client';
 import { formatBytes, formatEventDate } from '@snapshare/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -25,7 +25,7 @@ import AnalyticsPanel from '@/components/AnalyticsPanel';
 import BrandMark from '@/components/BrandMark';
 import PhotoUploader from '@/components/PhotoUploader';
 import SmartAlbumsSection from '@/components/SmartAlbumsSection';
-import { useBackgroundFaceIndexer } from '@/hooks/useBackgroundFaceIndexer';
+import { useServerIndexProgress } from '@/hooks/useServerIndexProgress';
 import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
 
 type StudioTab = 'catalog' | 'albums' | 'branding' | 'team' | 'analytics';
@@ -43,6 +43,7 @@ export default function OccasionDetailPage() {
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [generatingAlbums, setGeneratingAlbums] = useState(false);
 
   // Branding & Settings form state
   const [brandName, setBrandName] = useState('');
@@ -111,31 +112,37 @@ export default function OccasionDetailPage() {
     void queryClient.invalidateQueries({ queryKey: ['occasions'] });
   }, [occasionId, queryClient]);
 
-  const indexer = useBackgroundFaceIndexer(
-    () => invalidateCatalog(),
-    () => {
-      invalidateCatalog();
-      void queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
-    }
-  );
+  const handleServerIndexUpdate = useCallback(() => {
+    invalidateCatalog();
+    void queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
+  }, [invalidateCatalog, occasionId, queryClient]);
 
-  const handlePhotoUploaded = useCallback(
-    (photo: PhotoPublic, sourceFile: File, freshToken?: string | null) => {
-      invalidateCatalog();
-      if (autoIndex) {
-        indexer.enqueuePhotos([
-          {
-            photoId: photo.id,
-            fileName: photo.fileName,
-            file: sourceFile,
-            serveUrl: photo.serveUrl,
-            mediaToken: freshToken ?? mediaToken,
-          },
-        ]);
+  const {
+    snapshot: indexSnapshot,
+    setSnapshot: setIndexSnapshot,
+    isRunning: isIndexingRunning,
+    connected: sseConnected,
+  } = useServerIndexProgress(occasionId, mediaToken, handleServerIndexUpdate);
+
+  const serverJobByPhotoId = useMemo(() => {
+    const map = new Map<string, ServerIndexJobItem>();
+    for (const job of indexSnapshot?.jobs ?? []) {
+      if (!map.has(job.photoId)) {
+        map.set(job.photoId, job);
       }
-    },
-    [autoIndex, indexer, invalidateCatalog, mediaToken]
-  );
+    }
+    return map;
+  }, [indexSnapshot]);
+
+  const handlePhotoUploaded = useCallback(() => {
+    invalidateCatalog();
+    if (autoIndex) {
+      void api.faces
+        .getIndexStatus(occasionId)
+        .then((status) => setIndexSnapshot(status))
+        .catch(() => {});
+    }
+  }, [autoIndex, invalidateCatalog, occasionId, setIndexSnapshot]);
 
   const displayedPhotos = useMemo(() => {
     if (!selectedAlbum) return photos;
@@ -152,34 +159,29 @@ export default function OccasionDetailPage() {
     });
   };
 
-  const handleIndexUnindexed = () => {
-    const queue = photos
-      .filter((p) => !p.faceProcessed)
-      .map((p) => ({
-        photoId: p.id,
-        fileName: p.fileName,
-        serveUrl: p.serveUrl,
-        mediaToken,
-      }));
-    if (queue.length > 0) indexer.enqueuePhotos(queue);
+  const handleIndexUnindexed = async () => {
+    setActionError(null);
+    setBusyMessage('Queuing server-side face indexing...');
+    try {
+      const res = await api.faces.enqueueServerIndex(occasionId, { reindexAll: false });
+      setIndexSnapshot(res.snapshot);
+      invalidateCatalog();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to queue face indexing');
+    } finally {
+      setBusyMessage(null);
+    }
   };
 
   const handleReindexAll = async () => {
     setActionError(null);
-    setBusyMessage('Resetting existing face descriptors...');
+    setBusyMessage('Re-queuing all photos for InsightFace indexing...');
     try {
-      await Promise.all(photos.map((p) => api.faces.clearForPhoto(p.id)));
+      const res = await api.faces.enqueueServerIndex(occasionId, { reindexAll: true });
+      setIndexSnapshot(res.snapshot);
       invalidateCatalog();
-      indexer.enqueuePhotos(
-        photos.map((p) => ({
-          photoId: p.id,
-          fileName: p.fileName,
-          serveUrl: p.serveUrl,
-          mediaToken,
-        }))
-      );
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to reset face index');
+      setActionError(err instanceof Error ? err.message : 'Unable to queue full re-index');
     } finally {
       setBusyMessage(null);
     }
@@ -430,11 +432,13 @@ export default function OccasionDetailPage() {
               <div className="flex items-center gap-2 font-medium text-neutral-900">
                 <ScanFace className="w-4 h-4" />
                 <span>
-                  {indexer.isRunning
-                    ? indexer.modelStage ||
-                      `Indexing "${indexer.activeFileName}" (${indexer.pendingCount} remaining)...`
-                    : indexer.lastSummary ||
-                      `${unindexedCount} photo${unindexedCount === 1 ? '' : 's'} pending indexing`}
+                  {isIndexingRunning && indexSnapshot
+                    ? `Server AI indexing: ${indexSnapshot.indexedPhotos}/${indexSnapshot.totalPhotos} done (${
+                        indexSnapshot.runningJobs + indexSnapshot.queuedJobs
+                      } in queue${sseConnected ? ' · live' : ''})...`
+                    : indexSnapshot && indexSnapshot.failedJobs > 0
+                    ? `${indexSnapshot.indexedPhotos}/${indexSnapshot.totalPhotos} indexed · ${indexSnapshot.failedJobs} failed job${indexSnapshot.failedJobs === 1 ? '' : 's'}`
+                    : `${unindexedCount} photo${unindexedCount === 1 ? '' : 's'} pending indexing`}
                 </span>
               </div>
               {selectedAlbum && (
@@ -447,8 +451,8 @@ export default function OccasionDetailPage() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={handleIndexUnindexed}
-                disabled={unindexedCount === 0 || indexer.isRunning}
+                onClick={() => void handleIndexUnindexed()}
+                disabled={unindexedCount === 0 || isIndexingRunning}
                 className="btn-primary text-xs py-1.5 px-3"
               >
                 <ScanFace className="w-3.5 h-3.5" />
@@ -456,8 +460,8 @@ export default function OccasionDetailPage() {
               </button>
               <button
                 type="button"
-                onClick={handleReindexAll}
-                disabled={photos.length === 0 || indexer.isRunning}
+                onClick={() => void handleReindexAll()}
+                disabled={photos.length === 0 || isIndexingRunning}
                 className="btn-secondary text-xs py-1.5 px-3"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -527,7 +531,7 @@ export default function OccasionDetailPage() {
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
               {displayedPhotos.map((photo) => {
-                const live = indexer.statusMap[photo.id];
+                const live = serverJobByPhotoId.get(photo.id);
                 const isSelected = selectedIds.has(photo.id);
                 return (
                   <div
@@ -576,10 +580,12 @@ export default function OccasionDetailPage() {
                     <div className="p-2 flex items-center justify-between gap-2 text-[11px]">
                       <span className="truncate font-mono text-neutral-600">{photo.fileName}</span>
                       <span className="font-mono shrink-0 text-neutral-500">
-                        {live?.status === 'indexing'
+                        {live?.status === 'RUNNING'
                           ? 'Indexing…'
-                          : live?.status === 'queued'
+                          : live?.status === 'QUEUED'
                           ? 'Queued'
+                          : live?.status === 'FAILED' && !photo.faceProcessed
+                          ? 'Failed'
                           : photo.faceProcessed
                           ? `${photo.faceCount}f`
                           : 'Raw'}
@@ -604,14 +610,24 @@ export default function OccasionDetailPage() {
             if (album) setActiveTab('catalog');
           }}
           onGenerate={async () => {
-            await api.albums.generate(occasion.id);
-            await queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
+            setGeneratingAlbums(true);
+            setActionError(null);
+            try {
+              await api.albums.generate(occasion.id);
+              await queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
+            } catch (err) {
+              setActionError(
+                err instanceof Error ? err.message : 'Unable to generate smart albums'
+              );
+            } finally {
+              setGeneratingAlbums(false);
+            }
           }}
           onRename={async (albumId, name) => {
             await api.albums.rename(occasion.id, albumId, name);
             await queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
           }}
-          generating={false}
+          generating={generatingAlbums}
         />
       )}
 

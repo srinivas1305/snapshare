@@ -316,3 +316,29 @@ export interface OccasionAnalyticsResponse {
     createdAt: string;
   }>;
 }
+
+export interface ServerIndexJobItem {
+  id: string;
+  photoId: string;
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+  facesDetected: number;
+  error: string | null;
+  createdAt: string | null;
+  completedAt: string | null;
+}
+
+export interface ServerIndexStatusResponse {
+  occasionId: string;
+  totalPhotos: number;
+  indexedPhotos: number;
+  queuedJobs: number;
+  runningJobs: number;
+  completedJobs: number;
+  failedJobs: number;
+  jobs: ServerIndexJobItem[];
+}
+
+export interface EnqueueIndexResponse {
+  queuedCount: number;
+  snapshot: ServerIndexStatusResponse;
+}

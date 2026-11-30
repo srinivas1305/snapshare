@@ -27,7 +27,7 @@ export default function GuestGalleryPage() {
   const accessCode = code.trim().toUpperCase();
 
   const [sensitivity, setSensitivity] = useState<SensitivityLevel>('balanced');
-  const [lastDescriptor, setLastDescriptor] = useState<number[] | null>(null);
+  const [lastSelfieFile, setLastSelfieFile] = useState<File | null>(null);
   const [matchResult, setMatchResult] = useState<FaceMatchResponse | null>(null);
   const [matching, setMatching] = useState(false);
   const [matchError, setMatchError] = useState<string | null>(null);
@@ -55,16 +55,17 @@ export default function GuestGalleryPage() {
     if (found) setLightboxPhoto(found);
   }, [highlightedPhotoId, matchResult]);
 
-  const runMatch = async (descriptor: number[], level: SensitivityLevel) => {
+  const runMatch = async (file: File, level: SensitivityLevel) => {
     setMatching(true);
     setMatchError(null);
     try {
-      const res = await api.faces.matchGuestSelfie({
+      const res = await api.faces.matchGuestSelfieImage({
         accessCode,
-        descriptor,
+        file,
+        fileName: file.name || 'selfie.jpg',
         sensitivity: level,
       });
-      setLastDescriptor(descriptor);
+      setLastSelfieFile(file);
       setMatchResult(res);
       setSelectedIds(new Set(res.matches.map((m) => m.id)));
     } catch (err) {
@@ -76,8 +77,8 @@ export default function GuestGalleryPage() {
 
   const handleSensitivityChange = (level: SensitivityLevel) => {
     setSensitivity(level);
-    if (lastDescriptor) {
-      void runMatch(lastDescriptor, level);
+    if (lastSelfieFile) {
+      void runMatch(lastSelfieFile, level);
     }
   };
 
@@ -233,7 +234,7 @@ export default function GuestGalleryPage() {
 
         <CameraCapture
           disabled={matching}
-          onDescriptorCaptured={(desc) => void runMatch(desc, sensitivity)}
+          onSelfieCaptured={(file) => void runMatch(file, sensitivity)}
         />
 
         {matching && (

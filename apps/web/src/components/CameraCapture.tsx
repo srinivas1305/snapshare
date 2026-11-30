@@ -1,14 +1,12 @@
-import { isValidFaceNetVector } from '@snapshare/shared';
 import { Camera, RefreshCw, Upload, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { detectSingleFace, fileToImageElement, loadFaceModels } from '@/lib/face-client';
 
 interface CameraCaptureProps {
-  onDescriptorCaptured: (descriptor: number[]) => void;
+  onSelfieCaptured: (file: File) => void;
   disabled?: boolean;
 }
 
-export default function CameraCapture({ onDescriptorCaptured, disabled }: CameraCaptureProps) {
+export default function CameraCapture({ onSelfieCaptured, disabled }: CameraCaptureProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -28,22 +26,22 @@ export default function CameraCapture({ onDescriptorCaptured, disabled }: Camera
 
   useEffect(() => () => stopCamera(), []);
 
+  useEffect(() => {
+    if (cameraActive && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+    }
+  }, [cameraActive]);
+
   const startCamera = async () => {
     setErrorMsg(null);
-    setStatusMsg('Preparing camera & face engine...');
+    setStatusMsg('Starting camera...');
     try {
-      const [stream] = await Promise.all([
-        navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 720 } },
-        }),
-        loadFaceModels((msg) => setStatusMsg(msg)),
-      ]);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 720 } },
+      });
       streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
       setCameraActive(true);
-      setStatusMsg('Center your face and tap Scan Face.');
+      setStatusMsg('Center your face and tap Scan my face.');
     } catch (err) {
       stopCamera();
       setStatusMsg(null);
@@ -55,50 +53,51 @@ export default function CameraCapture({ onDescriptorCaptured, disabled }: Camera
 
   const captureFromVideo = async () => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setErrorMsg('Camera preview is warming up. Please wait a moment and try again.');
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
-    setStatusMsg('Extracting facial signature...');
+    setStatusMsg('Capturing selfie...');
     try {
-      const detected = await detectSingleFace(video);
-      if (!detected || !isValidFaceNetVector(detected.descriptor)) {
-        setErrorMsg('No clear face detected. Ensure good lighting and look toward the camera.');
-        return;
+      const maxDim = 1280;
+      const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Browser canvas unavailable');
       }
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/jpeg', 0.92)
+      );
+      if (!blob) {
+        throw new Error('Could not capture camera image');
+      }
+      const file = new File([blob], 'selfie.jpg', { type: 'image/jpeg' });
       stopCamera();
       setStatusMsg(null);
-      onDescriptorCaptured(detected.descriptor);
+      onSelfieCaptured(file);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Face scan failed');
+      setStatusMsg(null);
+      setErrorMsg(err instanceof Error ? err.message : 'Camera capture failed');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleSelfieUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSelfieUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
-    setBusy(true);
     setErrorMsg(null);
-    setStatusMsg('Analyzing uploaded portrait...');
-    try {
-      await loadFaceModels((msg) => setStatusMsg(msg));
-      const img = await fileToImageElement(file);
-      const detected = await detectSingleFace(img);
-      if (!detected || !isValidFaceNetVector(detected.descriptor)) {
-        setErrorMsg('No clear face detected in that photo. Please try a front-facing portrait.');
-        return;
-      }
-      stopCamera();
-      setStatusMsg(null);
-      onDescriptorCaptured(detected.descriptor);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not inspect photo');
-    } finally {
-      setBusy(false);
-    }
+    setStatusMsg(null);
+    stopCamera();
+    onSelfieCaptured(file);
   };
 
   return (

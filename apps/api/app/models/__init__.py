@@ -3,6 +3,7 @@
 from app.models.db_models import (
     Collaborator,
     FaceDescriptor,
+    FaceIndexJob,
     Occasion,
     Photo,
     PhotoDelivery,
@@ -14,6 +15,7 @@ from app.models.db_models import (
 __all__ = [
     "Collaborator",
     "FaceDescriptor",
+    "FaceIndexJob",
     "Occasion",
     "Photo",
     "PhotoDelivery",

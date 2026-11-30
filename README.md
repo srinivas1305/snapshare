@@ -5,7 +5,7 @@ Event photo delivery platform for photographers and guests. Photographers upload
 ## Key Features
 
 - **Private Face-Matched Guest Delivery**: Guests scan a QR code, match via live selfie or uploaded portrait, and can only view and download photos matched to their own face (`strict`/`balanced`/`broad` sensitivity + signed HMAC tokens).
-- **Direct Bulk Upload + Parallel Background Indexing**: Fast 1-per-request photo uploads immediately trigger a parallel background face-indexing queue (`useBackgroundFaceIndexer`) per uploaded file (toggleable), while keeping manual **Index new photos** / **Re-index all** and individual or multi-select photo deletion across catalog and R2/S3 storage.
+- **Direct Bulk Upload + Server-Side Face AI Indexing**: Fast 1-per-request photo uploads optionally trigger server-side background face indexing (`FaceIndexJob` worker threads running ONNX SCRFD + ArcFace 512-d) with live SSE progress updates (`useServerIndexProgress`), while keeping manual **Index new** / **Re-index all**, `pgvector` HNSW search, and individual or multi-select photo deletion across catalog and R2/S3 storage.
 - **Smart Albums**: Photographer-side face clustering into person albums alongside `Portraits & Couples`, `Group Shots`, and `Details & Venue` filters, with custom naming.
 - **Live Slideshow Mode**: Dedicated dark-canvas projector route (`/gallery/[code]/slideshow`) with 8-second incremental upload polling, keyboard shortcuts, and an optional scannable venue QR overlay.
 - **Email & WhatsApp Delivery + Manual Downloads**: Generates permanent Personal Photo Pack URLs (`/gallery/[code]/delivery/[deliveryId]`), supports direct Resend email delivery (with `mailto:` fallback), prefilled WhatsApp sharing, and uncompressed single/ZIP archive downloads.
@@ -20,6 +20,7 @@ Event photo delivery platform for photographers and guests. Photographers upload
 - [docs/MIGRATION_PLAN.md](./docs/MIGRATION_PLAN.md) — Phased architecture migration roadmap (Python API -> React Web -> Server Face AI -> Expo iOS/Android) & branch workflow.
 - [docs/PHASE_1_PYTHON_API.md](./docs/PHASE_1_PYTHON_API.md) — Phase 1 standalone Python FastAPI backend (`apps/api`) specification, endpoints, and setup guide.
 - [docs/PHASE_2_REACT_WEB.md](./docs/PHASE_2_REACT_WEB.md) — Phase 2 React + Vite web client (`apps/web`) and shared packages (`packages/shared`, `packages/api-client`).
+- [docs/PHASE_3_SERVER_FACE_AI.md](./docs/PHASE_3_SERVER_FACE_AI.md) — Phase 3 server-side InsightFace ONNX engine, `pgvector` HNSW index, background indexing worker queue, and live SSE progress.
 - [docs/DEPLOYMENT_V2.md](./docs/DEPLOYMENT_V2.md) — Deploying `feat/v2-restructure` (`apps/api` + `apps/web`) to Render, Railway, Vercel, Neon, and Cloudflare R2.
 - [docs/FEATURES_SPEC.md](./docs/FEATURES_SPEC.md) — Cross-platform feature matrix and security/privacy invariants.
 - [IMPLEMENTATION.md](./IMPLEMENTATION.md) — Legacy Next.js 14 architecture, design system, Prisma models, and API reference.

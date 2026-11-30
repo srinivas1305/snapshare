@@ -10,7 +10,7 @@ from PIL import Image
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
-from app.core.database import Base, build_engine, get_db
+from app.core.database import build_engine, ensure_phase3_schema, get_db
 from app.core.storage import storage
 from app.main import app
 
@@ -35,7 +35,7 @@ def test_env(tmp_path, monkeypatch) -> Generator[tuple[TestClient, sessionmaker]
     storage._s3_client = None
 
     test_engine = build_engine(f"sqlite:///{db_file.as_posix()}")
-    Base.metadata.create_all(bind=test_engine)
+    ensure_phase3_schema(test_engine)
     testing_session_local = sessionmaker(
         bind=test_engine, autoflush=False, autocommit=False, future=True
     )

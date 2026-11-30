@@ -62,13 +62,17 @@ export default function PhotoUploader({
             if (!putResp.ok) {
               throw new Error(`Direct upload failed (${putResp.status})`);
             }
-            const completed = await api.photos.completeUploads(occasionId, [
-              {
-                key: target.key,
-                fileName: file.name,
-                contentType: file.type || 'image/jpeg',
-              },
-            ]);
+            const completed = await api.photos.completeUploads(
+              occasionId,
+              [
+                {
+                  key: target.key,
+                  fileName: file.name,
+                  contentType: file.type || 'image/jpeg',
+                },
+              ],
+              { autoIndex }
+            );
             if (completed.uploaded[0]) {
               useMultipartFallbackRef.current = false;
               onPhotoUploaded(completed.uploaded[0], file, completed.mediaToken);
@@ -84,7 +88,11 @@ export default function PhotoUploader({
         }
       }
 
-      const batch = await api.photos.uploadMultipart(occasionId, [{ file, fileName: file.name }]);
+      const batch = await api.photos.uploadMultipart(
+        occasionId,
+        [{ file, fileName: file.name }],
+        { autoIndex }
+      );
       if (batch.errors.length > 0 && batch.uploaded.length === 0) {
         throw new Error(`${file.name}: ${batch.errors[0].error}`);
       }
@@ -92,7 +100,7 @@ export default function PhotoUploader({
         onPhotoUploaded(uploaded, file, batch.mediaToken);
       }
     },
-    [occasionId, onPhotoUploaded]
+    [autoIndex, occasionId, onPhotoUploaded]
   );
 
   const onDrop = useCallback(
@@ -159,7 +167,7 @@ export default function PhotoUploader({
             className="rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900"
           />
           <Sparkles className="w-3.5 h-3.5 text-accent" />
-          <span>Index faces in parallel right after each upload</span>
+          <span>Index faces in cloud background queue right after each upload</span>
         </label>
         <span className="text-[11px] font-mono text-neutral-400">
           Direct upload (all scenes accepted)

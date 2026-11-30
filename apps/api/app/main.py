@@ -8,11 +8,12 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.database import Base, check_database_health, engine, get_db
+from app.core.database import check_database_health, engine, ensure_phase3_schema, get_db
 from app.domains.analytics import router as analytics_router
 from app.domains.auth import router as auth_router
 from app.domains.delivery import router as delivery_router
 from app.domains.faces import router as faces_router
+from app.domains.faces.jobs import face_index_queue
 from app.domains.gallery import router as gallery_router
 from app.domains.occasions import router as occasions_router
 from app.domains.photos import router as photos_router
@@ -20,10 +21,11 @@ from app.models import db_models  # noqa: F401  # Ensure all tables are register
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
-    """Initialize schema tables when starting against an empty database."""
-    Base.metadata.create_all(bind=engine, checkfirst=True)
+async def lifespan(application: FastAPI):
+    """Initialize schema tables, pgvector extension, and shutdown worker queue."""
+    application.state.pgvector_ready = ensure_phase3_schema(engine)
     yield
+    face_index_queue.shutdown()
 
 
 def create_app() -> FastAPI:
@@ -50,12 +52,14 @@ def create_app() -> FastAPI:
 
     @app.get("/health", tags=["System"])
     def health(db: Session = Depends(get_db)):
-        """Report service liveness, storage backend mode, and database health."""
+        """Report service liveness, storage backend, Face AI, and database health."""
         db_ok = check_database_health(db)
         payload = {
             "status": "ok" if db_ok else "degraded",
             "database": "connected" if db_ok else "unreachable",
             "storage": "s3" if settings.s3_enabled else "local",
+            "faceAi": "insightface-onnx" if settings.face_ai_enabled else "disabled",
+            "pgvector": bool(getattr(app.state, "pgvector_ready", False)),
             "version": settings.app_version,
         }
         code = status.HTTP_200_OK if db_ok else status.HTTP_503_SERVICE_UNAVAILABLE

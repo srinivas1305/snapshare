@@ -17,7 +17,8 @@ COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
 
-RUN mkdir -p /app/uploads/originals /app/uploads/thumbnails /app/uploads/logos
+RUN mkdir -p /app/uploads/originals /app/uploads/thumbnails /app/uploads/logos /app/models_cache
+ENV MODEL_CACHE_DIR=/app/models_cache
 
 EXPOSE 8000
 

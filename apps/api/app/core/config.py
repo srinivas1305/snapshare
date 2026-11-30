@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     resend_api_key: str = ""
     email_from: str = "SnapShare <onboarding@resend.dev>"
 
+    # Phase 3: Server-Side Face AI & Background Indexing
+    model_cache_dir: str = str(API_ROOT / "models_cache")
+    face_index_workers: int = 2
+    face_ai_enabled: bool = True
+
     @property
     def normalized_database_url(self) -> str:
         """Normalize Prisma/Heroku/Postgres connection strings into SQLAlchemy URLs."""
@@ -112,6 +117,13 @@ class Settings(BaseSettings):
     @property
     def resolved_upload_dir(self) -> Path:
         raw = Path(self.upload_dir)
+        if raw.is_absolute():
+            return raw
+        return (API_ROOT / raw).resolve()
+
+    @property
+    def resolved_model_cache_dir(self) -> Path:
+        raw = Path(self.model_cache_dir)
         if raw.is_absolute():
             return raw
         return (API_ROOT / raw).resolve()
