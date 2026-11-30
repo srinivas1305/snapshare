@@ -1,5 +1,5 @@
 import type { ServerIndexStatusResponse } from '@snapshare/api-client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 
 interface SseProgressPayload extends ServerIndexStatusResponse {
@@ -17,24 +17,38 @@ export function useServerIndexProgress(
   const [snapshot, setSnapshot] = useState<ServerIndexStatusResponse | null>(null);
   const [connected, setConnected] = useState(false);
 
+  const mediaTokenRef = useRef(mediaToken);
+  const callbackRef = useRef(onCompletedOrProgressed);
+  const lastIndexedCountRef = useRef<number | null>(null);
+
+  mediaTokenRef.current = mediaToken;
+  callbackRef.current = onCompletedOrProgressed;
+
+  const hasMediaToken = Boolean(mediaToken);
+
   useEffect(() => {
     if (!occasionId) return;
     let active = true;
+    lastIndexedCountRef.current = null;
 
     void api.faces
       .getIndexStatus(occasionId)
       .then((res) => {
-        if (active) setSnapshot(res);
+        if (active) {
+          lastIndexedCountRef.current = res.indexedPhotos;
+          setSnapshot(res);
+        }
       })
       .catch(() => {});
 
-    if (!mediaToken || typeof EventSource === 'undefined') {
+    const tokenForStream = mediaTokenRef.current;
+    if (!tokenForStream || typeof EventSource === 'undefined') {
       return () => {
         active = false;
       };
     }
 
-    const url = api.faces.getIndexStreamUrl(occasionId, mediaToken);
+    const url = api.faces.getIndexStreamUrl(occasionId, tokenForStream);
     const source = new EventSource(url);
 
     source.onopen = () => {
@@ -45,9 +59,14 @@ export function useServerIndexProgress(
       if (!active) return;
       try {
         const parsed = JSON.parse(event.data) as SseProgressPayload;
+        const prevIndexed = lastIndexedCountRef.current;
+        lastIndexedCountRef.current = parsed.indexedPhotos;
         setSnapshot(parsed);
-        if (parsed.type === 'progress' || parsed.type === 'completed') {
-          onCompletedOrProgressed?.();
+
+        const indexedAdvanced =
+          prevIndexed !== null && parsed.indexedPhotos > prevIndexed;
+        if (parsed.type === 'completed' || indexedAdvanced) {
+          callbackRef.current?.();
         }
       } catch {
         // Ignore heartbeat/malformed frames
@@ -63,7 +82,7 @@ export function useServerIndexProgress(
       setConnected(false);
       source.close();
     };
-  }, [mediaToken, occasionId, onCompletedOrProgressed]);
+  }, [hasMediaToken, occasionId]);
 
   const isRunning =
     snapshot !== null && (snapshot.queuedJobs > 0 || snapshot.runningJobs > 0);

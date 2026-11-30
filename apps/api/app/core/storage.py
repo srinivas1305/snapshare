@@ -2,19 +2,23 @@
 
 import io
 import logging
+import threading
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
 import boto3
+import pillow_heif
 from botocore.client import Config as BotoConfig
 from botocore.exceptions import ClientError
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.core.config import get_settings
 
+pillow_heif.register_heif_opener()
+
 logger = logging.getLogger(__name__)
-ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".avif"}
+ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".avif"}
 
 
 @dataclass(frozen=True)
@@ -51,6 +55,7 @@ def sanitize_extension(filename: str | None, content_type: str | None = None) ->
         "image/png": ".png",
         "image/webp": ".webp",
         "image/heic": ".heic",
+        "image/heif": ".heic",
         "image/avif": ".avif",
     }
     return mapping.get((content_type or "").lower(), ".jpg")
@@ -105,27 +110,29 @@ class StorageService:
 
     def __init__(self) -> None:
         self._s3_client = None
+        self._client_lock = threading.Lock()
 
     def _client(self):
         settings = get_settings()
         if not settings.s3_enabled:
             return None
-        if self._s3_client is None:
-            addressing = "path" if settings.s3_force_path_style else "auto"
-            kwargs = {
-                "service_name": "s3",
-                "region_name": settings.s3_region or "auto",
-                "aws_access_key_id": settings.s3_access_key_id,
-                "aws_secret_access_key": settings.s3_secret_access_key,
-                "config": BotoConfig(
-                    signature_version="s3v4",
-                    s3={"addressing_style": addressing},
-                ),
-            }
-            if settings.s3_endpoint.strip():
-                kwargs["endpoint_url"] = settings.s3_endpoint.strip()
-            self._s3_client = boto3.client(**kwargs)
-        return self._s3_client
+        with self._client_lock:
+            if self._s3_client is None:
+                addressing = "path" if settings.s3_force_path_style else "auto"
+                kwargs = {
+                    "service_name": "s3",
+                    "region_name": settings.s3_region or "auto",
+                    "aws_access_key_id": settings.s3_access_key_id,
+                    "aws_secret_access_key": settings.s3_secret_access_key,
+                    "config": BotoConfig(
+                        signature_version="s3v4",
+                        s3={"addressing_style": addressing},
+                    ),
+                }
+                if settings.s3_endpoint.strip():
+                    kwargs["endpoint_url"] = settings.s3_endpoint.strip()
+                self._s3_client = boto3.client(**kwargs)
+            return self._s3_client
 
     def _local_path(self, key: str) -> Path:
         root = get_settings().resolved_upload_dir
@@ -168,6 +175,23 @@ class StorageService:
             return None
         return path.read_bytes()
 
+    def _store_thumbnail_and_measure(
+        self,
+        data: bytes,
+        ext: str,
+        content_type: str,
+        thumb_key: str,
+    ) -> tuple[str | None, int | None, int | None]:
+        """Generate and upload a browser-compatible thumbnail alongside dimensions."""
+        thumb_bytes, width, height = _generate_thumbnail_and_dimensions(data, ext)
+        if thumb_bytes is None:
+            return None, width, height
+        thumb_ext = ".jpg" if _pillow_format_for_ext(ext) == "JPEG" else ext
+        final_thumb_key = str(Path(thumb_key).with_suffix(thumb_ext)).replace("\\", "/")
+        thumb_ct = "image/jpeg" if _pillow_format_for_ext(ext) == "JPEG" else content_type
+        self._put_bytes(final_thumb_key, thumb_bytes, thumb_ct)
+        return final_thumb_key, width, height
+
     def save_photo(
         self,
         data: bytes,
@@ -178,23 +202,36 @@ class StorageService:
         ext = sanitize_extension(filename, content_type)
         file_id = str(uuid.uuid4())
         original_key = f"originals/{file_id}{ext}"
-        thumb_key: str | None = f"thumbnails/thumb_{file_id}{ext}"
-
         self._put_bytes(original_key, data, content_type)
 
-        thumb_bytes, width, height = _generate_thumbnail_and_dimensions(data, ext)
-        if thumb_bytes is not None:
-            thumb_ct = "image/jpeg" if _pillow_format_for_ext(ext) == "JPEG" else content_type
-            self._put_bytes(thumb_key, thumb_bytes, thumb_ct)
-        else:
-            thumb_key = None
-
+        thumb_key, width, height = self._store_thumbnail_and_measure(
+            data=data,
+            ext=ext,
+            content_type=content_type,
+            thumb_key=f"thumbnails/thumb_{file_id}{ext}",
+        )
         return StoredPhotoResult(
             original_path=original_key,
             thumbnail_path=thumb_key,
             width=width,
             height=height,
             file_size=len(data),
+        )
+
+    def ensure_thumbnail(
+        self,
+        original_key: str,
+        content_type: str,
+        data: bytes,
+    ) -> tuple[str | None, int | None, int | None]:
+        """Generate a JPEG/WebP/PNG thumbnail for an already stored object."""
+        clean_key = original_key.lstrip("/")
+        ext = sanitize_extension(clean_key, content_type)
+        return self._store_thumbnail_and_measure(
+            data=data,
+            ext=ext,
+            content_type=content_type,
+            thumb_key=f"thumbnails/thumb_{Path(clean_key).name}",
         )
 
     def create_presigned_put(
@@ -245,14 +282,11 @@ class StorageService:
         if data is None:
             raise FileNotFoundError(f"Uploaded object not found at key: {clean_key}")
 
-        ext = sanitize_extension(clean_key, content_type)
-        thumb_name = f"thumbnails/thumb_{Path(clean_key).name}"
-        thumb_bytes, width, height = _generate_thumbnail_and_dimensions(data, ext)
-        thumb_key: str | None = None
-        if thumb_bytes is not None:
-            thumb_ct = "image/jpeg" if _pillow_format_for_ext(ext) == "JPEG" else content_type
-            self._put_bytes(thumb_name, thumb_bytes, thumb_ct)
-            thumb_key = thumb_name
+        thumb_key, width, height = self.ensure_thumbnail(
+            original_key=clean_key,
+            content_type=content_type,
+            data=data,
+        )
 
         return StoredPhotoResult(
             original_path=clean_key,

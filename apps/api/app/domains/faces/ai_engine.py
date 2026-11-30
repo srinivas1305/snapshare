@@ -11,9 +11,12 @@ import cv2
 import httpx
 import numpy as np
 import onnxruntime as ort
-from PIL import Image, ImageOps
+import pillow_heif
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.core.config import get_settings
+
+pillow_heif.register_heif_opener()
 
 logger = logging.getLogger(__name__)
 
@@ -72,18 +75,39 @@ def _nms(boxes: np.ndarray, scores: np.ndarray, iou_thresh: float = 0.40) -> lis
 
 
 def _decode_image_bgr(image_bytes: bytes, max_dim: int = 2048) -> np.ndarray:
-    """Decode JPEG/PNG/WebP honoring EXIF orientation and capping longest side."""
-    with Image.open(io.BytesIO(image_bytes)) as pil_img:
-        oriented = ImageOps.exif_transpose(pil_img).convert("RGB")
-        w, h = oriented.size
-        scale = min(1.0, max_dim / max(w, h))
-        if scale < 1.0:
-            oriented = oriented.resize(
-                (max(1, round(w * scale)), max(1, round(h * scale))),
-                Image.Resampling.LANCZOS,
-            )
-        rgb = np.asarray(oriented, dtype=np.uint8)
-        return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    """Decode JPEG/PNG/WebP/HEIC/AVIF honoring EXIF orientation and capping longest side."""
+    if not image_bytes:
+        raise ValueError("Empty image payload (0 bytes)")
+
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as pil_img:
+            oriented = ImageOps.exif_transpose(pil_img).convert("RGB")
+            w, h = oriented.size
+            scale = min(1.0, max_dim / max(w, h))
+            if scale < 1.0:
+                oriented = oriented.resize(
+                    (max(1, round(w * scale)), max(1, round(h * scale))),
+                    Image.Resampling.LANCZOS,
+                )
+            rgb = np.asarray(oriented, dtype=np.uint8)
+            return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    except (UnidentifiedImageError, OSError, ValueError):
+        arr = np.frombuffer(image_bytes, dtype=np.uint8)
+        img_bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if img_bgr is not None:
+            h, w = img_bgr.shape[:2]
+            scale = min(1.0, max_dim / max(w, h))
+            if scale < 1.0:
+                img_bgr = cv2.resize(
+                    img_bgr,
+                    (max(1, round(w * scale)), max(1, round(h * scale))),
+                    interpolation=cv2.INTER_AREA,
+                )
+            return img_bgr
+        raise ValueError(
+            f"Unsupported or unreadable image format ({len(image_bytes)} bytes, "
+            f"magic={image_bytes[:12].hex()})"
+        ) from None
 
 
 class InsightFaceOnnxEngine:

@@ -59,6 +59,7 @@ apps/api/tests/*.db
 apps/api/*.db
 apps/api/*.db-journal
 apps/api/models_cache/
+apps/api/uploads/
 apps/api/.env
 apps/api/.env.*
 !apps/api/.env.example

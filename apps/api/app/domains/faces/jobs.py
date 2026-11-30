@@ -171,6 +171,7 @@ class FaceIndexQueueManager:
         )
 
         created_jobs: list[FaceIndexJob] = []
+        queued_photo_ids: list[str] = []
         for photo in photos:
             if photo.id in active_photo_ids:
                 continue
@@ -181,6 +182,15 @@ class FaceIndexQueueManager:
             )
             db.add(job)
             created_jobs.append(job)
+            queued_photo_ids.append(photo.id)
+
+        if queued_photo_ids:
+            db.execute(
+                delete(FaceIndexJob).where(
+                    FaceIndexJob.photoId.in_(queued_photo_ids),
+                    FaceIndexJob.status == "FAILED",
+                )
+            )
 
         db.commit()
         for job in created_jobs:
@@ -214,14 +224,33 @@ class FaceIndexQueueManager:
                 {"type": "progress", **asdict(self.build_status_snapshot(db, occasion_id))},
             )
 
+            debug_ctx = f"photoId={job.photoId}"
             try:
                 photo = db.get(Photo, job.photoId)
                 if photo is None:
                     raise FileNotFoundError("Photo no longer exists")
+                debug_ctx = (
+                    f"photoId={photo.id} file={photo.fileName} "
+                    f"mime={photo.mimeType} key={photo.originalPath}"
+                )
 
                 data = storage.get_file_bytes(photo.originalPath)
                 if data is None:
                     raise FileNotFoundError(f"Missing image bytes at {photo.originalPath}")
+                debug_ctx += f" bytes={len(data)} magic={data[:12].hex()}"
+
+                if not photo.thumbnailPath:
+                    thumb_key, width, height = storage.ensure_thumbnail(
+                        original_key=photo.originalPath,
+                        content_type=photo.mimeType or "image/jpeg",
+                        data=data,
+                    )
+                    if thumb_key:
+                        photo.thumbnailPath = thumb_key
+                    if photo.width is None and width is not None:
+                        photo.width = width
+                    if photo.height is None and height is not None:
+                        photo.height = height
 
                 faces = face_ai_engine.extract_faces(data)
                 db.execute(delete(FaceDescriptor).where(FaceDescriptor.photoId == photo.id))
@@ -256,13 +285,21 @@ class FaceIndexQueueManager:
                     except SQLAlchemyError as pg_exc:
                         logger.warning("Could not write pgvector embedding512: %s", pg_exc)
 
+                db.execute(
+                    delete(FaceIndexJob).where(
+                        FaceIndexJob.photoId == photo.id,
+                        FaceIndexJob.status == "FAILED",
+                    )
+                )
                 photo.faceProcessed = True
                 job.status = "COMPLETED"
                 job.facesDetected = len(saved_rows)
                 job.completedAt = datetime.now(UTC)
                 db.commit()
             except (OSError, ValueError, RuntimeError, SQLAlchemyError) as exc:
-                logger.exception("Background face indexing failed for job %s", job_id)
+                logger.exception(
+                    "Background face indexing failed for job %s (%s)", job_id, debug_ctx
+                )
                 db.rollback()
                 failed_job = db.get(FaceIndexJob, job_id)
                 if failed_job is not None:

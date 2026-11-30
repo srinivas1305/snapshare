@@ -8,6 +8,7 @@ ALLOWED_PHOTO_MIME_TYPES = {
     "image/png",
     "image/webp",
     "image/heic",
+    "image/heif",
     "image/avif",
 }
 

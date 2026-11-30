@@ -398,9 +398,13 @@ def serve_photo(
     if data is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image bytes not found")
 
+    media_type = photo.mimeType or "image/jpeg"
+    if use_thumb and photo.thumbnailPath and photo.thumbnailPath.endswith(".jpg"):
+        media_type = "image/jpeg"
+
     return Response(
         content=data,
-        media_type=photo.mimeType or "image/jpeg",
+        media_type=media_type,
         headers={
             "Cache-Control": "private, max-age=3600",
             "Content-Disposition": f'inline; filename="{Path(photo.fileName).name}"',
