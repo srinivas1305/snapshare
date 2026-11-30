@@ -76,8 +76,8 @@ export default function OccasionDetailPage() {
   });
 
   const qrQuery = useQuery({
-    queryKey: ['occasion-qr', occasionId],
-    queryFn: () => api.occasions.qr(occasionId),
+    queryKey: ['occasion-qr', occasionId, window.location.origin],
+    queryFn: () => api.occasions.qr(occasionId, window.location.origin),
     enabled: Boolean(occasionId) && activeTab === 'branding',
   });
 
@@ -648,7 +648,7 @@ export default function OccasionDetailPage() {
                   className="w-52 h-52 mx-auto border border-neutral-200 rounded p-2 bg-white"
                 />
                 <p className="text-xs font-mono text-neutral-500 break-all">
-                  {window.location.origin}/gallery/{occasion.accessCode}
+                  {qrQuery.data.guestUrl}
                 </p>
                 <a
                   href={qrQuery.data.qrDataUrl}

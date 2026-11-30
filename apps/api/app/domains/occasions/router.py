@@ -5,17 +5,27 @@ import io
 from pathlib import Path
 
 import qrcode
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from PIL import UnidentifiedImageError
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import (
     get_current_user,
     logo_public_url,
     require_occasion_access,
+    resolve_frontend_base_url,
     sync_user_collaborations,
     to_iso,
 )
@@ -260,14 +270,16 @@ def delete_occasion(
 @router.get("/occasions/{occasion_id}/qr", response_model=OccasionQrResponse)
 def get_occasion_qr(
     occasion_id: str,
+    request: Request,
     output_format: str = Query(default="json", alias="format"),
+    base_url: str | None = Query(default=None, alias="baseUrl"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Generate a high-contrast QR code for the occasion's guest gallery URL."""
     access = require_occasion_access(occasion_id, current_user, db)
-    settings = get_settings()
-    guest_url = f"{settings.app_base_url.rstrip('/')}/gallery/{access.occasion.accessCode}"
+    frontend_base = resolve_frontend_base_url(request, base_url)
+    guest_url = f"{frontend_base}/gallery/{access.occasion.accessCode}"
 
     img = qrcode.make(guest_url, box_size=10, border=2)
     buf = io.BytesIO()

@@ -12,7 +12,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.deps import get_occasion_access, get_optional_user, logo_public_url, to_iso
+from app.core.deps import (
+    get_occasion_access,
+    get_optional_user,
+    logo_public_url,
+    resolve_frontend_base_url,
+    to_iso,
+)
 from app.core.security import create_photo_access_token, hash_ip, verify_photo_access_token
 from app.domains.delivery.schemas import (
     CreateDeliveryRequest,
@@ -129,10 +135,8 @@ def create_delivery_pack(
     db.commit()
     db.refresh(delivery)
 
-    settings = get_settings()
-    delivery_url = (
-        f"{settings.app_base_url.rstrip('/')}/gallery/{occ.accessCode}/delivery/{delivery.id}"
-    )
+    frontend_base = resolve_frontend_base_url(request)
+    delivery_url = f"{frontend_base}/gallery/{occ.accessCode}/delivery/{delivery.id}"
     delivery_token = create_photo_access_token(occ.id, verified_ids)
 
     whatsapp_url: str | None = None

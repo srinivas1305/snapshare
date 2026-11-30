@@ -234,8 +234,10 @@ export class SnapShareApiClient {
     remove: (occasionId: string): Promise<{ deleted: boolean }> =>
       this.request<{ deleted: boolean }>(`/occasions/${occasionId}`, { method: 'DELETE' }),
 
-    qr: (occasionId: string): Promise<OccasionQrResponse> =>
-      this.request<OccasionQrResponse>(`/occasions/${occasionId}/qr`),
+    qr: (occasionId: string, baseUrl?: string): Promise<OccasionQrResponse> => {
+      const suffix = baseUrl ? `?baseUrl=${encodeURIComponent(baseUrl)}` : '';
+      return this.request<OccasionQrResponse>(`/occasions/${occasionId}/qr${suffix}`);
+    },
 
     uploadLogo: (occasionId: string, file: Blob, fileName = 'logo.png'): Promise<{ logoUrl: string }> => {
       const form = new FormData();

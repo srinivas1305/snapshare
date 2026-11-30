@@ -188,3 +188,42 @@ def test_occasions_branding_logo_qr_and_collaborators(client) -> None:
     )
     assert client.delete(f"/api/v1/occasions/{occ_id}", headers=owner_headers).status_code == 200
     assert client.get(f"/api/v1/occasions/{occ_id}", headers=owner_headers).status_code == 404
+
+
+def test_qr_resolves_trusted_frontend_origin_over_localhost_default(client, monkeypatch) -> None:
+    from app.core.config import get_settings
+
+    headers, _ = register_and_auth_headers(client, "QR Studio", "qr@snap.io")
+    occ = client.post(
+        "/api/v1/occasions",
+        headers=headers,
+        json={"name": "QR Event", "date": "2026-12-25T18:00:00Z"},
+    ).json()
+    occ_id, code = occ["id"], occ["accessCode"]
+
+    monkeypatch.setenv("APP_BASE_URL", "http://localhost:3000")
+    monkeypatch.setenv("CORS_ORIGINS", "https://snapshare-v2-web.vercel.app,http://localhost:5173")
+    monkeypatch.setenv("CORS_ORIGIN_REGEX", r"^https://.*\.vercel\.app$")
+    get_settings.cache_clear()
+    try:
+        # Allowed Vercel origin via Origin / baseUrl wins over localhost:3000 default
+        qr_from_vercel = client.get(
+            f"/api/v1/occasions/{occ_id}/qr",
+            headers={**headers, "Origin": "https://preview-snap.vercel.app"},
+        )
+        assert qr_from_vercel.status_code == 200
+        assert (
+            qr_from_vercel.json()["guestUrl"] == f"https://preview-snap.vercel.app/gallery/{code}"
+        )
+
+        # Spoofed/untrusted origin is ignored and falls back to configured production CORS origin
+        qr_spoofed = client.get(
+            f"/api/v1/occasions/{occ_id}/qr?baseUrl=https://evil.example",
+            headers={**headers, "Origin": "https://evil.example"},
+        )
+        assert qr_spoofed.status_code == 200
+        assert (
+            qr_spoofed.json()["guestUrl"] == f"https://snapshare-v2-web.vercel.app/gallery/{code}"
+        )
+    finally:
+        get_settings.cache_clear()

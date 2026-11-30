@@ -1,15 +1,18 @@
 """Shared FastAPI dependencies, access-control checks, and serializer helpers."""
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.security import decode_jwt_token
 from app.models.db_models import Collaborator, Occasion, User
@@ -128,3 +131,62 @@ def require_occasion_access(
             detail="Only occasion owners can perform this action",
         )
     return access
+
+
+def _extract_origin(raw_url: str | None) -> str | None:
+    if not raw_url:
+        return None
+    parsed = urlsplit(raw_url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return None
+    return f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+
+
+def _is_localhost_origin(origin: str) -> bool:
+    host = (urlsplit(origin).hostname or "").lower()
+    return host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+
+
+def _is_allowed_frontend_origin(origin: str, settings: Settings) -> bool:
+    if origin in {o.rstrip("/") for o in settings.cors_origins_list}:
+        return True
+    pattern = settings.cors_origin_regex.strip()
+    if pattern:
+        try:
+            if re.fullmatch(pattern, origin):
+                return True
+        except re.error:
+            return False
+    return False
+
+
+def resolve_frontend_base_url(
+    request: Request | None,
+    explicit_base_url: str | None = None,
+) -> str:
+    """Resolve a trusted public frontend origin for QR codes and delivery URLs."""
+    settings = get_settings()
+    configured_base = settings.app_base_url.strip().rstrip("/") or "http://localhost:3000"
+
+    candidates = [explicit_base_url]
+    if request is not None:
+        candidates.extend([request.headers.get("origin"), request.headers.get("referer")])
+
+    for raw in candidates:
+        candidate = _extract_origin(raw)
+        if (
+            candidate
+            and _is_allowed_frontend_origin(candidate, settings)
+            and (not _is_localhost_origin(candidate) or _is_localhost_origin(configured_base))
+        ):
+            return candidate
+
+    if _is_localhost_origin(configured_base):
+        for origin in settings.cors_origins_list:
+            normalized = origin.rstrip("/")
+            if normalized.startswith(("http://", "https://")) and not _is_localhost_origin(
+                normalized
+            ):
+                return normalized
+
+    return configured_base

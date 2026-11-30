@@ -139,6 +139,16 @@ describe('@snapshare/api-client auth refresh & requests', () => {
           { status: 200 }
         );
       }
+      if (url.includes('/occasions/occ-1/qr')) {
+        return new Response(
+          JSON.stringify({
+            accessCode: 'WED2026',
+            guestUrl: 'https://snapshare-v2-web.vercel.app/gallery/WED2026',
+            qrDataUrl: 'data:image/png;base64,ZmFrZQ==',
+          }),
+          { status: 200 }
+        );
+      }
       return new Response('{}', { status: 404 });
     });
 
@@ -175,5 +185,11 @@ describe('@snapshare/api-client auth refresh & requests', () => {
     expect(form.get('accessCode')).toBe('WED2026');
     expect(form.get('sensitivity')).toBe('strict');
     expect(form.get('file')).toBeTruthy();
+
+    const qr = await client.occasions.qr('occ-1', 'https://snapshare-v2-web.vercel.app');
+    expect(qr.guestUrl).toBe('https://snapshare-v2-web.vercel.app/gallery/WED2026');
+    expect(seen[3].url).toBe(
+      'https://api.example.com/api/v1/occasions/occ-1/qr?baseUrl=https%3A%2F%2Fsnapshare-v2-web.vercel.app'
+    );
   });
 });
