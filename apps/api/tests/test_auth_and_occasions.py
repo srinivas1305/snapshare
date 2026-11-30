@@ -5,6 +5,8 @@ import io
 import bcrypt
 from PIL import Image
 
+from app.core.config import Settings
+from app.core.database import build_engine
 from app.core.security import generate_id
 from app.models.db_models import User
 from tests.conftest import make_test_image_bytes, register_and_auth_headers
@@ -17,6 +19,16 @@ def test_health_endpoint(client) -> None:
     assert body["status"] == "ok"
     assert body["database"] == "connected"
     assert body["storage"] == "local"
+
+
+def test_neon_pooler_engine_config() -> None:
+    settings = Settings(
+        database_url="postgresql://neondb_owner:pass@ep-cool-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require"
+    )
+    assert settings.normalized_database_url.startswith("postgresql+psycopg://")
+    pg_engine = build_engine(settings.normalized_database_url)
+    assert pg_engine.dialect.name == "postgresql"
+    pg_engine.dispose()
 
 
 def test_auth_lifecycle_and_legacy_2a_bcrypt_compat(client, db_session_factory) -> None:

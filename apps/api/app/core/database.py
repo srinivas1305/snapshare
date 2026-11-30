@@ -16,7 +16,13 @@ class Base(DeclarativeBase):
 def build_engine(database_url: str):
     """Create a configured SQLAlchemy engine for SQLite or PostgreSQL."""
     is_sqlite = database_url.startswith("sqlite")
-    connect_args = {"check_same_thread": False} if is_sqlite else {}
+    if is_sqlite:
+        connect_args: dict = {"check_same_thread": False}
+    elif "-pooler" in database_url or "pooler." in database_url:
+        # Neon/PgBouncer transaction pooling does not support named prepared statements
+        connect_args = {"prepare_threshold": None}
+    else:
+        connect_args = {}
     return create_engine(
         database_url,
         connect_args=connect_args,
