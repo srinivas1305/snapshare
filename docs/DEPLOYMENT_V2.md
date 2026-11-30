@@ -37,23 +37,23 @@ The repository includes [`render.yaml`](../render.yaml) pre-configured for branc
 
 ## Option 2: Render or Railway (`apps/api`) + Vercel (`apps/web`)
 
-### Step A — Deploy Python API (`apps/api`) on Render or Railway
-- **Render Web Service** (Docker) or **Railway Service**:
-  - **Repository**: `srinivas1305/snapshare`
-  - **Branch**: `feat/v2-restructure`
-  - **Root Directory**: `apps/api`
-  - **Dockerfile**: `./Dockerfile` (automatically reads `${PORT:-8000}`)
-  - **Health Check Path**: `/health`
-- **Required API Environment Variables**:
-  - `DATABASE_URL=postgresql://...`
-  - `AUTH_SECRET=<random-32-char-secret>`
-  - `PHOTO_TOKEN_SECRET=<same-secret-or-existing-NEXTAUTH_SECRET>`
-  - `APP_BASE_URL=https://your-v2-web.vercel.app`
-  - `CORS_ORIGINS=https://your-v2-web.vercel.app`
-  - `CORS_ORIGIN_REGEX=^https://.*\.vercel\.app$` *(lets Vercel preview URLs talk to your API)*
-  - `S3_BUCKET_NAME=...`, `S3_REGION=auto`, `S3_ACCESS_KEY_ID=...`, `S3_SECRET_ACCESS_KEY=...`, `S3_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com`
-
-Verify the API first by opening **`https://<your-api-domain>/health`** (`status: "ok"`, `database: "connected"`, `storage: "s3"`) and **`https://<your-api-domain>/docs`**.
+### Step A — Deploy Python API (`apps/api`) on Railway (Recommended)
+1. Go to **[railway.com/new](https://railway.com/new)** → **Deploy from GitHub repo** → choose **`srinivas1305/snapshare`**.
+2. Open the created service **Settings**:
+   - **Branch**: `feat/v2-restructure`
+   - **Root Directory**: `apps/api`
+   - Railway automatically detects [`apps/api/railway.toml`](../apps/api/railway.toml) and [`apps/api/Dockerfile`](../apps/api/Dockerfile) (builds with Python 3.13 + `uv`, checks `/health`, binds `${PORT}`).
+3. Open the service **Variables** tab and set:
+   - `DATABASE_URL`: Neon PostgreSQL connection string (`postgresql://...`)
+   - `AUTH_SECRET`: Long random 32+ char secret (e.g. `openssl rand -base64 32`)
+   - `PHOTO_TOKEN_SECRET`: Same random secret (or your existing `NEXTAUTH_SECRET` if sharing the DB with `main`)
+   - `APP_BASE_URL`: Your Vercel v2 frontend URL (add/update once Vercel deploys)
+   - `CORS_ORIGINS`: Your Vercel v2 frontend URL (e.g. `https://snapshare-web-v2.vercel.app`)
+   - `CORS_ORIGIN_REGEX`: `^https://.*\.vercel\.app$` *(lets Vercel preview URLs talk to your API)*
+   - `S3_BUCKET_NAME`, `S3_REGION=auto`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com`
+   - `RESEND_API_KEY`, `EMAIL_FROM`: Optional for direct Email delivery packs
+4. Go to **Settings → Networking → Generate Domain** to get your `https://<service>.up.railway.app` URL.
+5. Verify the API first by opening **`https://<your-railway-domain>/health`** (`status: "ok"`, `database: "connected"`, `storage: "s3"`) and **`https://<your-railway-domain>/docs`**.
 
 ### Step B — Deploy React Web (`apps/web`) on Vercel
 Create a separate Vercel Project (keep your existing Next.js Vercel project on `main` untouched):
