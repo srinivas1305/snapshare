@@ -60,3 +60,24 @@
     @apply block text-[11px] font-mono font-medium text-neutral-500 uppercase tracking-wider mb-1.5;
   }
 }
+
+@keyframes scanSweep {
+  0% {
+    top: 8%;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    top: 88%;
+    opacity: 0;
+  }
+}
+
+.animate-scan-sweep {
+  animation: scanSweep 1.6s ease-in-out infinite;
+}

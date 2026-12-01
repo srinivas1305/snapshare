@@ -34,6 +34,7 @@ export interface OccasionSummary {
   photoCount: number;
   faceProcessedCount: number;
   collaboratorCount: number;
+  previewThumbnailUrls?: string[];
   mediaToken?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -92,6 +93,13 @@ export interface CollaborationInviteItem {
   createdAt: string;
 }
 
+export interface PhotoFaceBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface PhotoPublic {
   id: string;
   fileName: string;
@@ -101,6 +109,7 @@ export interface PhotoPublic {
   height: number | null;
   faceProcessed: boolean;
   faceCount: number;
+  faces?: PhotoFaceBox[];
   occasionId: string;
   uploadedById: string;
   thumbnailUrl: string;

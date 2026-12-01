@@ -77,6 +77,14 @@ def _serialize_occasion(
         )
         or 0
     )
+    preview_ids = list(
+        db.scalars(
+            select(Photo.id)
+            .where(Photo.occasionId == occasion.id)
+            .order_by(Photo.createdAt.desc())
+            .limit(4)
+        ).all()
+    )
     typed_role = "OWNER" if role == "OWNER" else "EDITOR"
     return OccasionSummary(
         id=occasion.id,
@@ -97,6 +105,7 @@ def _serialize_occasion(
         photoCount=int(photo_count),
         faceProcessedCount=int(face_processed_count),
         collaboratorCount=int(collab_count),
+        previewThumbnailUrls=[f"/api/v1/photos/{pid}/serve?type=thumb" for pid in preview_ids],
         mediaToken=create_studio_media_token(occasion.id, acting_user_id),
         createdAt=to_iso(occasion.createdAt) or "",
         updatedAt=to_iso(occasion.updatedAt) or "",

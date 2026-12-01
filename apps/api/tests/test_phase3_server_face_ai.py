@@ -170,6 +170,17 @@ def test_server_background_indexing_sse_match_image_and_arcface_albums(client, m
     assert any(set(a["photoIds"]) == {p_alice1, p_alice2} for a in person_albums)
     assert any(set(a["photoIds"]) == {p_bob} for a in person_albums)
 
+    # Studio occasion list includes preview thumbnails and photo list includes face boxes
+    occ_list = client.get("/api/v1/occasions", headers=headers).json()
+    assert len(occ_list[0]["previewThumbnailUrls"]) == 4
+    listed_photos = client.get(f"/api/v1/occasions/{occ_id}/photos", headers=headers).json()[
+        "photos"
+    ]
+    alice_item = next(p for p in listed_photos if p["id"] == p_alice1)
+    assert alice_item["faceCount"] == 1
+    assert len(alice_item["faces"]) == 1
+    assert alice_item["faces"][0]["width"] == 0.25
+
 
 def test_requeue_clears_stale_failed_job_counts(client, monkeypatch) -> None:
     attempt = {"count": 0}

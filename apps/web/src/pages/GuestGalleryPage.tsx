@@ -7,14 +7,17 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import {
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Lock,
   Play,
   ScanFace,
+  Send,
   Share2,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
 import CameraCapture from '@/components/CameraCapture';
@@ -25,9 +28,12 @@ export default function GuestGalleryPage() {
   const { code = '' } = useParams();
   const [searchParams] = useSearchParams();
   const accessCode = code.trim().toUpperCase();
+  const deliveryRef = useRef<HTMLDivElement>(null);
 
   const [sensitivity, setSensitivity] = useState<SensitivityLevel>('balanced');
   const [lastSelfieFile, setLastSelfieFile] = useState<File | null>(null);
+  const [scanningFile, setScanningFile] = useState<File | null>(null);
+  const [selfiePreviewUrl, setSelfiePreviewUrl] = useState<string | null>(null);
   const [matchResult, setMatchResult] = useState<FaceMatchResponse | null>(null);
   const [matching, setMatching] = useState(false);
   const [matchError, setMatchError] = useState<string | null>(null);
@@ -55,7 +61,42 @@ export default function GuestGalleryPage() {
     if (found) setLightboxPhoto(found);
   }, [highlightedPhotoId, matchResult]);
 
+  const previewSourceFile = scanningFile ?? lastSelfieFile;
+  useEffect(() => {
+    if (!previewSourceFile || typeof URL.createObjectURL !== 'function') {
+      setSelfiePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(previewSourceFile);
+    setSelfiePreviewUrl(url);
+    return () => {
+      if (typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(url);
+      }
+    };
+  }, [previewSourceFile]);
+
+  const matchedPhotos = matchResult?.matches ?? [];
+  useEffect(() => {
+    if (!lightboxPhoto || matchedPhotos.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxPhoto(null);
+        return;
+      }
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const idx = matchedPhotos.findIndex((p) => p.id === lightboxPhoto.id);
+      if (idx === -1) return;
+      const step = e.key === 'ArrowRight' ? 1 : -1;
+      const next = matchedPhotos[(idx + step + matchedPhotos.length) % matchedPhotos.length];
+      if (next) setLightboxPhoto(next);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxPhoto, matchedPhotos]);
+
   const runMatch = async (file: File, level: SensitivityLevel) => {
+    setScanningFile(file);
     setMatching(true);
     setMatchError(null);
     try {
@@ -71,6 +112,7 @@ export default function GuestGalleryPage() {
     } catch (err) {
       setMatchError(err instanceof Error ? err.message : 'Face matching failed');
     } finally {
+      setScanningFile(null);
       setMatching(false);
     }
   };
@@ -146,7 +188,7 @@ export default function GuestGalleryPage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 pb-24 space-y-8">
       <header className="surface-card overflow-hidden">
         <div className="h-1 w-full" style={{ backgroundColor: gallery.accentColor }} />
         <div className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
@@ -216,7 +258,7 @@ export default function GuestGalleryPage() {
             </p>
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <span className="label mb-1">Match Sensitivity</span>
             <div className="inline-flex rounded-lg border border-neutral-200 bg-stone-50 p-1 text-xs">
               {SENSITIVITY_OPTIONS.map((opt) => (
@@ -235,18 +277,43 @@ export default function GuestGalleryPage() {
                 </button>
               ))}
             </div>
+            <p className="text-[11px] text-neutral-500 max-w-[240px]">
+              {SENSITIVITY_OPTIONS.find((opt) => opt.value === sensitivity)?.hint}
+            </p>
           </div>
         </div>
 
-        <CameraCapture
-          disabled={matching}
-          onSelfieCaptured={(file) => void runMatch(file, sensitivity)}
-        />
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+          {selfiePreviewUrl && (
+            <div className="relative w-20 h-20 rounded-xl overflow-hidden border border-neutral-200 bg-stone-100 shrink-0 shadow-xs">
+              <img
+                src={selfiePreviewUrl}
+                alt="Your portrait"
+                className="w-full h-full object-cover"
+              />
+              {matching && (
+                <>
+                  <div className="absolute inset-0 bg-neutral-950/25" />
+                  <div
+                    className="animate-scan-sweep absolute left-0 right-0 h-0.5 bg-[#C85A32] shadow-[0_0_10px_2px_rgba(200,90,50,0.8)]"
+                    aria-hidden="true"
+                  />
+                </>
+              )}
+            </div>
+          )}
+          <div className="flex-1 min-w-0">
+            <CameraCapture
+              disabled={matching}
+              onSelfieCaptured={(file) => void runMatch(file, sensitivity)}
+            />
+          </div>
+        </div>
 
         {matching && (
           <p className="text-xs font-mono text-neutral-600 flex items-center gap-2 bg-stone-50 border border-neutral-200/80 rounded-lg px-3.5 py-2.5 tabular-nums">
             <ScanFace className="w-4 h-4 animate-pulse text-accent" />
-            Matching against {gallery.faceProcessedCount} indexed event photos...
+            Scanning {gallery.faceProcessedCount} indexed event photos for your portrait...
           </p>
         )}
         {matchError && (
@@ -383,12 +450,40 @@ export default function GuestGalleryPage() {
                 })}
               </div>
 
-              <DeliveryPanel
-                accessCode={accessCode}
-                photoIds={Array.from(selectedIds)}
-                matchToken={matchResult.matchToken}
-                accentColor={gallery.accentColor}
-              />
+              <div ref={deliveryRef}>
+                <DeliveryPanel
+                  accessCode={accessCode}
+                  photoIds={Array.from(selectedIds)}
+                  matchToken={matchResult.matchToken}
+                  accentColor={gallery.accentColor}
+                />
+              </div>
+
+              {selectedIds.size > 0 && (
+                <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-[94vw] bg-neutral-900 text-white rounded-full shadow-2xl border border-white/15 px-4 py-2 flex items-center gap-2.5 text-xs">
+                  <span className="font-medium tabular-nums pl-1 whitespace-nowrap">
+                    {selectedIds.size} selected
+                  </span>
+                  <div className="h-4 w-px bg-white/15" />
+                  <button
+                    type="button"
+                    disabled={downloading}
+                    onClick={() => handleDownload(Array.from(selectedIds))}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white text-neutral-900 font-medium hover:bg-stone-100 transition-colors whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {downloading ? 'Preparing...' : `Save ZIP (${selectedIds.size})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deliveryRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors whitespace-nowrap"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    WhatsApp / Email
+                  </button>
+                </div>
+              )}
             </>
           )}
         </section>
@@ -400,11 +495,50 @@ export default function GuestGalleryPage() {
           onClick={() => setLightboxPhoto(null)}
         >
           <div className="max-w-5xl w-full space-y-3" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between text-white text-xs font-mono bg-white/5 border border-white/10 rounded-lg px-4 py-2.5">
-              <span className="truncate tabular-nums">
-                {lightboxPhoto.fileName} · {lightboxPhoto.confidence}% match
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-white text-xs bg-white/5 border border-white/10 rounded-lg px-4 py-2.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="truncate font-mono tabular-nums">
+                  {lightboxPhoto.fileName} · {lightboxPhoto.confidence}% match
+                </span>
+                {matchedPhotos.length > 1 && (
+                  <span className="text-neutral-400 font-mono tabular-nums shrink-0">
+                    {matchedPhotos.findIndex((p) => p.id === lightboxPhoto.id) + 1} of{' '}
+                    {matchedPhotos.length}
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-2 shrink-0">
+                {matchedPhotos.length > 1 && (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = matchedPhotos.findIndex((p) => p.id === lightboxPhoto.id);
+                        const prev =
+                          matchedPhotos[
+                            (idx - 1 + matchedPhotos.length) % matchedPhotos.length
+                          ];
+                        if (prev) setLightboxPhoto(prev);
+                      }}
+                      className="p-1.5 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
+                      aria-label="Previous matched photo"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = matchedPhotos.findIndex((p) => p.id === lightboxPhoto.id);
+                        const next = matchedPhotos[(idx + 1) % matchedPhotos.length];
+                        if (next) setLightboxPhoto(next);
+                      }}
+                      className="p-1.5 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
+                      aria-label="Next matched photo"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => handleDownload([lightboxPhoto.id])}

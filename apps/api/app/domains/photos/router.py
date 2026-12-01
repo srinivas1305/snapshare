@@ -29,6 +29,7 @@ from app.domains.photos.schemas import (
     BulkDeleteResponse,
     CompleteUploadRequest,
     OccasionPhotoListResponse,
+    PhotoFaceBox,
     PhotoPublic,
     PresignBatchRequest,
     PresignBatchResponse,
@@ -40,7 +41,11 @@ from app.models.db_models import FaceDescriptor, Photo, User
 router = APIRouter(tags=["Photos & Uploads"])
 
 
-def serialize_photo(photo: Photo, face_count: int = 0) -> PhotoPublic:
+def serialize_photo(
+    photo: Photo,
+    face_count: int = 0,
+    faces: list[PhotoFaceBox] | None = None,
+) -> PhotoPublic:
     """Convert an ORM Photo into an API PhotoPublic schema."""
     return PhotoPublic(
         id=photo.id,
@@ -51,6 +56,7 @@ def serialize_photo(photo: Photo, face_count: int = 0) -> PhotoPublic:
         height=photo.height,
         faceProcessed=photo.faceProcessed,
         faceCount=face_count,
+        faces=faces or [],
         occasionId=photo.occasionId,
         uploadedById=photo.uploadedById,
         thumbnailUrl=f"/api/v1/photos/{photo.id}/serve?type=thumb",
@@ -59,15 +65,24 @@ def serialize_photo(photo: Photo, face_count: int = 0) -> PhotoPublic:
     )
 
 
-def _face_counts_for_photos(photo_ids: list[str], db: Session) -> dict[str, int]:
+def _faces_by_photo(photo_ids: list[str], db: Session) -> dict[str, list[PhotoFaceBox]]:
     if not photo_ids:
         return {}
     rows = db.execute(
-        select(FaceDescriptor.photoId, func.count(FaceDescriptor.id))
-        .where(FaceDescriptor.photoId.in_(photo_ids))
-        .group_by(FaceDescriptor.photoId)
+        select(
+            FaceDescriptor.photoId,
+            FaceDescriptor.x,
+            FaceDescriptor.y,
+            FaceDescriptor.width,
+            FaceDescriptor.height,
+        ).where(FaceDescriptor.photoId.in_(photo_ids))
     ).all()
-    return {pid: int(cnt) for pid, cnt in rows}
+    grouped: dict[str, list[PhotoFaceBox]] = {}
+    for pid, x, y, w, h in rows:
+        grouped.setdefault(pid, []).append(
+            PhotoFaceBox(x=float(x), y=float(y), width=float(w), height=float(h))
+        )
+    return grouped
 
 
 def _assert_can_delete_photo(photo: Photo, user: User, db: Session) -> None:
@@ -112,9 +127,11 @@ def list_occasion_photos(
         stmt = stmt.where(Photo.faceProcessed.is_(face_processed))
     rows = db.scalars(stmt.order_by(Photo.createdAt.desc()).offset(offset).limit(limit)).all()
 
-    counts = _face_counts_for_photos([p.id for p in rows], db)
+    faces_map = _faces_by_photo([p.id for p in rows], db)
     return OccasionPhotoListResponse(
-        photos=[serialize_photo(p, counts.get(p.id, 0)) for p in rows],
+        photos=[
+            serialize_photo(p, len(faces_map.get(p.id, [])), faces_map.get(p.id)) for p in rows
+        ],
         total=int(total),
         indexedCount=int(indexed_count),
         unindexedCount=max(0, int(total) - int(indexed_count)),

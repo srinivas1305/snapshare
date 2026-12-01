@@ -13,6 +13,7 @@ export default function CameraCapture({ onSelfieCaptured, disabled }: CameraCapt
 
   const [cameraActive, setCameraActive] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -100,6 +101,18 @@ export default function CameraCapture({ onSelfieCaptured, disabled }: CameraCapt
     onSelfieCaptured(file);
   };
 
+  const handlePortraitDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragOver(false);
+    if (disabled || busy) return;
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    stopCamera();
+    onSelfieCaptured(file);
+  };
+
   return (
     <div className="space-y-4">
       {cameraActive ? (
@@ -136,32 +149,49 @@ export default function CameraCapture({ onSelfieCaptured, disabled }: CameraCapt
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={startCamera}
-            disabled={busy || disabled}
-            className="btn-primary py-2.5 px-5"
-          >
-            <Camera className="w-4 h-4" />
-            Take quick selfie
-          </button>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={busy || disabled}
-            className="btn-secondary py-2.5 px-4"
-          >
-            <Upload className="w-4 h-4" />
-            Upload portrait
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleSelfieUpload}
-            className="hidden"
-          />
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!disabled && !busy) setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={handlePortraitDrop}
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed p-3.5 transition-colors duration-150 ${
+            dragOver
+              ? 'border-[#C85A32] bg-[#C85A32]/5'
+              : 'border-neutral-200 bg-stone-50/60'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={startCamera}
+              disabled={busy || disabled}
+              className="btn-primary py-2.5 px-5"
+            >
+              <Camera className="w-4 h-4" />
+              Take quick selfie
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={busy || disabled}
+              className="btn-secondary py-2.5 px-4 bg-white"
+            >
+              <Upload className="w-4 h-4" />
+              Upload portrait
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleSelfieUpload}
+              className="hidden"
+            />
+          </div>
+          <span className="text-[11px] text-neutral-400 pr-1">
+            {dragOver ? 'Drop portrait to scan' : 'Or drop a portrait photo here'}
+          </span>
         </div>
       )}
 

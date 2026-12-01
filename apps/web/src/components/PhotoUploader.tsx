@@ -1,7 +1,7 @@
 import type { PhotoPublic } from '@snapshare/api-client';
 import { ApiError } from '@snapshare/api-client';
 import { MAX_UPLOAD_BYTES } from '@snapshare/shared';
-import { CheckCircle2, CloudUpload, Sparkles } from 'lucide-react';
+import { CheckCircle2, CloudUpload, Sparkles, Upload } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { api } from '@/lib/api';
@@ -12,6 +12,7 @@ interface PhotoUploaderProps {
   onAutoIndexChange: (value: boolean) => void;
   onPhotoUploaded: (photo: PhotoPublic, sourceFile: File, mediaToken?: string | null) => void;
   onUploadBatchFinished: () => void;
+  compact?: boolean;
 }
 
 export default function PhotoUploader({
@@ -20,6 +21,7 @@ export default function PhotoUploader({
   onAutoIndexChange,
   onPhotoUploaded,
   onUploadBatchFinished,
+  compact = false,
 }: PhotoUploaderProps) {
   const [uploading, setUploading] = useState(false);
   const [totalQueued, setTotalQueued] = useState(0);
@@ -35,7 +37,6 @@ export default function PhotoUploader({
         throw new Error(`${file.name}: exceeds 50 MB limit`);
       }
 
-      // Attempt direct-to-R2 presigned upload once per session unless local mode returns 501
       if (useMultipartFallbackRef.current !== true) {
         try {
           const presigned = await api.photos.presignUploads(occasionId, [
@@ -55,7 +56,6 @@ export default function PhotoUploader({
                 body: file,
               });
             } catch {
-              // Network/CORS error on direct bucket PUT — fall back to server multipart
               useMultipartFallbackRef.current = true;
               throw new ApiError(501, 'Direct bucket PUT blocked, falling back to multipart');
             }
@@ -149,7 +149,7 @@ export default function PhotoUploader({
     [onUploadBatchFinished, uploadSingleFile]
   );
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
     onDrop,
     accept: { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.avif'] },
     multiple: true,
@@ -157,7 +157,80 @@ export default function PhotoUploader({
   });
 
   const progressPct =
-    totalQueued > 0 ? Math.min(100, Math.round(((completedCount + failedCount) / totalQueued) * 100)) : 0;
+    totalQueued > 0
+      ? Math.min(100, Math.round(((completedCount + failedCount) / totalQueued) * 100))
+      : 0;
+
+  if (compact && !isDragActive) {
+    return (
+      <div className="space-y-2.5">
+        <div
+          {...getRootProps()}
+          className={`surface-card px-4 py-3 flex flex-wrap items-center justify-between gap-3 cursor-pointer transition-colors hover:border-neutral-300 ${
+            uploading ? 'opacity-85 pointer-events-none' : ''
+          }`}
+        >
+          <input {...getInputProps()} />
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                open();
+              }}
+              disabled={uploading}
+              className="btn-primary text-xs py-1.5 px-3"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              {uploading
+                ? `Uploading ${completedCount + failedCount}/${totalQueued} (${progressPct}%)`
+                : 'Add photos'}
+            </button>
+            <span className="text-xs text-neutral-500 hidden sm:inline">
+              or drag &amp; drop JPEG, PNG, WebP, HEIC, AVIF anywhere here
+            </span>
+          </div>
+
+          <label
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-2 text-xs font-medium text-neutral-700 cursor-pointer select-none"
+          >
+            <input
+              type="checkbox"
+              checked={autoIndex}
+              onChange={(e) => onAutoIndexChange(e.target.checked)}
+              className="rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900"
+            />
+            <span>Auto-index faces after upload</span>
+          </label>
+        </div>
+
+        {uploading && (
+          <div className="h-1 rounded-full bg-stone-200 overflow-hidden">
+            <div
+              className="h-full bg-neutral-900 rounded-full transition-all duration-200"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        )}
+
+        {lastSummary && (
+          <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50/90 border border-emerald-200/90 rounded-lg px-3.5 py-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+            <span className="tabular-nums font-medium">{lastSummary}</span>
+          </div>
+        )}
+
+        {errors.length > 0 && (
+          <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2 space-y-1">
+            {errors.slice(0, 5).map((msg, i) => (
+              <p key={i}>{msg}</p>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="surface-card p-5 space-y-4">

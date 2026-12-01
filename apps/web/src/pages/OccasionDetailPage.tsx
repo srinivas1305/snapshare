@@ -4,14 +4,20 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   Images,
   Palette,
+  Printer,
   QrCode,
   RefreshCw,
   ScanFace,
+  Search,
   Sparkles,
   Trash2,
   Upload,
@@ -19,7 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import AnalyticsPanel from '@/components/AnalyticsPanel';
 import BrandMark from '@/components/BrandMark';
@@ -29,6 +35,7 @@ import { useServerIndexProgress } from '@/hooks/useServerIndexProgress';
 import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
 
 type StudioTab = 'catalog' | 'albums' | 'branding' | 'team' | 'analytics';
+type CatalogFilter = 'all' | 'people' | 'groups' | 'scenery' | 'pending';
 
 export default function OccasionDetailPage() {
   const { id: occasionId = '' } = useParams();
@@ -37,13 +44,18 @@ export default function OccasionDetailPage() {
 
   const [activeTab, setActiveTab] = useState<StudioTab>('catalog');
   const [autoIndex, setAutoIndex] = useState(true);
+  const [catalogFilter, setCatalogFilter] = useState<CatalogFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showFaceBoxes, setShowFaceBoxes] = useState(true);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedAlbum, setSelectedAlbum] = useState<SmartAlbumPublic | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<PhotoPublic | null>(null);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedGuestUrl, setCopiedGuestUrl] = useState(false);
   const [generatingAlbums, setGeneratingAlbums] = useState(false);
+  const lastClickedIdxRef = useRef<number | null>(null);
 
   // Branding & Settings form state
   const [brandName, setBrandName] = useState('');
@@ -144,19 +156,88 @@ export default function OccasionDetailPage() {
     }
   }, [autoIndex, invalidateCatalog, occasionId, setIndexSnapshot]);
 
-  const displayedPhotos = useMemo(() => {
+  const albumScopedPhotos = useMemo(() => {
     if (!selectedAlbum) return photos;
     const allowed = new Set(selectedAlbum.photoIds);
     return photos.filter((p) => allowed.has(p.id));
   }, [photos, selectedAlbum]);
 
-  const toggleSelect = (photoId: string) => {
+  const filterCounts = useMemo(() => {
+    let people = 0;
+    let groups = 0;
+    let scenery = 0;
+    let pending = 0;
+    for (const p of albumScopedPhotos) {
+      if (!p.faceProcessed) {
+        pending += 1;
+      } else if (p.faceCount === 0) {
+        scenery += 1;
+      } else {
+        people += 1;
+        if (p.faceCount >= 3) groups += 1;
+      }
+    }
+    return {
+      all: albumScopedPhotos.length,
+      people,
+      groups,
+      scenery,
+      pending,
+    };
+  }, [albumScopedPhotos]);
+
+  const displayedPhotos = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return albumScopedPhotos.filter((p) => {
+      if (catalogFilter === 'people' && (!p.faceProcessed || p.faceCount <= 0)) return false;
+      if (catalogFilter === 'groups' && (!p.faceProcessed || p.faceCount < 3)) return false;
+      if (catalogFilter === 'scenery' && (!p.faceProcessed || p.faceCount !== 0)) return false;
+      if (catalogFilter === 'pending' && p.faceProcessed) return false;
+      if (q && !p.fileName.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [albumScopedPhotos, catalogFilter, searchQuery]);
+
+  useEffect(() => {
+    lastClickedIdxRef.current = null;
+  }, [catalogFilter, searchQuery, selectedAlbum]);
+
+  useEffect(() => {
+    if (!lightboxPhoto || displayedPhotos.length === 0) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxPhoto(null);
+        return;
+      }
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const idx = displayedPhotos.findIndex((p) => p.id === lightboxPhoto.id);
+      if (idx === -1) return;
+      const step = e.key === 'ArrowRight' ? 1 : -1;
+      const nextIdx = (idx + step + displayedPhotos.length) % displayedPhotos.length;
+      setLightboxPhoto(displayedPhotos[nextIdx]);
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [lightboxPhoto, displayedPhotos]);
+
+  const toggleSelect = (photoId: string, index: number, shiftKey = false) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(photoId)) next.delete(photoId);
-      else next.add(photoId);
+      if (shiftKey && lastClickedIdxRef.current !== null && displayedPhotos.length > 0) {
+        const start = Math.min(lastClickedIdxRef.current, index);
+        const end = Math.max(lastClickedIdxRef.current, index);
+        for (let i = start; i <= end; i += 1) {
+          const item = displayedPhotos[i];
+          if (item) next.add(item.id);
+        }
+      } else if (next.has(photoId)) {
+        next.delete(photoId);
+      } else {
+        next.add(photoId);
+      }
       return next;
     });
+    lastClickedIdxRef.current = index;
   };
 
   const handleIndexUnindexed = async () => {
@@ -432,146 +513,199 @@ export default function OccasionDetailPage() {
       )}
 
       {activeTab === 'catalog' && (
-        <div className="space-y-6">
+        <div className="space-y-5 pb-16">
           <PhotoUploader
             occasionId={occasion.id}
+            compact={photos.length > 0}
             autoIndex={autoIndex}
             onAutoIndexChange={setAutoIndex}
             onPhotoUploaded={handlePhotoUploaded}
             onUploadBatchFinished={() => invalidateCatalog()}
           />
 
-          <div className="surface-card p-4 flex flex-wrap items-center justify-between gap-4">
-            <div className="text-xs space-y-1 flex-1 min-w-[240px]">
-              <div className="flex items-center gap-2 font-medium text-neutral-900 tabular-nums">
-                <ScanFace className="w-4 h-4 text-neutral-700 shrink-0" />
-                <span>
-                  {isIndexingRunning && indexSnapshot
-                    ? `Server AI indexing: ${indexSnapshot.indexedPhotos}/${indexSnapshot.totalPhotos} done (${
-                        indexSnapshot.runningJobs + indexSnapshot.queuedJobs
-                      } in queue)...`
-                    : indexSnapshot && indexSnapshot.failedJobs > 0
-                    ? `${indexSnapshot.indexedPhotos}/${indexSnapshot.totalPhotos} indexed · ${indexSnapshot.failedJobs} failed job${indexSnapshot.failedJobs === 1 ? '' : 's'}`
-                    : `${unindexedCount} photo${unindexedCount === 1 ? '' : 's'} pending indexing`}
-                </span>
-                {sseConnected && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/80">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    Live
+          <div className="surface-card p-4 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs space-y-1.5 flex-1 min-w-[240px]">
+                <div className="flex flex-wrap items-center gap-2 font-medium text-neutral-900 tabular-nums">
+                  <ScanFace className="w-4 h-4 text-neutral-700 shrink-0" />
+                  <span>
+                    {isIndexingRunning && indexSnapshot
+                      ? `Indexing faces: ${indexSnapshot.indexedPhotos}/${indexSnapshot.totalPhotos} (${
+                          indexSnapshot.runningJobs + indexSnapshot.queuedJobs
+                        } queued)`
+                      : unindexedCount > 0
+                      ? `${unindexedCount} photo${unindexedCount === 1 ? '' : 's'} waiting for face indexing`
+                      : photos.length > 0
+                      ? `All ${photos.length} photos indexed & guest-searchable`
+                      : 'Upload photos to begin indexing'}
                   </span>
+                  {!isIndexingRunning &&
+                    indexSnapshot &&
+                    indexSnapshot.failedJobs > 0 &&
+                    unindexedCount > 0 && (
+                      <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80">
+                        {indexSnapshot.failedJobs} retryable
+                      </span>
+                    )}
+                  {sseConnected && isIndexingRunning && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      Syncing
+                    </span>
+                  )}
+                </div>
+                {photos.length > 0 && (
+                  <div className="max-w-md h-1.5 rounded-full bg-stone-100 overflow-hidden">
+                    <div
+                      className="h-full bg-neutral-900 rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.round((indexedTotal / Math.max(photos.length, 1)) * 100)}%`,
+                      }}
+                    />
+                  </div>
                 )}
               </div>
-              {indexSnapshot && indexSnapshot.totalPhotos > 0 && (
-                <div className="max-w-md h-1.5 rounded-full bg-stone-100 overflow-hidden">
-                  <div
-                    className="h-full bg-neutral-900 rounded-full transition-all duration-300"
-                    style={{
-                      width: `${Math.round(
-                        (indexSnapshot.indexedPhotos / indexSnapshot.totalPhotos) * 100
-                      )}%`,
-                    }}
-                  />
-                </div>
-              )}
-              {selectedAlbum && (
-                <p className="text-neutral-500 pt-0.5">
-                  Filtered by album: <strong className="text-neutral-800">{selectedAlbum.name}</strong>{' '}
-                  <span className="font-mono tabular-nums">({displayedPhotos.length})</span>
-                </p>
-              )}
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleIndexUnindexed()}
-                disabled={unindexedCount === 0 || isIndexingRunning}
-                className="btn-primary text-xs py-1.5 px-3 tabular-nums"
-              >
-                <ScanFace className="w-3.5 h-3.5" />
-                Index new ({unindexedCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleReindexAll()}
-                disabled={photos.length === 0 || isIndexingRunning}
-                className="btn-secondary text-xs py-1.5 px-3"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Re-index all
-              </button>
-            </div>
-          </div>
-
-          {photos.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    setSelectedIds(
-                      selectedIds.size === displayedPhotos.length
-                        ? new Set()
-                        : new Set(displayedPhotos.map((p) => p.id))
-                    )
-                  }
-                  className="btn-secondary text-xs py-1.5 px-3 tabular-nums"
+                  onClick={() => void handleIndexUnindexed()}
+                  disabled={unindexedCount === 0 || isIndexingRunning}
+                  className="btn-primary text-xs py-1.5 px-3 tabular-nums"
                 >
-                  <CheckSquare className="w-3.5 h-3.5" />
-                  {selectedIds.size === displayedPhotos.length && displayedPhotos.length > 0
-                    ? 'Clear selection'
-                    : `Select all (${displayedPhotos.length})`}
+                  <ScanFace className="w-3.5 h-3.5" />
+                  Index new ({unindexedCount})
                 </button>
-                {selectedAlbum && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedAlbum(null)}
-                    className="btn-secondary text-xs py-1.5 px-3"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    Clear album filter
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => void handleReindexAll()}
+                  disabled={photos.length === 0 || isIndexingRunning}
+                  className="btn-secondary text-xs py-1.5 px-3"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Re-index all
+                </button>
               </div>
+            </div>
 
-              {selectedIds.size > 0 && (
-                <div className="flex items-center gap-2">
+            {photos.length > 0 && (
+              <div className="pt-3 border-t border-neutral-100 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter catalog">
+                  {(
+                    [
+                      { id: 'all', label: `All (${filterCounts.all})` },
+                      { id: 'people', label: `People (${filterCounts.people})` },
+                      { id: 'groups', label: `Groups 3+ (${filterCounts.groups})` },
+                      { id: 'scenery', label: `Scenery (${filterCounts.scenery})` },
+                      { id: 'pending', label: `Pending (${filterCounts.pending})` },
+                    ] as Array<{ id: CatalogFilter; label: string }>
+                  ).map((chip) => {
+                    const active = catalogFilter === chip.id;
+                    return (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => setCatalogFilter(chip.id)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium tabular-nums transition-all duration-150 ${
+                          active
+                            ? 'bg-neutral-900 text-white shadow-sm'
+                            : 'bg-stone-100/90 text-neutral-600 hover:bg-stone-200/80 hover:text-neutral-900'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    );
+                  })}
+                  {selectedAlbum && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAlbum(null)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs bg-[#C85A32]/10 text-[#A84724] border border-[#C85A32]/25 hover:bg-[#C85A32]/15 transition-colors"
+                    >
+                      <span>Album: {selectedAlbum.name}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <div className="relative flex-1 sm:w-48">
+                    <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Filter filename..."
+                      className="input-field pl-8 py-1.5 text-xs"
+                    />
+                  </div>
                   <button
                     type="button"
-                    onClick={handleDownloadSelected}
-                    className="btn-secondary text-xs py-1.5 px-3 tabular-nums"
+                    onClick={() =>
+                      setSelectedIds(
+                        selectedIds.size === displayedPhotos.length && displayedPhotos.length > 0
+                          ? new Set()
+                          : new Set(displayedPhotos.map((p) => p.id))
+                      )
+                    }
+                    className="btn-secondary text-xs py-1.5 px-3 tabular-nums shrink-0"
+                    title="Tip: Shift+Click thumbnails to select a range"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    Download ({selectedIds.size})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleBulkDelete}
-                    className="btn-danger text-xs py-1.5 px-3 tabular-nums"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Delete selected ({selectedIds.size})
+                    <CheckSquare className="w-3.5 h-3.5" />
+                    {selectedIds.size === displayedPhotos.length && displayedPhotos.length > 0
+                      ? 'Clear'
+                      : `Select all (${displayedPhotos.length})`}
                   </button>
                 </div>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
 
           {displayedPhotos.length === 0 ? (
-            <div className="surface-well p-12 text-center text-xs text-neutral-500">
-              No photos in this view yet. Upload photos above to populate the catalog.
+            <div className="surface-well p-12 text-center space-y-2 text-xs text-neutral-500">
+              <p>
+                {photos.length === 0
+                  ? 'No photos uploaded yet. Drop images above to populate the catalog.'
+                  : 'No photos match this filter.'}
+              </p>
+              {photos.length > 0 && (catalogFilter !== 'all' || searchQuery || selectedAlbum) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatalogFilter('all');
+                    setSearchQuery('');
+                    setSelectedAlbum(null);
+                  }}
+                  className="btn-secondary text-xs py-1.5 px-3"
+                >
+                  Reset filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
-              {displayedPhotos.map((photo) => {
+              {displayedPhotos.map((photo, index) => {
                 const live = serverJobByPhotoId.get(photo.id);
                 const isSelected = selectedIds.has(photo.id);
+                const statusLabel =
+                  live?.status === 'RUNNING'
+                    ? 'Indexing…'
+                    : live?.status === 'QUEUED'
+                    ? 'Queued'
+                    : live?.status === 'FAILED' && !photo.faceProcessed
+                    ? 'Retry'
+                    : photo.faceProcessed
+                    ? photo.faceCount === 0
+                      ? 'Scenery'
+                      : `${photo.faceCount} ${photo.faceCount === 1 ? 'person' : 'people'}`
+                    : 'Pending';
+
                 return (
                   <div
                     key={photo.id}
                     className={`group rounded-xl border overflow-hidden bg-white transition-all duration-150 ${
                       isSelected
-                        ? 'border-neutral-900 ring-2 ring-neutral-900/15'
+                        ? 'border-neutral-900 ring-2 ring-neutral-900/15 shadow-sm'
                         : 'border-neutral-200/90 hover:border-neutral-300'
                     }`}
                   >
@@ -579,23 +713,24 @@ export default function OccasionDetailPage() {
                       <button
                         type="button"
                         onClick={() => setLightboxPhoto(photo)}
-                        className="block w-full h-full"
+                        className="block w-full h-full cursor-zoom-in"
                       >
                         <img
                           src={resolveMediaUrl(photo.thumbnailUrl, mediaToken)}
                           alt={photo.fileName}
-                          className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                           loading="lazy"
                         />
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => toggleSelect(photo.id)}
+                        onClick={(e) => toggleSelect(photo.id, index, e.shiftKey)}
+                        title="Click to select (Shift+Click for range)"
                         className={`absolute top-2.5 left-2.5 w-6 h-6 rounded-md border flex items-center justify-center text-xs transition-all duration-150 ${
                           isSelected
-                            ? 'bg-neutral-900 border-neutral-900 text-white'
-                            : 'bg-white/90 backdrop-blur-sm border-neutral-300 text-transparent hover:border-neutral-700'
+                            ? 'bg-neutral-900 border-neutral-900 text-white shadow-sm'
+                            : 'bg-white/90 backdrop-blur-sm border-neutral-300 text-transparent hover:border-neutral-800 group-hover:opacity-100 sm:opacity-0'
                         }`}
                         aria-label={`Select ${photo.fileName}`}
                       >
@@ -612,12 +747,12 @@ export default function OccasionDetailPage() {
                       </button>
                     </div>
 
-                    <div className="px-3 py-2.5 flex items-center justify-between gap-2 text-[11px]">
-                      <span className="truncate font-mono text-neutral-600">{photo.fileName}</span>
+                    <div className="px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="truncate text-neutral-600">{photo.fileName}</span>
                       <span
-                        className={`font-mono shrink-0 px-1.5 py-0.5 rounded tabular-nums ${
+                        className={`shrink-0 px-1.5 py-0.5 rounded-md font-mono text-[10px] tabular-nums inline-flex items-center gap-1 ${
                           live?.status === 'RUNNING'
-                            ? 'bg-amber-50 text-amber-700'
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200/70'
                             : live?.status === 'QUEUED'
                             ? 'bg-stone-100 text-neutral-600'
                             : live?.status === 'FAILED' && !photo.faceProcessed
@@ -627,20 +762,48 @@ export default function OccasionDetailPage() {
                             : 'text-neutral-400'
                         }`}
                       >
-                        {live?.status === 'RUNNING'
-                          ? 'Indexing…'
-                          : live?.status === 'QUEUED'
-                          ? 'Queued'
-                          : live?.status === 'FAILED' && !photo.faceProcessed
-                          ? 'Failed'
-                          : photo.faceProcessed
-                          ? `${photo.faceCount}f`
-                          : 'Raw'}
+                        {live?.status === 'RUNNING' && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                        )}
+                        {statusLabel}
                       </span>
                     </div>
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {selectedIds.size > 0 && (
+            <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 max-w-[92vw] bg-neutral-900 text-white rounded-full shadow-2xl border border-white/15 px-4 py-2 flex items-center gap-3 text-xs">
+              <span className="font-medium tabular-nums pl-1 whitespace-nowrap">
+                {selectedIds.size} selected
+              </span>
+              <div className="h-4 w-px bg-white/15" />
+              <button
+                type="button"
+                onClick={handleDownloadSelected}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white text-neutral-900 font-medium hover:bg-stone-100 transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download ZIP
+              </button>
+              <button
+                type="button"
+                onClick={handleBulkDelete}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-500/20 text-red-200 hover:bg-red-500/30 transition-colors whitespace-nowrap"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="p-1 rounded-full text-neutral-400 hover:text-white transition-colors"
+                aria-label="Clear selection"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
         </div>
@@ -680,40 +843,106 @@ export default function OccasionDetailPage() {
 
       {activeTab === 'branding' && (
         <div className="grid md:grid-cols-12 gap-6">
-          <div className="md:col-span-5 surface-card p-6 space-y-4">
+          <div className="md:col-span-5 surface-card p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
               <div className="flex items-center gap-2">
                 <QrCode className="w-4 h-4 text-neutral-700" />
                 <h2 className="text-sm font-display font-semibold text-neutral-900">
-                  Event QR Code
+                  Live Venue Standee Preview
                 </h2>
               </div>
               <span className="badge-mono">{occasion.accessCode}</span>
             </div>
+
             {qrQuery.data ? (
-              <div className="space-y-4 text-center">
-                <div className="surface-well p-5 inline-flex items-center justify-center mx-auto">
-                  <img
-                    src={qrQuery.data.qrDataUrl}
-                    alt="Gallery QR Code"
-                    className="w-48 h-48 rounded-lg bg-white p-2 border border-neutral-200/80"
-                  />
+              <div className="space-y-4">
+                {/* Live-reactive printable venue standee mockup */}
+                <div className="rounded-2xl border border-neutral-200/90 bg-[#FCFBF9] overflow-hidden shadow-sm print:shadow-none">
+                  <div className="h-2 w-full" style={{ backgroundColor: accentColor }} />
+                  <div className="p-5 text-center space-y-3.5">
+                    <div className="flex flex-col items-center gap-1.5">
+                      <BrandMark
+                        logoUrl={occasion.logoUrl}
+                        name={brandName || occasion.name}
+                        accentColor={accentColor}
+                        size="md"
+                      />
+                      {brandName.trim() && (
+                        <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-neutral-500">
+                          {brandName}
+                        </p>
+                      )}
+                      <h3 className="text-lg font-display font-bold text-neutral-900 leading-tight">
+                        {occasion.name}
+                      </h3>
+                      <p className="text-[11px] text-neutral-500 tabular-nums">
+                        {formatEventDate(occasion.date)}
+                      </p>
+                    </div>
+
+                    <div className="inline-flex flex-col items-center p-3 rounded-xl bg-white border border-neutral-200/90 shadow-xs">
+                      <img
+                        src={qrQuery.data.qrDataUrl}
+                        alt="Gallery QR Code"
+                        className="w-40 h-40 rounded"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-neutral-800">
+                        Scan with your phone camera to find your photos
+                      </p>
+                      <p className="text-[11px] text-neutral-500">
+                        {photographerBio.trim() ||
+                          `Or visit the gallery page and enter code ${occasion.accessCode}`}
+                      </p>
+                    </div>
+                  </div>
                 </div>
-                <p className="text-xs font-mono text-neutral-500 break-all bg-stone-50 border border-neutral-200/80 rounded-lg px-3 py-2">
-                  {qrQuery.data.guestUrl}
-                </p>
-                <a
-                  href={qrQuery.data.qrDataUrl}
-                  download={`${occasion.accessCode}-qr.png`}
-                  className="btn-secondary text-xs w-full"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Download PNG
-                </a>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    readOnly
+                    value={qrQuery.data.guestUrl}
+                    aria-label="Guest gallery URL"
+                    className="input-field font-mono text-[11px] text-neutral-600 bg-stone-50"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(qrQuery.data!.guestUrl);
+                      setCopiedGuestUrl(true);
+                      setTimeout(() => setCopiedGuestUrl(false), 1600);
+                    }}
+                    className="btn-secondary text-xs py-2 px-3 shrink-0"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    {copiedGuestUrl ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <a
+                    href={qrQuery.data.qrDataUrl}
+                    download={`${occasion.accessCode}-qr.png`}
+                    className="btn-secondary text-xs"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Download QR PNG
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="btn-primary text-xs"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Print table card
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="surface-well p-10 text-center text-xs text-neutral-400 font-mono">
-                Generating QR...
+                Generating venue QR card...
               </div>
             )}
           </div>
@@ -946,24 +1175,102 @@ export default function OccasionDetailPage() {
           onClick={() => setLightboxPhoto(null)}
         >
           <div className="max-w-5xl w-full space-y-3" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between text-white text-xs font-mono bg-white/5 border border-white/10 rounded-lg px-4 py-2.5">
-              <span className="truncate tabular-nums">
-                {lightboxPhoto.fileName} ({formatBytes(lightboxPhoto.fileSize)})
-              </span>
-              <button
-                type="button"
-                onClick={() => setLightboxPhoto(null)}
-                className="p-1.5 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
-                aria-label="Close lightbox"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-white text-xs bg-white/5 border border-white/10 rounded-lg px-4 py-2.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="truncate font-mono tabular-nums">
+                  {lightboxPhoto.fileName} ({formatBytes(lightboxPhoto.fileSize)})
+                </span>
+                {displayedPhotos.length > 1 && (
+                  <span className="text-neutral-400 font-mono tabular-nums shrink-0">
+                    {displayedPhotos.findIndex((p) => p.id === lightboxPhoto.id) + 1} of{' '}
+                    {displayedPhotos.length}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {(lightboxPhoto.faces?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowFaceBoxes((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                      showFaceBoxes
+                        ? 'bg-[#C85A32] text-white'
+                        : 'bg-white/10 text-neutral-200 hover:bg-white/20'
+                    }`}
+                  >
+                    {showFaceBoxes ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    Face boxes ({lightboxPhoto.faces?.length})
+                  </button>
+                )}
+                {displayedPhotos.length > 1 && (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = displayedPhotos.findIndex((p) => p.id === lightboxPhoto.id);
+                        const prev =
+                          displayedPhotos[
+                            (idx - 1 + displayedPhotos.length) % displayedPhotos.length
+                          ];
+                        if (prev) setLightboxPhoto(prev);
+                      }}
+                      className="p-1.5 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
+                      aria-label="Previous photo"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = displayedPhotos.findIndex((p) => p.id === lightboxPhoto.id);
+                        const next = displayedPhotos[(idx + 1) % displayedPhotos.length];
+                        if (next) setLightboxPhoto(next);
+                      }}
+                      className="p-1.5 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
+                      aria-label="Next photo"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLightboxPhoto(null)}
+                  className="p-1.5 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
+                  aria-label="Close lightbox"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-            <img
-              src={resolveMediaUrl(lightboxPhoto.serveUrl, mediaToken)}
-              alt={lightboxPhoto.fileName}
-              className="max-h-[82vh] mx-auto rounded-lg object-contain"
-            />
+
+            <div className="relative flex items-center justify-center">
+              <div className="relative inline-block">
+                <img
+                  src={resolveMediaUrl(lightboxPhoto.serveUrl, mediaToken)}
+                  alt={lightboxPhoto.fileName}
+                  className="block max-h-[80vh] max-w-full w-auto h-auto rounded-lg object-contain"
+                />
+                {showFaceBoxes &&
+                  (lightboxPhoto.faces ?? []).map((face, idx) => (
+                    <div
+                      key={`${lightboxPhoto.id}-face-${idx}`}
+                      className="pointer-events-none absolute rounded-lg border-2 border-[#C85A32] shadow-[0_0_0_1px_rgba(255,255,255,0.45)] transition-opacity duration-150"
+                      style={{
+                        left: `${Math.max(0, Math.min(1, face.x)) * 100}%`,
+                        top: `${Math.max(0, Math.min(1, face.y)) * 100}%`,
+                        width: `${Math.max(0.02, Math.min(1, face.width)) * 100}%`,
+                        height: `${Math.max(0.02, Math.min(1, face.height)) * 100}%`,
+                      }}
+                    >
+                      <span className="absolute -top-5 left-0 px-1.5 py-0.5 rounded text-[10px] font-mono bg-[#C85A32] text-white whitespace-nowrap shadow-sm">
+                        Face {idx + 1}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </div>
           </div>
         </div>
       )}

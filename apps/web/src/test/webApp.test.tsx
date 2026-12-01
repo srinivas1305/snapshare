@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import PhotoUploader from '@/components/PhotoUploader';
 import { AuthProvider } from '@/contexts/AuthContext';
+import DashboardPage from '@/pages/DashboardPage';
 import GuestGalleryPage from '@/pages/GuestGalleryPage';
 import HomePage from '@/pages/HomePage';
 import { api } from '@/lib/api';
@@ -180,5 +181,62 @@ describe('Phase 2 React web UI', () => {
     getSpy.mockRestore();
     eventSpy.mockRestore();
     matchSpy.mockRestore();
+  });
+
+  it('switches interactive guest preview personas on HomePage', async () => {
+    renderWithProviders(<HomePage />);
+
+    expect(await screen.findByText('Unlocked 3 photos for Riya')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Kabir/i }));
+    expect(await screen.findByText('Unlocked 3 photos for Kabir')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Show all \(6\)/i }));
+    expect(await screen.findByText('Showing all 6 sample event photos')).toBeInTheDocument();
+  });
+
+  it('renders photo collages with mediaToken on DashboardPage', async () => {
+    const occSpy = vi.spyOn(api.occasions, 'list').mockResolvedValue([
+      {
+        id: 'occ-99',
+        name: 'Aarav & Tara Reception',
+        description: null,
+        date: '2026-12-20T00:00:00Z',
+        accessCode: 'AT2026',
+        isActive: true,
+        userId: 'user-1',
+        brandName: 'Tara Studios',
+        logoUrl: null,
+        accentColor: '#C85A32',
+        photographerBio: null,
+        slideshowEnabled: true,
+        slideshowInterval: 5,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+        role: 'OWNER',
+        isOwner: true,
+        photoCount: 6,
+        faceProcessedCount: 6,
+        collaboratorCount: 1,
+        mediaToken: 'dash-mt',
+        previewThumbnailUrls: [
+          '/api/v1/photos/a1/serve?type=thumb',
+          '/api/v1/photos/a2/serve?type=thumb',
+          '/api/v1/photos/a3/serve?type=thumb',
+        ],
+      },
+    ]);
+    const collabSpy = vi.spyOn(api.collaborations, 'list').mockResolvedValue([]);
+
+    renderWithProviders(<DashboardPage />);
+
+    expect(await screen.findByText('Aarav & Tara Reception')).toBeInTheDocument();
+    expect(screen.getByText('1 occasion · 6 photos · 100% face-indexed')).toBeInTheDocument();
+    const coverImg = screen.getByAltText('Aarav & Tara Reception cover') as HTMLImageElement;
+    expect(coverImg.src).toContain('/api/v1/photos/a1/serve?type=thumb');
+    expect(coverImg.src).toContain('token=dash-mt');
+
+    occSpy.mockRestore();
+    collabSpy.mockRestore();
   });
 });

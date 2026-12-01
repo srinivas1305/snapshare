@@ -13,6 +13,13 @@ ALLOWED_PHOTO_MIME_TYPES = {
 }
 
 
+class PhotoFaceBox(BaseModel):
+    x: float
+    y: float
+    width: float
+    height: float
+
+
 class PhotoPublic(BaseModel):
     id: str
     fileName: str
@@ -22,6 +29,7 @@ class PhotoPublic(BaseModel):
     height: int | None
     faceProcessed: bool
     faceCount: int
+    faces: list[PhotoFaceBox] = Field(default_factory=list)
     occasionId: str
     uploadedById: str
     thumbnailUrl: str

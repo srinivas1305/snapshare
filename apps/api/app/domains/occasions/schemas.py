@@ -50,6 +50,7 @@ class OccasionSummary(BaseModel):
     photoCount: int
     faceProcessedCount: int
     collaboratorCount: int
+    previewThumbnailUrls: list[str] = Field(default_factory=list)
     mediaToken: str | None = None
     createdAt: str
     updatedAt: str

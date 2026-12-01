@@ -37,11 +37,6 @@ export default function Navbar() {
             <span className="text-sm font-display font-semibold tracking-tight text-neutral-900">
               SnapShare
             </span>
-            {user && (
-              <span className="hidden md:inline-flex text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-stone-100 text-neutral-500 border border-neutral-200/80">
-                Studio
-              </span>
-            )}
           </Link>
 
           <nav className="hidden sm:flex items-center gap-1.5">
