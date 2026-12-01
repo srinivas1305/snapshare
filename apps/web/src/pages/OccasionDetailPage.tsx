@@ -296,19 +296,24 @@ export default function OccasionDetailPage() {
 
   if (occasionQuery.isLoading) {
     return (
-      <div className="max-w-6xl mx-auto px-4 py-16 text-sm text-neutral-500 font-mono">
-        Loading occasion workspace...
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-6 animate-pulse">
+        <div className="surface-card p-6 h-28" />
+        <div className="surface-card p-6 h-48" />
       </div>
     );
   }
 
   if (!occasion) {
     return (
-      <div className="max-w-3xl mx-auto px-4 py-16 space-y-3">
-        <p className="text-sm text-red-600">Occasion not found or you do not have access.</p>
-        <Link to="/dashboard" className="btn-secondary">
-          Back to dashboard
-        </Link>
+      <div className="max-w-3xl mx-auto px-4 py-16">
+        <div className="surface-card p-8 text-center space-y-3">
+          <p className="text-sm text-red-600 font-medium">
+            Occasion not found or you do not have access.
+          </p>
+          <Link to="/dashboard" className="btn-secondary">
+            Back to dashboard
+          </Link>
+        </div>
       </div>
     );
   }
@@ -322,95 +327,104 @@ export default function OccasionDetailPage() {
   ];
 
   const unindexedCount = photos.filter((p) => !p.faceProcessed).length;
+  const indexedTotal = photosQuery.data?.indexedCount ?? occasion.faceProcessedCount;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-200 pb-6">
-        <div className="flex items-center gap-3.5">
-          <BrandMark
-            logoUrl={occasion.logoUrl}
-            name={occasion.brandName || occasion.name}
-            accentColor={occasion.accentColor}
-            size="lg"
-          />
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-display font-bold text-neutral-900">{occasion.name}</h1>
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-neutral-100 text-neutral-700">
-                {occasion.accessCode}
-              </span>
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
+      <div className="surface-card overflow-hidden">
+        <div className="h-1 w-full" style={{ backgroundColor: occasion.accentColor }} />
+        <div className="p-5 sm:p-6 flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <BrandMark
+              logoUrl={occasion.logoUrl}
+              name={occasion.brandName || occasion.name}
+              accentColor={occasion.accentColor}
+              size="lg"
+            />
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-display font-bold text-neutral-900 truncate">
+                  {occasion.name}
+                </h1>
+                <span className="badge-mono">{occasion.accessCode}</span>
+              </div>
+              <p className="text-xs text-neutral-500 tabular-nums">
+                {formatEventDate(occasion.date)} · <span className="font-mono">{occasion.role}</span>{' '}
+                · {indexedTotal} of {photos.length} face-indexed
+              </p>
             </div>
-            <p className="text-xs text-neutral-500 mt-0.5">
-              {formatEventDate(occasion.date)} · {occasion.role} ·{' '}
-              {photosQuery.data?.indexedCount ?? occasion.faceProcessedCount} of {photos.length}{' '}
-              face-indexed
-            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                await navigator.clipboard.writeText(occasion.accessCode);
+                setCopiedCode(true);
+                setTimeout(() => setCopiedCode(false), 1500);
+              }}
+              className="btn-secondary text-xs py-1.5 px-3"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              {copiedCode ? 'Copied code' : 'Copy code'}
+            </button>
+            <Link
+              to={`/gallery/${occasion.accessCode}`}
+              className="btn-secondary text-xs py-1.5 px-3"
+            >
+              Guest view
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+            {occasion.slideshowEnabled && (
+              <Link
+                to={`/gallery/${occasion.accessCode}/slideshow`}
+                className="btn-primary text-xs py-1.5 px-3"
+              >
+                Slideshow
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            )}
+            {occasion.isOwner && (
+              <button
+                type="button"
+                onClick={handleDeleteOccasion}
+                className="btn-danger text-xs py-1.5 px-3"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={async () => {
-              await navigator.clipboard.writeText(occasion.accessCode);
-              setCopiedCode(true);
-              setTimeout(() => setCopiedCode(false), 1500);
-            }}
-            className="btn-secondary text-xs py-1.5 px-3"
-          >
-            <Copy className="w-3.5 h-3.5" />
-            {copiedCode ? 'Copied code' : 'Copy code'}
-          </button>
-          <Link to={`/gallery/${occasion.accessCode}`} className="btn-secondary text-xs py-1.5 px-3">
-            Guest view
-            <ExternalLink className="w-3.5 h-3.5" />
-          </Link>
-          {occasion.slideshowEnabled && (
-            <Link
-              to={`/gallery/${occasion.accessCode}/slideshow`}
-              className="btn-primary text-xs py-1.5 px-3"
-            >
-              Slideshow
-              <ExternalLink className="w-3.5 h-3.5" />
-            </Link>
-          )}
-          {occasion.isOwner && (
+        <nav
+          className="flex items-center gap-1 overflow-x-auto border-t border-neutral-200/80 px-4 sm:px-6 bg-stone-50/60"
+          aria-label="Occasion sections"
+        >
+          {tabs.map(({ id, label, icon: Icon }) => (
             <button
+              key={id}
               type="button"
-              onClick={handleDeleteOccasion}
-              className="btn-danger text-xs py-1.5 px-3"
+              onClick={() => setActiveTab(id)}
+              className={`px-3 py-3 text-xs font-medium inline-flex items-center gap-1.5 border-b-2 -mb-px whitespace-nowrap transition-colors duration-150 ${
+                activeTab === id
+                  ? 'border-neutral-900 text-neutral-900'
+                  : 'border-transparent text-neutral-500 hover:text-neutral-900'
+              }`}
             >
-              <Trash2 className="w-3.5 h-3.5" />
-              Delete
+              <Icon className="w-3.5 h-3.5" />
+              <span className="tabular-nums">{label}</span>
             </button>
-          )}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-1 border-b border-neutral-200 pb-3">
-        {tabs.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setActiveTab(id)}
-            className={`px-3 py-1.5 rounded text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
-              activeTab === id
-                ? 'bg-neutral-900 text-white'
-                : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
-            }`}
-          >
-            <Icon className="w-3.5 h-3.5" />
-            {label}
-          </button>
-        ))}
+          ))}
+        </nav>
       </div>
 
       {(busyMessage || actionError) && (
         <div
-          className={`text-xs rounded px-3 py-2 border ${
+          className={`text-xs rounded-lg px-4 py-2.5 border ${
             actionError
               ? 'bg-red-50 border-red-200 text-red-700'
-              : 'bg-neutral-50 border-neutral-200 text-neutral-700'
+              : 'bg-white border-neutral-200 text-neutral-700'
           }`}
         >
           {actionError || busyMessage}
@@ -427,23 +441,42 @@ export default function OccasionDetailPage() {
             onUploadBatchFinished={() => invalidateCatalog()}
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border border-neutral-200 rounded-lg p-3.5 bg-neutral-50/70">
-            <div className="text-xs space-y-0.5">
-              <div className="flex items-center gap-2 font-medium text-neutral-900">
-                <ScanFace className="w-4 h-4" />
+          <div className="surface-card p-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="text-xs space-y-1 flex-1 min-w-[240px]">
+              <div className="flex items-center gap-2 font-medium text-neutral-900 tabular-nums">
+                <ScanFace className="w-4 h-4 text-neutral-700 shrink-0" />
                 <span>
                   {isIndexingRunning && indexSnapshot
                     ? `Server AI indexing: ${indexSnapshot.indexedPhotos}/${indexSnapshot.totalPhotos} done (${
                         indexSnapshot.runningJobs + indexSnapshot.queuedJobs
-                      } in queue${sseConnected ? ' · live' : ''})...`
+                      } in queue)...`
                     : indexSnapshot && indexSnapshot.failedJobs > 0
                     ? `${indexSnapshot.indexedPhotos}/${indexSnapshot.totalPhotos} indexed · ${indexSnapshot.failedJobs} failed job${indexSnapshot.failedJobs === 1 ? '' : 's'}`
                     : `${unindexedCount} photo${unindexedCount === 1 ? '' : 's'} pending indexing`}
                 </span>
+                {sseConnected && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    Live
+                  </span>
+                )}
               </div>
+              {indexSnapshot && indexSnapshot.totalPhotos > 0 && (
+                <div className="max-w-md h-1.5 rounded-full bg-stone-100 overflow-hidden">
+                  <div
+                    className="h-full bg-neutral-900 rounded-full transition-all duration-300"
+                    style={{
+                      width: `${Math.round(
+                        (indexSnapshot.indexedPhotos / indexSnapshot.totalPhotos) * 100
+                      )}%`,
+                    }}
+                  />
+                </div>
+              )}
               {selectedAlbum && (
-                <p className="text-neutral-500">
-                  Filtered by album: <strong>{selectedAlbum.name}</strong> ({displayedPhotos.length})
+                <p className="text-neutral-500 pt-0.5">
+                  Filtered by album: <strong className="text-neutral-800">{selectedAlbum.name}</strong>{' '}
+                  <span className="font-mono tabular-nums">({displayedPhotos.length})</span>
                 </p>
               )}
             </div>
@@ -453,7 +486,7 @@ export default function OccasionDetailPage() {
                 type="button"
                 onClick={() => void handleIndexUnindexed()}
                 disabled={unindexedCount === 0 || isIndexingRunning}
-                className="btn-primary text-xs py-1.5 px-3"
+                className="btn-primary text-xs py-1.5 px-3 tabular-nums"
               >
                 <ScanFace className="w-3.5 h-3.5" />
                 Index new ({unindexedCount})
@@ -482,7 +515,7 @@ export default function OccasionDetailPage() {
                         : new Set(displayedPhotos.map((p) => p.id))
                     )
                   }
-                  className="btn-secondary text-xs py-1 px-2.5"
+                  className="btn-secondary text-xs py-1.5 px-3 tabular-nums"
                 >
                   <CheckSquare className="w-3.5 h-3.5" />
                   {selectedIds.size === displayedPhotos.length && displayedPhotos.length > 0
@@ -493,7 +526,7 @@ export default function OccasionDetailPage() {
                   <button
                     type="button"
                     onClick={() => setSelectedAlbum(null)}
-                    className="btn-secondary text-xs py-1 px-2.5"
+                    className="btn-secondary text-xs py-1.5 px-3"
                   >
                     <X className="w-3.5 h-3.5" />
                     Clear album filter
@@ -506,7 +539,7 @@ export default function OccasionDetailPage() {
                   <button
                     type="button"
                     onClick={handleDownloadSelected}
-                    className="btn-secondary text-xs py-1 px-2.5"
+                    className="btn-secondary text-xs py-1.5 px-3 tabular-nums"
                   >
                     <Download className="w-3.5 h-3.5" />
                     Download ({selectedIds.size})
@@ -514,7 +547,7 @@ export default function OccasionDetailPage() {
                   <button
                     type="button"
                     onClick={handleBulkDelete}
-                    className="btn-danger text-xs py-1 px-2.5"
+                    className="btn-danger text-xs py-1.5 px-3 tabular-nums"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Delete selected ({selectedIds.size})
@@ -525,22 +558,24 @@ export default function OccasionDetailPage() {
           )}
 
           {displayedPhotos.length === 0 ? (
-            <div className="border border-neutral-200 rounded-lg p-10 text-center text-xs text-neutral-500">
+            <div className="surface-well p-12 text-center text-xs text-neutral-500">
               No photos in this view yet. Upload photos above to populate the catalog.
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
               {displayedPhotos.map((photo) => {
                 const live = serverJobByPhotoId.get(photo.id);
                 const isSelected = selectedIds.has(photo.id);
                 return (
                   <div
                     key={photo.id}
-                    className={`group rounded-lg border overflow-hidden bg-white transition-all ${
-                      isSelected ? 'border-neutral-900 ring-1 ring-neutral-900' : 'border-neutral-200'
+                    className={`group rounded-xl border overflow-hidden bg-white transition-all duration-150 ${
+                      isSelected
+                        ? 'border-neutral-900 ring-2 ring-neutral-900/15'
+                        : 'border-neutral-200/90 hover:border-neutral-300'
                     }`}
                   >
-                    <div className="relative aspect-square bg-neutral-100">
+                    <div className="relative aspect-square bg-stone-100 overflow-hidden">
                       <button
                         type="button"
                         onClick={() => setLightboxPhoto(photo)}
@@ -549,7 +584,7 @@ export default function OccasionDetailPage() {
                         <img
                           src={resolveMediaUrl(photo.thumbnailUrl, mediaToken)}
                           alt={photo.fileName}
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                           loading="lazy"
                         />
                       </button>
@@ -557,10 +592,10 @@ export default function OccasionDetailPage() {
                       <button
                         type="button"
                         onClick={() => toggleSelect(photo.id)}
-                        className={`absolute top-2 left-2 w-6 h-6 rounded border flex items-center justify-center text-xs transition-colors ${
+                        className={`absolute top-2.5 left-2.5 w-6 h-6 rounded-md border flex items-center justify-center text-xs transition-all duration-150 ${
                           isSelected
                             ? 'bg-neutral-900 border-neutral-900 text-white'
-                            : 'bg-white/90 border-neutral-300 text-transparent hover:border-neutral-700'
+                            : 'bg-white/90 backdrop-blur-sm border-neutral-300 text-transparent hover:border-neutral-700'
                         }`}
                         aria-label={`Select ${photo.fileName}`}
                       >
@@ -570,16 +605,28 @@ export default function OccasionDetailPage() {
                       <button
                         type="button"
                         onClick={() => handleDeleteSingle(photo.id)}
-                        className="absolute top-2 right-2 p-1 rounded bg-white/90 text-neutral-600 hover:text-red-600 border border-neutral-200 opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="absolute top-2.5 right-2.5 p-1.5 rounded-md bg-white/90 backdrop-blur-sm text-neutral-600 hover:text-red-600 border border-neutral-200/90 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
                         title="Delete photo"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
 
-                    <div className="p-2 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="px-3 py-2.5 flex items-center justify-between gap-2 text-[11px]">
                       <span className="truncate font-mono text-neutral-600">{photo.fileName}</span>
-                      <span className="font-mono shrink-0 text-neutral-500">
+                      <span
+                        className={`font-mono shrink-0 px-1.5 py-0.5 rounded tabular-nums ${
+                          live?.status === 'RUNNING'
+                            ? 'bg-amber-50 text-amber-700'
+                            : live?.status === 'QUEUED'
+                            ? 'bg-stone-100 text-neutral-600'
+                            : live?.status === 'FAILED' && !photo.faceProcessed
+                            ? 'bg-red-50 text-red-600'
+                            : photo.faceProcessed
+                            ? 'bg-stone-100 text-neutral-800 font-medium'
+                            : 'text-neutral-400'
+                        }`}
+                      >
                         {live?.status === 'RUNNING'
                           ? 'Indexing…'
                           : live?.status === 'QUEUED'
@@ -633,21 +680,26 @@ export default function OccasionDetailPage() {
 
       {activeTab === 'branding' && (
         <div className="grid md:grid-cols-12 gap-6">
-          <div className="md:col-span-5 border border-neutral-200 rounded-xl p-5 bg-white space-y-4">
-            <div className="flex items-center gap-2">
-              <QrCode className="w-4 h-4 text-neutral-700" />
-              <h2 className="text-sm font-display font-semibold text-neutral-900">
-                Event QR Code
-              </h2>
+          <div className="md:col-span-5 surface-card p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
+              <div className="flex items-center gap-2">
+                <QrCode className="w-4 h-4 text-neutral-700" />
+                <h2 className="text-sm font-display font-semibold text-neutral-900">
+                  Event QR Code
+                </h2>
+              </div>
+              <span className="badge-mono">{occasion.accessCode}</span>
             </div>
             {qrQuery.data ? (
-              <div className="space-y-3 text-center">
-                <img
-                  src={qrQuery.data.qrDataUrl}
-                  alt="Gallery QR Code"
-                  className="w-52 h-52 mx-auto border border-neutral-200 rounded p-2 bg-white"
-                />
-                <p className="text-xs font-mono text-neutral-500 break-all">
+              <div className="space-y-4 text-center">
+                <div className="surface-well p-5 inline-flex items-center justify-center mx-auto">
+                  <img
+                    src={qrQuery.data.qrDataUrl}
+                    alt="Gallery QR Code"
+                    className="w-48 h-48 rounded-lg bg-white p-2 border border-neutral-200/80"
+                  />
+                </div>
+                <p className="text-xs font-mono text-neutral-500 break-all bg-stone-50 border border-neutral-200/80 rounded-lg px-3 py-2">
                   {qrQuery.data.guestUrl}
                 </p>
                 <a
@@ -660,25 +712,34 @@ export default function OccasionDetailPage() {
                 </a>
               </div>
             ) : (
-              <p className="text-xs text-neutral-400 font-mono">Generating QR...</p>
+              <div className="surface-well p-10 text-center text-xs text-neutral-400 font-mono">
+                Generating QR...
+              </div>
             )}
           </div>
 
           <form
             onSubmit={handleSaveBranding}
-            className="md:col-span-7 border border-neutral-200 rounded-xl p-5 bg-white space-y-4"
+            className="md:col-span-7 surface-card p-6 space-y-5"
           >
-            <h2 className="text-sm font-display font-semibold text-neutral-900">
-              Studio Identity & Projector Settings
-            </h2>
+            <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
+              <h2 className="text-sm font-display font-semibold text-neutral-900">
+                Studio Identity & Projector Settings
+              </h2>
+              <span
+                className="w-3 h-3 rounded-full border border-neutral-200"
+                style={{ backgroundColor: accentColor }}
+                aria-hidden="true"
+              />
+            </div>
 
             {!occasion.isOwner && (
-              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5">
                 Only occasion owners can edit branding or slideshow settings.
               </p>
             )}
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3.5">
               <BrandMark
                 logoUrl={occasion.logoUrl}
                 name={brandName || occasion.name}
@@ -713,7 +774,7 @@ export default function OccasionDetailPage() {
               )}
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-3">
+            <div className="grid sm:grid-cols-2 gap-4">
               <div>
                 <label className="label">Studio Name</label>
                 <input
@@ -731,7 +792,7 @@ export default function OccasionDetailPage() {
                     value={accentColor}
                     onChange={(e) => setAccentColor(e.target.value)}
                     disabled={!occasion.isOwner}
-                    className="h-9 w-12 rounded border border-neutral-200"
+                    className="h-9 w-11 rounded-lg border border-neutral-200 p-0.5 bg-white cursor-pointer"
                   />
                   <input
                     value={accentColor}
@@ -753,13 +814,14 @@ export default function OccasionDetailPage() {
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <label className="inline-flex items-center gap-2 text-xs text-neutral-700">
+            <div className="surface-well p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-neutral-800 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={slideshowEnabled}
                   onChange={(e) => setSlideshowEnabled(e.target.checked)}
                   disabled={!occasion.isOwner}
+                  className="rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900"
                 />
                 Enable Live Projector Slideshow
               </label>
@@ -772,27 +834,29 @@ export default function OccasionDetailPage() {
                   value={slideshowInterval}
                   onChange={(e) => setSlideshowInterval(Number(e.target.value) || 5)}
                   disabled={!occasion.isOwner}
-                  className="input-field w-20 font-mono"
+                  className="input-field w-20 font-mono tabular-nums"
                 />
               </div>
             </div>
 
             {occasion.isOwner && (
-              <button type="submit" disabled={savingBrand} className="btn-primary">
-                {savingBrand ? 'Saving...' : 'Save Studio Settings'}
-              </button>
+              <div className="pt-1">
+                <button type="submit" disabled={savingBrand} className="btn-primary">
+                  {savingBrand ? 'Saving...' : 'Save Studio Settings'}
+                </button>
+              </div>
             )}
           </form>
         </div>
       )}
 
       {activeTab === 'team' && (
-        <div className="border border-neutral-200 rounded-xl p-5 bg-white space-y-5">
-          <div>
-            <h2 className="text-sm font-display font-semibold text-neutral-900">
+        <div className="surface-card p-6 space-y-5">
+          <div className="border-b border-neutral-100 pb-4">
+            <h2 className="text-base font-display font-semibold text-neutral-900">
               Multi-Photographer Team
             </h2>
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-neutral-500 mt-0.5">
               Invite second shooters to upload and index directly into this occasion.
             </p>
           </div>
@@ -810,7 +874,7 @@ export default function OccasionDetailPage() {
               <select
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value as 'EDITOR' | 'OWNER')}
-                className="input-field w-32"
+                className="input-field w-32 font-mono"
               >
                 <option value="EDITOR">EDITOR</option>
                 <option value="OWNER">OWNER</option>
@@ -824,19 +888,31 @@ export default function OccasionDetailPage() {
 
           <div className="divide-y divide-neutral-100">
             {(collaboratorsQuery.data ?? []).length === 0 ? (
-              <p className="text-xs text-neutral-400 py-4">No collaborators invited yet.</p>
+              <p className="text-xs text-neutral-400 py-6 text-center">
+                No collaborators invited yet.
+              </p>
             ) : (
               (collaboratorsQuery.data ?? []).map((collab) => (
                 <div
                   key={collab.id}
-                  className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  className="py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs"
                 >
-                  <div>
+                  <div className="space-y-0.5">
                     <p className="font-medium text-neutral-900">
                       {collab.userName || collab.invitedEmail}
                     </p>
-                    <p className="font-mono text-neutral-400">
-                      {collab.invitedEmail} · {collab.role} · {collab.status}
+                    <p className="font-mono text-neutral-500 flex flex-wrap items-center gap-2">
+                      <span>{collab.invitedEmail}</span>
+                      <span className="badge-mono text-[10px] py-0">{collab.role}</span>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
+                          collab.status === 'ACCEPTED'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                            : 'bg-amber-50 text-amber-700 border border-amber-200/80'
+                        }`}
+                      >
+                        {collab.status}
+                      </span>
                     </p>
                   </div>
                   {occasion.isOwner && (
@@ -866,21 +942,19 @@ export default function OccasionDetailPage() {
 
       {lightboxPhoto && (
         <div
-          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-neutral-950/95 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setLightboxPhoto(null)}
         >
-          <div
-            className="max-w-4xl w-full space-y-3"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between text-white text-xs font-mono">
-              <span>
+          <div className="max-w-5xl w-full space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between text-white text-xs font-mono bg-white/5 border border-white/10 rounded-lg px-4 py-2.5">
+              <span className="truncate tabular-nums">
                 {lightboxPhoto.fileName} ({formatBytes(lightboxPhoto.fileSize)})
               </span>
               <button
                 type="button"
                 onClick={() => setLightboxPhoto(null)}
-                className="p-1.5 rounded bg-white/10 hover:bg-white/20"
+                className="p-1.5 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
+                aria-label="Close lightbox"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -888,7 +962,7 @@ export default function OccasionDetailPage() {
             <img
               src={resolveMediaUrl(lightboxPhoto.serveUrl, mediaToken)}
               alt={lightboxPhoto.fileName}
-              className="max-h-[80vh] mx-auto rounded object-contain"
+              className="max-h-[82vh] mx-auto rounded-lg object-contain"
             />
           </div>
         </div>

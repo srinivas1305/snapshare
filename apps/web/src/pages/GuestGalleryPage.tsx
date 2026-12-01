@@ -119,8 +119,9 @@ export default function GuestGalleryPage() {
 
   if (galleryQuery.isLoading) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-16 text-sm text-neutral-500 font-mono">
-        Loading gallery...
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-6 animate-pulse">
+        <div className="surface-card p-6 h-24" />
+        <div className="surface-card p-6 h-48" />
       </div>
     );
   }
@@ -128,83 +129,88 @@ export default function GuestGalleryPage() {
   const gallery = galleryQuery.data;
   if (!gallery) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-16 space-y-3 text-center">
-        <h1 className="text-xl font-display font-bold text-neutral-900">Gallery unavailable</h1>
-        <p className="text-xs text-neutral-500">
-          This event code was not found or the photographer disabled access.
-        </p>
-        <Link to="/" className="btn-secondary">
-          Return home
-        </Link>
+      <div className="max-w-xl mx-auto px-4 py-16">
+        <div className="surface-card p-8 text-center space-y-3">
+          <h1 className="text-xl font-display font-bold text-neutral-900">Gallery unavailable</h1>
+          <p className="text-xs text-neutral-500 max-w-sm mx-auto leading-relaxed">
+            This event code was not found or the photographer disabled public access.
+          </p>
+          <div className="pt-1">
+            <Link to="/" className="btn-secondary">
+              Return home
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-      <header className="border-b border-neutral-200 pb-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <BrandMark
-            logoUrl={gallery.logoUrl}
-            name={gallery.brandName || gallery.name}
-            accentColor={gallery.accentColor}
-            size="lg"
-          />
-          <div>
-            {gallery.brandName && (
-              <p className="text-[11px] font-mono uppercase tracking-wider text-neutral-500">
-                {gallery.brandName}
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+      <header className="surface-card overflow-hidden">
+        <div className="h-1 w-full" style={{ backgroundColor: gallery.accentColor }} />
+        <div className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <BrandMark
+              logoUrl={gallery.logoUrl}
+              name={gallery.brandName || gallery.name}
+              accentColor={gallery.accentColor}
+              size="lg"
+            />
+            <div className="min-w-0">
+              {gallery.brandName && (
+                <p className="section-kicker mb-0.5">{gallery.brandName}</p>
+              )}
+              <h1 className="text-2xl sm:text-3xl font-display font-bold text-neutral-900 truncate">
+                {gallery.name}
+              </h1>
+              <p className="text-xs text-neutral-500 mt-0.5 tabular-nums">
+                {formatEventDate(gallery.date)} · {gallery.photoCount} event photos
+                {gallery.photographerBio ? ` · ${gallery.photographerBio}` : ''}
               </p>
-            )}
-            <h1 className="text-2xl sm:text-3xl font-display font-bold text-neutral-900">
-              {gallery.name}
-            </h1>
-            <p className="text-xs text-neutral-500 mt-0.5">
-              {formatEventDate(gallery.date)} · {gallery.photoCount} event photos
-              {gallery.photographerBio ? ` · ${gallery.photographerBio}` : ''}
-            </p>
+            </div>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleShareGallery()}
-            className="btn-secondary text-xs py-1.5 px-3"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            Share event
-          </button>
-          {gallery.slideshowEnabled && (
-            <Link
-              to={`/gallery/${accessCode}/slideshow`}
-              className="btn-primary text-xs py-1.5 px-3"
-              style={{ backgroundColor: gallery.accentColor }}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleShareGallery()}
+              className="btn-secondary text-xs py-1.5 px-3"
             >
-              <Play className="w-3.5 h-3.5" />
-              Live slideshow
-            </Link>
-          )}
+              <Share2 className="w-3.5 h-3.5" />
+              Share event
+            </button>
+            {gallery.slideshowEnabled && (
+              <Link
+                to={`/gallery/${accessCode}/slideshow`}
+                className="btn-primary text-xs py-1.5 px-3.5"
+                style={{ backgroundColor: gallery.accentColor }}
+              >
+                <Play className="w-3.5 h-3.5" />
+                Live slideshow
+              </Link>
+            )}
+          </div>
         </div>
       </header>
 
       {shareToast && (
-        <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-3 py-2">
+        <div className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-2.5">
           {shareToast}
         </div>
       )}
 
-      <section className="border border-neutral-200 rounded-xl p-6 bg-white space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 text-xs font-mono text-neutral-500">
-              <Lock className="w-3.5 h-3.5" />
+      <section className="surface-card p-6 sm:p-8 space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-5 border-b border-neutral-100 pb-5">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 badge-mono">
+              <Lock className="w-3 h-3" />
               <span>Private Face-Matched Access</span>
             </div>
-            <h2 className="text-lg font-display font-semibold text-neutral-900">
+            <h2 className="text-xl font-display font-semibold text-neutral-900">
               Find your photos with a quick selfie
             </h2>
-            <p className="text-xs text-neutral-500 max-w-xl">
+            <p className="text-xs text-neutral-500 max-w-prose leading-relaxed">
               To protect every guest&apos;s privacy, only photos containing your matched face are
               unlocked for viewing and downloading.
             </p>
@@ -212,16 +218,16 @@ export default function GuestGalleryPage() {
 
           <div className="space-y-1">
             <span className="label mb-1">Match Sensitivity</span>
-            <div className="inline-flex rounded border border-neutral-200 bg-neutral-50 p-0.5 text-xs">
+            <div className="inline-flex rounded-lg border border-neutral-200 bg-stone-50 p-1 text-xs">
               {SENSITIVITY_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   onClick={() => handleSensitivityChange(opt.value)}
                   title={opt.hint}
-                  className={`px-2.5 py-1 rounded transition-colors ${
+                  className={`px-3 py-1 rounded-md transition-all duration-150 ${
                     sensitivity === opt.value
-                      ? 'bg-neutral-900 text-white font-medium'
+                      ? 'bg-neutral-900 text-white font-medium shadow-sm'
                       : 'text-neutral-600 hover:text-neutral-900'
                   }`}
                 >
@@ -238,22 +244,26 @@ export default function GuestGalleryPage() {
         />
 
         {matching && (
-          <p className="text-xs font-mono text-neutral-600 flex items-center gap-2">
-            <ScanFace className="w-4 h-4 animate-pulse" />
+          <p className="text-xs font-mono text-neutral-600 flex items-center gap-2 bg-stone-50 border border-neutral-200/80 rounded-lg px-3.5 py-2.5 tabular-nums">
+            <ScanFace className="w-4 h-4 animate-pulse text-accent" />
             Matching against {gallery.faceProcessedCount} indexed event photos...
           </p>
         )}
-        {matchError && <p className="text-xs text-red-600">{matchError}</p>}
+        {matchError && (
+          <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
+            {matchError}
+          </p>
+        )}
       </section>
 
       {matchResult && (
         <section className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="surface-card p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-display font-semibold text-neutral-900">
+              <h2 className="text-lg font-display font-semibold text-neutral-900 tabular-nums">
                 Your Matched Photos ({matchResult.matches.length})
               </h2>
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs text-neutral-500 mt-0.5 tabular-nums">
                 Sensitivity: <span className="font-mono">{matchResult.sensitivity}</span> (threshold{' '}
                 {matchResult.threshold}) · searched {matchResult.indexedPhotoCount} indexed photos
               </p>
@@ -279,38 +289,37 @@ export default function GuestGalleryPage() {
                   type="button"
                   disabled={downloading || selectedIds.size === 0}
                   onClick={() => handleDownload(Array.from(selectedIds))}
-                  className="btn-primary text-xs py-1.5 px-3"
+                  className="btn-primary text-xs py-1.5 px-3.5 tabular-nums"
                   style={{ backgroundColor: gallery.accentColor }}
                 >
                   <Download className="w-3.5 h-3.5" />
-                  {downloading
-                    ? 'Preparing...'
-                    : `Download (${selectedIds.size})`}
+                  {downloading ? 'Preparing...' : `Download (${selectedIds.size})`}
                 </button>
               </div>
             )}
           </div>
 
           {matchResult.matches.length === 0 ? (
-            <div className="border border-neutral-200 rounded-lg p-8 text-center text-xs text-neutral-500">
+            <div className="surface-well p-10 text-center text-xs text-neutral-600 max-w-prose mx-auto leading-relaxed">
               No photos matched at &ldquo;{matchResult.sensitivity}&rdquo; sensitivity. Try{' '}
-              <strong>Broad</strong> mode or re-take a well-lit front-facing selfie.
+              <strong className="text-neutral-900">Broad</strong> mode or retake a well-lit
+              front-facing selfie.
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
                 {matchResult.matches.map((photo) => {
                   const isSelected = selectedIds.has(photo.id);
                   return (
                     <div
                       key={photo.id}
-                      className={`rounded-lg border overflow-hidden bg-white ${
+                      className={`group rounded-xl border overflow-hidden bg-white transition-all duration-150 ${
                         isSelected
-                          ? 'border-neutral-900 ring-1 ring-neutral-900'
-                          : 'border-neutral-200'
+                          ? 'border-neutral-900 ring-2 ring-neutral-900/15'
+                          : 'border-neutral-200/90 hover:border-neutral-300'
                       }`}
                     >
-                      <div className="relative aspect-square bg-neutral-100">
+                      <div className="relative aspect-square bg-stone-100 overflow-hidden">
                         <button
                           type="button"
                           onClick={() => {
@@ -324,7 +333,7 @@ export default function GuestGalleryPage() {
                           <img
                             src={resolveMediaUrl(photo.thumbnailUrl, matchResult.matchToken)}
                             alt={photo.fileName}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                             loading="lazy"
                           />
                         </button>
@@ -338,24 +347,24 @@ export default function GuestGalleryPage() {
                               return next;
                             })
                           }
-                          className={`absolute top-2 left-2 w-6 h-6 rounded border text-xs flex items-center justify-center ${
+                          className={`absolute top-2.5 left-2.5 w-6 h-6 rounded-md border text-xs flex items-center justify-center transition-all duration-150 ${
                             isSelected
                               ? 'bg-neutral-900 border-neutral-900 text-white'
-                              : 'bg-white/90 border-neutral-300 text-transparent'
+                              : 'bg-white/90 backdrop-blur-sm border-neutral-300 text-transparent hover:border-neutral-700'
                           }`}
                         >
                           ✓
                         </button>
-                        <span className="absolute bottom-2 right-2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/70 text-white">
+                        <span className="absolute bottom-2.5 right-2.5 text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-neutral-950/75 backdrop-blur-sm text-white">
                           {photo.confidence}% match
                         </span>
                       </div>
 
-                      <div className="p-2 flex items-center justify-between text-[11px]">
+                      <div className="px-3 py-2.5 flex items-center justify-between text-[11px] border-t border-neutral-100">
                         <button
                           type="button"
                           onClick={() => handleDownload([photo.id])}
-                          className="text-neutral-700 hover:text-neutral-900 font-medium inline-flex items-center gap-1"
+                          className="text-neutral-700 hover:text-neutral-900 font-medium inline-flex items-center gap-1 transition-colors"
                         >
                           <Download className="w-3 h-3" />
                           Save
@@ -363,7 +372,7 @@ export default function GuestGalleryPage() {
                         <button
                           type="button"
                           onClick={() => handleShareGallery(photo.id)}
-                          className="text-neutral-500 hover:text-neutral-900 inline-flex items-center gap-1"
+                          className="text-neutral-500 hover:text-neutral-900 inline-flex items-center gap-1 transition-colors"
                         >
                           <Share2 className="w-3 h-3" />
                           Share
@@ -387,26 +396,27 @@ export default function GuestGalleryPage() {
 
       {lightboxPhoto && matchResult && (
         <div
-          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-neutral-950/95 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setLightboxPhoto(null)}
         >
-          <div className="max-w-4xl w-full space-y-3" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between text-white text-xs font-mono">
-              <span>
+          <div className="max-w-5xl w-full space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between text-white text-xs font-mono bg-white/5 border border-white/10 rounded-lg px-4 py-2.5">
+              <span className="truncate tabular-nums">
                 {lightboxPhoto.fileName} · {lightboxPhoto.confidence}% match
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => handleDownload([lightboxPhoto.id])}
-                  className="px-2.5 py-1 rounded bg-white text-neutral-900 font-sans font-medium"
+                  className="px-3 py-1 rounded-md bg-white text-neutral-900 font-sans font-medium hover:bg-stone-100 transition-colors"
                 >
                   Download Original
                 </button>
                 <button
                   type="button"
                   onClick={() => setLightboxPhoto(null)}
-                  className="p-1.5 rounded bg-white/10 hover:bg-white/20"
+                  className="p-1.5 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
+                  aria-label="Close lightbox"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -415,7 +425,7 @@ export default function GuestGalleryPage() {
             <img
               src={resolveMediaUrl(lightboxPhoto.serveUrl, matchResult.matchToken)}
               alt={lightboxPhoto.fileName}
-              className="max-h-[82vh] mx-auto rounded object-contain"
+              className="max-h-[82vh] mx-auto rounded-lg object-contain"
             />
           </div>
         </div>

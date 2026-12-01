@@ -41,8 +41,13 @@ export default function DeliveryPackPage() {
 
   if (packQuery.isLoading) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-16 text-sm font-mono text-neutral-500">
-        Loading your personal photo pack...
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-6 animate-pulse">
+        <div className="surface-card p-6 h-24" />
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+          {[1, 2, 3, 4].map((slot) => (
+            <div key={slot} className="surface-card aspect-square" />
+          ))}
+        </div>
       </div>
     );
   }
@@ -50,11 +55,15 @@ export default function DeliveryPackPage() {
   const pack = packQuery.data;
   if (!pack) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-3">
-        <h1 className="text-xl font-display font-bold text-neutral-900">Photo pack not found</h1>
-        <Link to={`/gallery/${code}`} className="btn-secondary">
-          Open gallery
-        </Link>
+      <div className="max-w-xl mx-auto px-4 py-16">
+        <div className="surface-card p-8 text-center space-y-3">
+          <h1 className="text-xl font-display font-bold text-neutral-900">Photo pack not found</h1>
+          <div className="pt-1">
+            <Link to={`/gallery/${code}`} className="btn-secondary">
+              Open gallery
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
@@ -62,65 +71,70 @@ export default function DeliveryPackPage() {
   const activePhoto = pack.photos.find((p) => p.id === lightboxId);
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      <header className="border-b border-neutral-200 pb-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <BrandMark
-            logoUrl={pack.occasion.logoUrl}
-            name={pack.occasion.brandName || pack.occasion.name}
-            accentColor={pack.occasion.accentColor}
-            size="lg"
-          />
-          <div>
-            <p className="text-[11px] font-mono uppercase tracking-wider text-neutral-500">
-              Personal Photo Pack · {pack.photos.length} photos
-            </p>
-            <h1 className="text-2xl font-display font-bold text-neutral-900">
-              {pack.occasion.name}
-            </h1>
-            <p className="text-xs text-neutral-500">{formatEventDate(pack.occasion.date)}</p>
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+      <header className="surface-card overflow-hidden">
+        <div className="h-1 w-full" style={{ backgroundColor: pack.occasion.accentColor }} />
+        <div className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <BrandMark
+              logoUrl={pack.occasion.logoUrl}
+              name={pack.occasion.brandName || pack.occasion.name}
+              accentColor={pack.occasion.accentColor}
+              size="lg"
+            />
+            <div className="min-w-0">
+              <p className="section-kicker tabular-nums">
+                Personal Photo Pack · {pack.photos.length} photos
+              </p>
+              <h1 className="text-2xl font-display font-bold text-neutral-900 truncate mt-0.5">
+                {pack.occasion.name}
+              </h1>
+              <p className="text-xs text-neutral-500 mt-0.5">{formatEventDate(pack.occasion.date)}</p>
+            </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              setSelectedIds(
-                selectedIds.size === pack.photos.length
-                  ? new Set()
-                  : new Set(pack.photos.map((p) => p.id))
-              )
-            }
-            className="btn-secondary text-xs py-1.5 px-3"
-          >
-            <CheckSquare className="w-3.5 h-3.5" />
-            {selectedIds.size === pack.photos.length ? 'Clear all' : 'Select all'}
-          </button>
-          <button
-            type="button"
-            disabled={downloading || selectedIds.size === 0}
-            onClick={() => handleDownload(Array.from(selectedIds))}
-            className="btn-primary text-xs py-1.5 px-3"
-            style={{ backgroundColor: pack.occasion.accentColor }}
-          >
-            <Download className="w-3.5 h-3.5" />
-            {downloading ? 'Preparing...' : `Download (${selectedIds.size})`}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedIds(
+                  selectedIds.size === pack.photos.length
+                    ? new Set()
+                    : new Set(pack.photos.map((p) => p.id))
+                )
+              }
+              className="btn-secondary text-xs py-1.5 px-3"
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              {selectedIds.size === pack.photos.length ? 'Clear all' : 'Select all'}
+            </button>
+            <button
+              type="button"
+              disabled={downloading || selectedIds.size === 0}
+              onClick={() => handleDownload(Array.from(selectedIds))}
+              className="btn-primary text-xs py-1.5 px-3.5 tabular-nums"
+              style={{ backgroundColor: pack.occasion.accentColor }}
+            >
+              <Download className="w-3.5 h-3.5" />
+              {downloading ? 'Preparing...' : `Download (${selectedIds.size})`}
+            </button>
+          </div>
         </div>
       </header>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
         {pack.photos.map((photo) => {
           const isSelected = selectedIds.has(photo.id);
           return (
             <div
               key={photo.id}
-              className={`rounded-lg border overflow-hidden bg-white ${
-                isSelected ? 'border-neutral-900 ring-1 ring-neutral-900' : 'border-neutral-200'
+              className={`group rounded-xl border overflow-hidden bg-white transition-all duration-150 ${
+                isSelected
+                  ? 'border-neutral-900 ring-2 ring-neutral-900/15'
+                  : 'border-neutral-200/90 hover:border-neutral-300'
               }`}
             >
-              <div className="relative aspect-square bg-neutral-100">
+              <div className="relative aspect-square bg-stone-100 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setLightboxId(photo.id)}
@@ -129,7 +143,7 @@ export default function DeliveryPackPage() {
                   <img
                     src={resolveMediaUrl(photo.thumbnailUrl)}
                     alt={photo.fileName}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                   />
                 </button>
                 <button
@@ -142,23 +156,23 @@ export default function DeliveryPackPage() {
                       return next;
                     })
                   }
-                  className={`absolute top-2 left-2 w-6 h-6 rounded border text-xs flex items-center justify-center ${
+                  className={`absolute top-2.5 left-2.5 w-6 h-6 rounded-md border text-xs flex items-center justify-center transition-all duration-150 ${
                     isSelected
                       ? 'bg-neutral-900 border-neutral-900 text-white'
-                      : 'bg-white/90 border-neutral-300 text-transparent'
+                      : 'bg-white/90 backdrop-blur-sm border-neutral-300 text-transparent hover:border-neutral-700'
                   }`}
                 >
                   ✓
                 </button>
               </div>
-              <div className="p-2 flex items-center justify-between text-[11px]">
+              <div className="px-3 py-2.5 flex items-center justify-between text-[11px] border-t border-neutral-100">
                 <span className="truncate font-mono text-neutral-500 max-w-[110px]">
                   {photo.fileName}
                 </span>
                 <button
                   type="button"
                   onClick={() => handleDownload([photo.id])}
-                  className="text-neutral-800 font-medium inline-flex items-center gap-1"
+                  className="text-neutral-800 hover:text-neutral-950 font-medium inline-flex items-center gap-1 transition-colors"
                 >
                   <Download className="w-3 h-3" />
                   Save
@@ -171,16 +185,16 @@ export default function DeliveryPackPage() {
 
       {activePhoto && (
         <div
-          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-neutral-950/95 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setLightboxId(null)}
         >
-          <div className="max-w-4xl w-full space-y-3" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between text-white text-xs font-mono">
-              <span>{activePhoto.fileName}</span>
+          <div className="max-w-5xl w-full space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between text-white text-xs font-mono bg-white/5 border border-white/10 rounded-lg px-4 py-2.5">
+              <span className="truncate">{activePhoto.fileName}</span>
               <button
                 type="button"
                 onClick={() => setLightboxId(null)}
-                className="p-1.5 rounded bg-white/10"
+                className="p-1.5 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -188,7 +202,7 @@ export default function DeliveryPackPage() {
             <img
               src={resolveMediaUrl(activePhoto.serveUrl)}
               alt={activePhoto.fileName}
-              className="max-h-[82vh] mx-auto rounded object-contain"
+              className="max-h-[82vh] mx-auto rounded-lg object-contain"
             />
           </div>
         </div>

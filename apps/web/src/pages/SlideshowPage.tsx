@@ -202,13 +202,18 @@ export default function SlideshowPage() {
         )}
 
         {showQrOverlay && gallery && (
-          <div className="absolute bottom-6 right-6 bg-white text-neutral-900 rounded-xl p-4 shadow-xl border border-neutral-200 max-w-xs space-y-1">
-            <p className="text-xs font-mono uppercase text-neutral-500">Find your photos</p>
+          <div className="absolute bottom-6 right-6 bg-white/95 backdrop-blur-md text-neutral-900 rounded-xl p-5 shadow-xl border border-neutral-200 max-w-xs space-y-1.5">
+            <p className="text-[10px] font-mono uppercase tracking-[0.14em] text-neutral-500">
+              Find your photos
+            </p>
             <p className="text-sm font-display font-semibold">{gallery.name}</p>
             <p className="text-xs font-mono">
-              Code: <span className="font-bold">{gallery.accessCode}</span>
+              Code:{' '}
+              <span className="font-bold px-1.5 py-0.5 rounded bg-stone-100 border border-neutral-200">
+                {gallery.accessCode}
+              </span>
             </p>
-            <p className="text-[11px] text-neutral-500 break-all">
+            <p className="text-[11px] font-mono text-neutral-500 break-all">
               {window.location.origin}/gallery/{gallery.accessCode}
             </p>
           </div>

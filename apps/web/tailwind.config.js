@@ -11,6 +11,7 @@ export default {
           hover: '#9a3412',
           light: '#fff7ed',
         },
+        canvas: '#faf9f7',
       },
       fontFamily: {
         display: ['Space Grotesk', 'system-ui', 'sans-serif'],
@@ -18,7 +19,7 @@ export default {
         mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
       },
       letterSpacing: {
-        tighter: '-0.04em',
+        tighter: '-0.035em',
       },
       maxWidth: {
         prose: '65ch',

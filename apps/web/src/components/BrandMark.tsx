@@ -21,7 +21,7 @@ export default function BrandMark({
   if (src) {
     return (
       <div
-        className={`${dims} rounded border border-neutral-200 bg-white overflow-hidden flex items-center justify-center p-1 shrink-0`}
+        className={`${dims} rounded-lg border border-neutral-200/90 bg-white overflow-hidden flex items-center justify-center p-1 shrink-0 shadow-[0_1px_2px_rgba(15,23,42,0.03)]`}
       >
         <img src={src} alt={name} className="max-h-full max-w-full object-contain" />
       </div>
@@ -30,7 +30,7 @@ export default function BrandMark({
 
   return (
     <div
-      className={`${dims} rounded flex items-center justify-center font-mono font-semibold text-white shrink-0`}
+      className={`${dims} rounded-lg flex items-center justify-center font-mono font-semibold text-white shrink-0 ring-1 ring-inset ring-black/10`}
       style={{ backgroundColor: accentColor }}
     >
       {getInitials(name)}

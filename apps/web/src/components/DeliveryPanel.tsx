@@ -59,25 +59,25 @@ export default function DeliveryPanel({
   };
 
   return (
-    <div className="border border-neutral-200 rounded-lg p-4 bg-neutral-50/70 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="surface-well p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-display font-semibold text-neutral-900">
             Save or Send Personal Pack
           </h3>
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-neutral-500 mt-0.5 tabular-nums">
             Generate a permanent pack link for your {photoIds.length} selected photo
             {photoIds.length === 1 ? '' : 's'}.
           </p>
         </div>
 
-        <div className="inline-flex rounded border border-neutral-200 bg-white p-0.5 text-xs">
+        <div className="inline-flex rounded-lg border border-neutral-200 bg-white p-1 text-xs">
           <button
             type="button"
             onClick={() => setChannel('WHATSAPP')}
-            className={`px-2.5 py-1 rounded transition-colors inline-flex items-center gap-1 ${
+            className={`px-3 py-1 rounded-md transition-all duration-150 inline-flex items-center gap-1.5 ${
               channel === 'WHATSAPP'
-                ? 'bg-neutral-900 text-white font-medium'
+                ? 'bg-neutral-900 text-white font-medium shadow-sm'
                 : 'text-neutral-600 hover:text-neutral-900'
             }`}
           >
@@ -87,9 +87,9 @@ export default function DeliveryPanel({
           <button
             type="button"
             onClick={() => setChannel('EMAIL')}
-            className={`px-2.5 py-1 rounded transition-colors inline-flex items-center gap-1 ${
+            className={`px-3 py-1 rounded-md transition-all duration-150 inline-flex items-center gap-1.5 ${
               channel === 'EMAIL'
-                ? 'bg-neutral-900 text-white font-medium'
+                ? 'bg-neutral-900 text-white font-medium shadow-sm'
                 : 'text-neutral-600 hover:text-neutral-900'
             }`}
           >
@@ -99,7 +99,7 @@ export default function DeliveryPanel({
         </div>
       </div>
 
-      <form onSubmit={handleCreate} className="flex flex-col sm:flex-row gap-2">
+      <form onSubmit={handleCreate} className="flex flex-col sm:flex-row gap-2.5">
         {channel === 'EMAIL' ? (
           <input
             type="email"
@@ -129,13 +129,19 @@ export default function DeliveryPanel({
         </button>
       </form>
 
-      {error && <p className="text-xs text-red-600">{error}</p>}
+      {error && (
+        <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
+          {error}
+        </p>
+      )}
 
       {result && (
-        <div className="bg-white border border-neutral-200 rounded p-3 space-y-2 text-xs">
-          <p className="font-medium text-neutral-800">
-            Pack ready ({result.photoCount} photo{result.photoCount === 1 ? '' : 's'}) — status:{' '}
-            <span className="font-mono">{result.status}</span>
+        <div className="surface-card p-4 space-y-3 text-xs">
+          <p className="font-medium text-neutral-900 flex items-center justify-between gap-2 tabular-nums">
+            <span>
+              Pack ready ({result.photoCount} photo{result.photoCount === 1 ? '' : 's'})
+            </span>
+            <span className="badge-mono text-[10px] py-0">{result.status}</span>
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {result.whatsappUrl && (
@@ -169,7 +175,11 @@ export default function DeliveryPanel({
               onClick={copyPackLink}
               className="btn-secondary text-xs py-1.5 px-3"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
               {copied ? 'Copied' : 'Copy Link'}
             </button>
           </div>

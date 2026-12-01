@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
@@ -28,13 +29,13 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="max-w-md mx-auto px-4 py-16">
-      <div className="border border-neutral-200 rounded-xl p-6 sm:p-8 bg-white space-y-6">
-        <div>
-          <span className="label">Photographer Studio</span>
+    <div className="max-w-md mx-auto px-4 py-14 sm:py-20">
+      <div className="surface-card p-6 sm:p-8 space-y-6">
+        <div className="space-y-1.5 border-b border-neutral-100 pb-5">
+          <span className="section-kicker">Photographer Studio</span>
           <h1 className="text-2xl font-display font-bold text-neutral-900">Sign in</h1>
-          <p className="text-xs text-neutral-500 mt-1">
-            Access your occasions, uploads, and collaboration invitations.
+          <p className="text-xs text-neutral-500 leading-relaxed">
+            Access your occasions, uploads, Smart Albums, and team invitations.
           </p>
         </div>
 
@@ -71,19 +72,20 @@ export default function LoginPage() {
           </div>
 
           {error && (
-            <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">
+            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
               {error}
             </p>
           )}
 
-          <button type="submit" disabled={submitting} className="btn-primary w-full">
+          <button type="submit" disabled={submitting} className="btn-primary w-full py-2.5">
             {submitting ? 'Signing in...' : 'Sign in'}
+            {!submitting && <ArrowRight className="w-4 h-4" />}
           </button>
         </form>
 
-        <p className="text-xs text-neutral-500 text-center">
+        <p className="text-xs text-neutral-500 text-center pt-1 border-t border-neutral-100">
           New photographer?{' '}
-          <Link to="/register" className="text-neutral-900 font-medium underline">
+          <Link to="/register" className="text-neutral-900 font-medium underline underline-offset-4">
             Create an account
           </Link>
         </p>

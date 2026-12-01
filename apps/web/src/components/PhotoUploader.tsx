@@ -156,10 +156,13 @@ export default function PhotoUploader({
     disabled: uploading,
   });
 
+  const progressPct =
+    totalQueued > 0 ? Math.min(100, Math.round(((completedCount + failedCount) / totalQueued) * 100)) : 0;
+
   return (
-    <div className="space-y-3">
+    <div className="surface-card p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="inline-flex items-center gap-2 text-xs text-neutral-700 cursor-pointer select-none">
+        <label className="inline-flex items-center gap-2 text-xs font-medium text-neutral-800 cursor-pointer select-none">
           <input
             type="checkbox"
             checked={autoIndex}
@@ -169,40 +172,50 @@ export default function PhotoUploader({
           <Sparkles className="w-3.5 h-3.5 text-accent" />
           <span>Index faces in cloud background queue right after each upload</span>
         </label>
-        <span className="text-[11px] font-mono text-neutral-400">
+        <span className="badge-mono text-[11px] text-neutral-500">
           Direct upload (all scenes accepted)
         </span>
       </div>
 
       <div
         {...getRootProps()}
-        className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors cursor-pointer ${
+        className={`border-2 border-dashed rounded-xl p-7 sm:p-8 text-center transition-all duration-150 cursor-pointer ${
           isDragActive
-            ? 'border-neutral-900 bg-neutral-50'
-            : 'border-neutral-200 hover:border-neutral-400 bg-white'
-        } ${uploading ? 'opacity-70 pointer-events-none' : ''}`}
+            ? 'border-neutral-900 bg-stone-100/80'
+            : 'border-neutral-200 hover:border-neutral-400 bg-stone-50/40'
+        } ${uploading ? 'opacity-80 pointer-events-none' : ''}`}
       >
         <input {...getInputProps()} />
-        <CloudUpload className="w-6 h-6 text-neutral-400 mx-auto mb-2" />
-        <p className="text-sm font-medium text-neutral-800">
+        <div className="w-10 h-10 rounded-xl bg-white border border-neutral-200/90 mx-auto mb-3 flex items-center justify-center text-neutral-500 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <CloudUpload className="w-5 h-5" />
+        </div>
+        <p className="text-sm font-medium text-neutral-900 tabular-nums">
           {uploading
-            ? `Uploading ${completedCount + failedCount} of ${totalQueued} photos...`
+            ? `Uploading ${completedCount + failedCount} of ${totalQueued} photos (${progressPct}%)...`
             : 'Drag & drop full-resolution event photos, or click to select'}
         </p>
-        <p className="text-xs text-neutral-400 mt-1 font-mono">
+        <p className="text-xs text-neutral-500 mt-1 font-mono tabular-nums">
           JPEG, PNG, WebP, HEIC, AVIF up to 50 MB each
         </p>
+        {uploading && (
+          <div className="max-w-xs mx-auto mt-3 h-1.5 rounded-full bg-stone-200 overflow-hidden">
+            <div
+              className="h-full bg-neutral-900 rounded-full transition-all duration-200"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        )}
       </div>
 
       {lastSummary && (
-        <div className="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-3 py-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{lastSummary}</span>
+        <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50/90 border border-emerald-200/90 rounded-lg px-3.5 py-2.5">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+          <span className="tabular-nums font-medium">{lastSummary}</span>
         </div>
       )}
 
       {errors.length > 0 && (
-        <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2 space-y-1">
+        <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5 space-y-1">
           {errors.slice(0, 5).map((msg, i) => (
             <p key={i}>{msg}</p>
           ))}

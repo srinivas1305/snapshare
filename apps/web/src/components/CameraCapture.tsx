@@ -103,8 +103,8 @@ export default function CameraCapture({ onSelfieCaptured, disabled }: CameraCapt
   return (
     <div className="space-y-4">
       {cameraActive ? (
-        <div className="space-y-3">
-          <div className="relative rounded-lg overflow-hidden bg-neutral-950 border border-neutral-800 aspect-[4/3] max-w-md mx-auto">
+        <div className="space-y-3.5">
+          <div className="relative rounded-xl overflow-hidden bg-neutral-950 border border-neutral-800 aspect-[4/3] max-w-md mx-auto shadow-sm">
             <video
               ref={videoRef}
               autoPlay
@@ -112,18 +112,24 @@ export default function CameraCapture({ onSelfieCaptured, disabled }: CameraCapt
               muted
               className="w-full h-full object-cover scale-x-[-1]"
             />
+            <div
+              className="pointer-events-none absolute inset-0 flex items-center justify-center"
+              aria-hidden="true"
+            >
+              <div className="w-40 h-52 sm:w-44 sm:h-56 rounded-full border-2 border-dashed border-white/45" />
+            </div>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
             <button
               type="button"
               onClick={captureFromVideo}
               disabled={busy || disabled}
-              className="btn-primary"
+              className="btn-primary py-2.5 px-5"
             >
               <UserCheck className="w-4 h-4" />
               {busy ? 'Scanning...' : 'Scan my face'}
             </button>
-            <button type="button" onClick={stopCamera} className="btn-secondary">
+            <button type="button" onClick={stopCamera} className="btn-secondary py-2.5 px-4">
               <RefreshCw className="w-4 h-4" />
               Cancel
             </button>
@@ -135,7 +141,7 @@ export default function CameraCapture({ onSelfieCaptured, disabled }: CameraCapt
             type="button"
             onClick={startCamera}
             disabled={busy || disabled}
-            className="btn-primary"
+            className="btn-primary py-2.5 px-5"
           >
             <Camera className="w-4 h-4" />
             Take quick selfie
@@ -144,7 +150,7 @@ export default function CameraCapture({ onSelfieCaptured, disabled }: CameraCapt
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={busy || disabled}
-            className="btn-secondary"
+            className="btn-secondary py-2.5 px-4"
           >
             <Upload className="w-4 h-4" />
             Upload portrait
@@ -161,7 +167,7 @@ export default function CameraCapture({ onSelfieCaptured, disabled }: CameraCapt
 
       {statusMsg && <p className="text-xs font-mono text-neutral-500">{statusMsg}</p>}
       {errorMsg && (
-        <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">
+        <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
           {errorMsg}
         </p>
       )}
