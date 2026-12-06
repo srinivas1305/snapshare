@@ -48,6 +48,10 @@ class Occasion(Base):
     name: Mapped[str] = mapped_column("name", String, nullable=False)
     description: Mapped[str | None] = mapped_column("description", Text, nullable=True)
     date: Mapped[datetime] = mapped_column("date", DateTime(timezone=True), nullable=False)
+    durationDays: Mapped[int | None] = mapped_column("durationDays", Integer, nullable=True)
+    expiresAt: Mapped[datetime | None] = mapped_column(
+        "expiresAt", DateTime(timezone=True), nullable=True
+    )
     accessCode: Mapped[str] = mapped_column(
         "accessCode", String, unique=True, nullable=False, index=True
     )

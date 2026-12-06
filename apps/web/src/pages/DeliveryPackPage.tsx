@@ -1,6 +1,7 @@
+import { ApiError } from '@snapshare/api-client';
 import { formatEventDate } from '@snapshare/shared';
 import { useQuery } from '@tanstack/react-query';
-import { CheckSquare, Download, X } from 'lucide-react';
+import { CalendarClock, CheckSquare, Download, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
@@ -16,6 +17,8 @@ export default function DeliveryPackPage() {
     queryKey: ['delivery-pack', deliveryId],
     queryFn: () => api.delivery.getPack(deliveryId),
     enabled: Boolean(deliveryId),
+    retry: (failureCount, err) =>
+      !(err instanceof ApiError && err.status >= 400 && err.status < 500) && failureCount < 2,
   });
 
   useEffect(() => {
@@ -53,11 +56,25 @@ export default function DeliveryPackPage() {
   }
 
   const pack = packQuery.data;
+  const isExpired = packQuery.error instanceof ApiError && packQuery.error.status === 410;
   if (!pack) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16">
         <div className="surface-card p-8 text-center space-y-3">
-          <h1 className="text-xl font-display font-bold text-neutral-900">Photo pack not found</h1>
+          {isExpired && (
+            <div className="w-11 h-11 rounded-full bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
+              <CalendarClock className="w-5 h-5" />
+            </div>
+          )}
+          <h1 className="text-xl font-display font-bold text-neutral-900">
+            {isExpired ? 'Photo pack expired' : 'Photo pack not found'}
+          </h1>
+          {isExpired && (
+            <p className="text-xs text-neutral-500 max-w-sm mx-auto leading-relaxed">
+              This event gallery has reached the end of its scheduled availability window. Contact
+              your event photographer for access.
+            </p>
+          )}
           <div className="pt-1">
             <Link to={`/gallery/${code}`} className="btn-secondary">
               Open gallery

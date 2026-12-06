@@ -1,3 +1,4 @@
+import { ApiError } from '@snapshare/api-client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -7,6 +8,7 @@ import { AuthProvider } from '@/contexts/AuthContext';
 import DashboardPage from '@/pages/DashboardPage';
 import GuestGalleryPage from '@/pages/GuestGalleryPage';
 import HomePage from '@/pages/HomePage';
+import NewOccasionPage from '@/pages/NewOccasionPage';
 import { api } from '@/lib/api';
 
 function renderWithProviders(ui: React.ReactElement, initialRoute = '/') {
@@ -238,5 +240,93 @@ describe('Phase 2 React web UI', () => {
 
     occSpy.mockRestore();
     collabSpy.mockRestore();
+  });
+
+  it('lets photographer pick occasion expiry duration on NewOccasionPage counted from event date', async () => {
+    const createSpy = vi.spyOn(api.occasions, 'create').mockResolvedValue({
+      id: 'occ-new-1',
+      name: 'Winter Gala',
+      description: null,
+      date: '2026-12-10T12:00:00Z',
+      durationDays: 3,
+      expiresAt: '2026-12-13T12:00:00Z',
+      isExpired: false,
+      accessCode: 'WG2026',
+      isActive: true,
+      userId: 'user-1',
+      brandName: null,
+      logoUrl: null,
+      accentColor: '#18181b',
+      photographerBio: null,
+      slideshowEnabled: false,
+      slideshowInterval: 5,
+      createdAt: '2026-12-07T10:00:00Z',
+      updatedAt: '2026-12-07T10:00:00Z',
+      role: 'OWNER',
+      isOwner: true,
+      photoCount: 0,
+      faceProcessedCount: 0,
+      collaboratorCount: 0,
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/occasions/new" element={<NewOccasionPage />} />
+        <Route path="/occasions/:id" element={<div>Created Studio View</div>} />
+      </Routes>,
+      '/occasions/new'
+    );
+
+    fireEvent.change(screen.getByLabelText(/Event Name/i), {
+      target: { value: 'Winter Gala' },
+    });
+    fireEvent.change(screen.getByLabelText(/Event Date/i), {
+      target: { value: '2026-12-10' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '4 days' }));
+    expect(screen.getByText('Expires Dec 14, 2026')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Custom expiry days'), {
+      target: { value: '3' },
+    });
+    expect(screen.getByText('Expires Dec 13, 2026')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Create occasion/i }));
+
+    expect(await screen.findByText('Created Studio View')).toBeInTheDocument();
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Winter Gala',
+        date: '2026-12-10T12:00:00.000Z',
+        durationDays: 3,
+      })
+    );
+    createSpy.mockRestore();
+  });
+
+  it('displays dedicated expired notice on GuestGalleryPage when backend returns 410', async () => {
+    const getSpy = vi
+      .spyOn(api.gallery, 'get')
+      .mockRejectedValue(
+        new ApiError(
+          410,
+          'This occasion gallery has expired and is no longer accepting guest access.'
+        )
+      );
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/gallery/:code" element={<GuestGalleryPage />} />
+      </Routes>,
+      '/gallery/EXPIRED1'
+    );
+
+    expect(await screen.findByText('Gallery expired')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Guest access to this event gallery has ended after its scheduled window/i)
+    ).toBeInTheDocument();
+
+    getSpy.mockRestore();
   });
 });

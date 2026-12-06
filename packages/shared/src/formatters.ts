@@ -37,3 +37,44 @@ export function appendQueryToken(urlPath: string, token?: string | null): string
   const separator = urlPath.includes('?') ? '&' : '?';
   return `${urlPath}${separator}token=${encodeURIComponent(token)}`;
 }
+
+export function toDateInputValue(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function computeExpiryIso(
+  occasionDateOrYmd: string,
+  durationDays: number | null | undefined
+): string | null {
+  if (durationDays === null || durationDays === undefined || !Number.isFinite(durationDays) || durationDays < 1) {
+    return null;
+  }
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(occasionDateOrYmd)
+    ? `${occasionDateOrYmd}T12:00:00Z`
+    : occasionDateOrYmd;
+  const base = new Date(normalized);
+  if (Number.isNaN(base.getTime())) return null;
+  const ms = base.getTime() + Math.round(durationDays) * 24 * 60 * 60 * 1000;
+  return new Date(ms).toISOString();
+}
+
+export function formatExpiryCountdown(
+  expiresAtIso: string | null | undefined,
+  isExpired?: boolean,
+  now: Date = new Date()
+): string | null {
+  if (!expiresAtIso) return null;
+  const expiresAt = new Date(expiresAtIso);
+  if (Number.isNaN(expiresAt.getTime())) return null;
+  const diffMs = expiresAt.getTime() - now.getTime();
+  if (isExpired || diffMs <= 0) return 'Expired';
+  const diffHours = Math.ceil(diffMs / (60 * 60 * 1000));
+  if (diffHours < 24) {
+    return `${diffHours}h left`;
+  }
+  const diffDays = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
+  return `${diffDays}d left`;
+}

@@ -19,6 +19,9 @@ export const SENSITIVITY_OPTIONS: ReadonlyArray<{
 export const DEFAULT_ACCENT_COLOR = '#18181b';
 export const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 
+export const DURATION_PRESET_DAYS = [1, 3, 4, 7, 14, 30] as const;
+export const DEFAULT_DURATION_DAYS = 7;
+
 export const ALLOWED_PHOTO_MIME_TYPES = new Set([
   'image/jpeg',
   'image/jpg',

@@ -28,6 +28,7 @@ from app.core.deps import (
     get_current_user,
     get_occasion_access,
     get_optional_user,
+    require_active_public_occasion_by_code,
     require_occasion_access,
     to_iso,
 )
@@ -422,14 +423,7 @@ def match_guest_face(
             detail="Invalid selfie descriptor: expected 128 finite signed floats",
         )
 
-    occasion = db.scalar(
-        select(Occasion).where(Occasion.accessCode == payload.accessCode.strip().upper())
-    )
-    if occasion is None or not occasion.isActive:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Gallery not found or inactive",
-        )
+    occasion = require_active_public_occasion_by_code(payload.accessCode, db)
 
     photos = list(
         db.scalars(
@@ -468,12 +462,7 @@ async def match_guest_selfie_image(
     db: Session = Depends(get_db),
 ) -> FaceMatchResponse:
     """Extract selfie embedding server-side with InsightFace ONNX and match via pgvector."""
-    occasion = db.scalar(select(Occasion).where(Occasion.accessCode == accessCode.strip().upper()))
-    if occasion is None or not occasion.isActive:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Gallery not found or inactive",
-        )
+    occasion = require_active_public_occasion_by_code(accessCode, db)
 
     image_bytes = await file.read()
     if not image_bytes:

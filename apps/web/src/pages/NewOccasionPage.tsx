@@ -1,14 +1,16 @@
-import { DEFAULT_ACCENT_COLOR } from '@snapshare/shared';
+import { DEFAULT_ACCENT_COLOR, DEFAULT_DURATION_DAYS, toDateInputValue } from '@snapshare/shared';
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import DurationPicker from '@/components/DurationPicker';
 import { api } from '@/lib/api';
 
 export default function NewOccasionPage() {
   const navigate = useNavigate();
 
   const [name, setName] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => toDateInputValue());
+  const [durationDays, setDurationDays] = useState<number | null>(DEFAULT_DURATION_DAYS);
   const [description, setDescription] = useState('');
   const [brandName, setBrandName] = useState('');
   const [accentColor, setAccentColor] = useState(DEFAULT_ACCENT_COLOR);
@@ -27,6 +29,7 @@ export default function NewOccasionPage() {
       const created = await api.occasions.create({
         name: name.trim(),
         date: new Date(`${date}T12:00:00Z`).toISOString(),
+        durationDays,
         description: description.trim() || null,
         brandName: brandName.trim() || null,
         accentColor,
@@ -91,6 +94,13 @@ export default function NewOccasionPage() {
               />
             </div>
           </div>
+
+          <DurationPicker
+            eventDate={date}
+            value={durationDays}
+            onChange={setDurationDays}
+            idPrefix="new-occ-duration"
+          />
 
           <div>
             <label htmlFor="occ-desc" className="label">

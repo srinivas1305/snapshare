@@ -1,4 +1,4 @@
-import type { FaceMatchResponse, MatchedPhotoItem } from '@snapshare/api-client';
+import { ApiError, type FaceMatchResponse, type MatchedPhotoItem } from '@snapshare/api-client';
 import {
   formatEventDate,
   SENSITIVITY_OPTIONS,
@@ -6,6 +6,7 @@ import {
 } from '@snapshare/shared';
 import { useQuery } from '@tanstack/react-query';
 import {
+  CalendarClock,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
@@ -46,6 +47,8 @@ export default function GuestGalleryPage() {
     queryKey: ['public-gallery', accessCode],
     queryFn: () => api.gallery.get(accessCode),
     enabled: Boolean(accessCode),
+    retry: (failureCount, err) =>
+      !(err instanceof ApiError && err.status >= 400 && err.status < 500) && failureCount < 2,
   });
 
   useEffect(() => {
@@ -169,13 +172,24 @@ export default function GuestGalleryPage() {
   }
 
   const gallery = galleryQuery.data;
+  const isExpired =
+    galleryQuery.error instanceof ApiError && galleryQuery.error.status === 410;
   if (!gallery) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16">
         <div className="surface-card p-8 text-center space-y-3">
-          <h1 className="text-xl font-display font-bold text-neutral-900">Gallery unavailable</h1>
+          {isExpired && (
+            <div className="w-11 h-11 rounded-full bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
+              <CalendarClock className="w-5 h-5" />
+            </div>
+          )}
+          <h1 className="text-xl font-display font-bold text-neutral-900">
+            {isExpired ? 'Gallery expired' : 'Gallery unavailable'}
+          </h1>
           <p className="text-xs text-neutral-500 max-w-sm mx-auto leading-relaxed">
-            This event code was not found or the photographer disabled public access.
+            {isExpired
+              ? 'Guest access to this event gallery has ended after its scheduled window. Contact the photographer if you still need your photos.'
+              : 'This event code was not found or the photographer disabled public access.'}
           </p>
           <div className="pt-1">
             <Link to="/" className="btn-secondary">
@@ -208,6 +222,7 @@ export default function GuestGalleryPage() {
               </h1>
               <p className="text-xs text-neutral-500 mt-0.5 tabular-nums">
                 {formatEventDate(gallery.date)} · {gallery.photoCount} event photos
+                {gallery.expiresAt ? ` · Open until ${formatEventDate(gallery.expiresAt)}` : ''}
                 {gallery.photographerBio ? ` · ${gallery.photographerBio}` : ''}
               </p>
             </div>

@@ -13,9 +13,11 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import (
+    ensure_public_occasion_active,
     get_occasion_access,
     get_optional_user,
     logo_public_url,
+    require_active_public_occasion_by_code,
     resolve_frontend_base_url,
     to_iso,
 )
@@ -83,12 +85,7 @@ def create_delivery_pack(
     db: Session = Depends(get_db),
 ) -> DeliveryCreateResponse:
     """Create a permanent Email or WhatsApp personal photo delivery pack."""
-    occ = db.scalar(select(Occasion).where(Occasion.accessCode == access_code.strip().upper()))
-    if occ is None or not occ.isActive:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Gallery not found or inactive",
-        )
+    occ = require_active_public_occasion_by_code(access_code, db)
 
     requested_ids = list(dict.fromkeys(payload.photoIds))
     is_team = (
@@ -206,12 +203,7 @@ def get_delivery_pack(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Delivery pack not found",
         )
-    occ = db.get(Occasion, delivery.occasionId)
-    if occ is None or not occ.isActive:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Gallery is unavailable",
-        )
+    occ = ensure_public_occasion_active(db.get(Occasion, delivery.occasionId))
 
     try:
         photo_ids = [str(pid) for pid in json.loads(delivery.photoIds)]

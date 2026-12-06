@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import (
+    ensure_public_occasion_active,
     get_current_user,
     get_occasion_access,
     get_optional_user,
@@ -36,7 +37,7 @@ from app.domains.photos.schemas import (
     PresignTarget,
     UploadErrorItem,
 )
-from app.models.db_models import FaceDescriptor, Photo, User
+from app.models.db_models import FaceDescriptor, Occasion, Photo, User
 
 router = APIRouter(tags=["Photos & Uploads"])
 
@@ -394,12 +395,12 @@ def serve_photo(
     if current_user is not None and get_occasion_access(photo.occasionId, current_user.id, db):
         authorized = True
     elif token:
-        if verify_photo_access_token(token, photo.occasionId, photo_id) is not None:
+        studio_user_id = verify_studio_media_token(token, photo.occasionId)
+        if studio_user_id and get_occasion_access(photo.occasionId, studio_user_id, db):
             authorized = True
-        else:
-            studio_user_id = verify_studio_media_token(token, photo.occasionId)
-            if studio_user_id and get_occasion_access(photo.occasionId, studio_user_id, db):
-                authorized = True
+        elif verify_photo_access_token(token, photo.occasionId, photo_id) is not None:
+            ensure_public_occasion_active(db.get(Occasion, photo.occasionId))
+            authorized = True
 
     if not authorized:
         raise HTTPException(

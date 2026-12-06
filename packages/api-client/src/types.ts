@@ -20,6 +20,9 @@ export interface OccasionSummary {
   name: string;
   description: string | null;
   date: string;
+  durationDays?: number | null;
+  expiresAt?: string | null;
+  isExpired?: boolean;
   accessCode: string;
   isActive: boolean;
   brandName: string | null;
@@ -44,6 +47,7 @@ export interface OccasionCreateInput {
   name: string;
   description?: string | null;
   date: string;
+  durationDays?: number | null;
   brandName?: string | null;
   accentColor?: string;
   photographerBio?: string | null;
@@ -55,6 +59,7 @@ export interface OccasionUpdateInput {
   name?: string;
   description?: string | null;
   date?: string;
+  durationDays?: number | null;
   isActive?: boolean;
   brandName?: string | null;
   accentColor?: string;
@@ -217,6 +222,8 @@ export interface GalleryResponse {
   name: string;
   description: string | null;
   date: string;
+  durationDays?: number | null;
+  expiresAt?: string | null;
   accessCode: string;
   isActive: boolean;
   brandName: string | null;

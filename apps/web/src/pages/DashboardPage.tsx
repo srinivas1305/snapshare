@@ -1,4 +1,4 @@
-import { formatEventDate } from '@snapshare/shared';
+import { formatEventDate, formatExpiryCountdown } from '@snapshare/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -164,6 +164,7 @@ export default function DashboardPage() {
                 ? Math.round((occ.faceProcessedCount / occ.photoCount) * 100)
                 : 0;
             const allIndexed = occ.photoCount > 0 && occ.faceProcessedCount >= occ.photoCount;
+            const expiryCountdown = formatExpiryCountdown(occ.expiresAt, occ.isExpired);
 
             return (
               <div
@@ -231,6 +232,18 @@ export default function DashboardPage() {
                     aria-hidden="true"
                   />
 
+                  {expiryCountdown && (
+                    <span
+                      className={`absolute top-2.5 left-2.5 text-[10px] font-mono uppercase px-2 py-0.5 rounded-md border backdrop-blur-sm ${
+                        occ.isExpired
+                          ? 'bg-amber-100/95 text-amber-900 border-amber-300/80 font-medium'
+                          : 'bg-neutral-950/75 text-white border-white/15'
+                      }`}
+                    >
+                      {expiryCountdown}
+                    </span>
+                  )}
+
                   <span className="absolute top-2.5 right-2.5 text-[10px] font-mono uppercase px-2 py-0.5 rounded-md bg-white/90 backdrop-blur-sm text-neutral-700 border border-neutral-200/70">
                     {occ.role}
                   </span>
@@ -261,6 +274,12 @@ export default function DashboardPage() {
                         </Link>
                         <p className="text-xs text-neutral-500 tabular-nums">
                           {formatEventDate(occ.date)}
+                          {occ.expiresAt && (
+                            <span className={occ.isExpired ? 'text-amber-700' : 'text-neutral-400'}>
+                              {' '}
+                              · {occ.isExpired ? 'Expired' : 'Ends'} {formatEventDate(occ.expiresAt)}
+                            </span>
+                          )}
                           {occ.collaboratorCount > 0 && (
                             <span className="inline-flex items-center gap-1 ml-2 text-neutral-400">
                               · <Users className="w-3 h-3" /> {occ.collaboratorCount}

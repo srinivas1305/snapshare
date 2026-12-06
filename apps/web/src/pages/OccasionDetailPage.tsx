@@ -1,8 +1,9 @@
 import type { PhotoPublic, ServerIndexJobItem, SmartAlbumPublic } from '@snapshare/api-client';
-import { formatBytes, formatEventDate } from '@snapshare/shared';
+import { computeExpiryIso, formatBytes, formatEventDate } from '@snapshare/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
+  CalendarClock,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
@@ -29,6 +30,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import AnalyticsPanel from '@/components/AnalyticsPanel';
 import BrandMark from '@/components/BrandMark';
+import DurationPicker from '@/components/DurationPicker';
 import PhotoUploader from '@/components/PhotoUploader';
 import SmartAlbumsSection from '@/components/SmartAlbumsSection';
 import { useServerIndexProgress } from '@/hooks/useServerIndexProgress';
@@ -58,6 +60,8 @@ export default function OccasionDetailPage() {
   const lastClickedIdxRef = useRef<number | null>(null);
 
   // Branding & Settings form state
+  const [eventDateInput, setEventDateInput] = useState('');
+  const [durationDays, setDurationDays] = useState<number | null>(null);
   const [brandName, setBrandName] = useState('');
   const [accentColor, setAccentColor] = useState('#18181b');
   const [photographerBio, setPhotographerBio] = useState('');
@@ -111,6 +115,8 @@ export default function OccasionDetailPage() {
 
   useEffect(() => {
     if (!occasion) return;
+    setEventDateInput(occasion.date.slice(0, 10));
+    setDurationDays(occasion.durationDays ?? null);
     setBrandName(occasion.brandName ?? '');
     setAccentColor(occasion.accentColor || '#18181b');
     setPhotographerBio(occasion.photographerBio ?? '');
@@ -321,14 +327,20 @@ export default function OccasionDetailPage() {
     setSavingBrand(true);
     setActionError(null);
     try {
+      const dateChanged = Boolean(eventDateInput && eventDateInput !== occasion.date.slice(0, 10));
       await api.occasions.update(occasion.id, {
+        ...(dateChanged ? { date: new Date(`${eventDateInput}T12:00:00Z`).toISOString() } : {}),
+        durationDays,
         brandName: brandName.trim() || null,
         accentColor,
         photographerBio: photographerBio.trim() || null,
         slideshowEnabled,
         slideshowInterval,
       });
-      await queryClient.invalidateQueries({ queryKey: ['occasion', occasionId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['occasion', occasionId] }),
+        queryClient.invalidateQueries({ queryKey: ['occasions'] }),
+      ]);
       setBusyMessage('Studio settings saved');
       setTimeout(() => setBusyMessage(null), 2000);
     } catch (err) {
@@ -409,6 +421,11 @@ export default function OccasionDetailPage() {
 
   const unindexedCount = photos.filter((p) => !p.faceProcessed).length;
   const indexedTotal = photosQuery.data?.indexedCount ?? occasion.faceProcessedCount;
+  const previewBaseIso =
+    eventDateInput && eventDateInput !== occasion.date.slice(0, 10)
+      ? `${eventDateInput}T12:00:00Z`
+      : occasion.date;
+  const previewExpiresIso = computeExpiryIso(previewBaseIso, durationDays);
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
@@ -428,10 +445,23 @@ export default function OccasionDetailPage() {
                   {occasion.name}
                 </h1>
                 <span className="badge-mono">{occasion.accessCode}</span>
+                {occasion.isExpired && (
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
+                    Expired
+                  </span>
+                )}
               </div>
               <p className="text-xs text-neutral-500 tabular-nums">
                 {formatEventDate(occasion.date)} · <span className="font-mono">{occasion.role}</span>{' '}
                 · {indexedTotal} of {photos.length} face-indexed
+                {occasion.expiresAt && (
+                  <span className={occasion.isExpired ? 'text-amber-700 font-medium' : ''}>
+                    {' '}
+                    · {occasion.isExpired ? 'Expired' : 'Expires'}{' '}
+                    {formatEventDate(occasion.expiresAt)}
+                    {occasion.durationDays ? ` (${occasion.durationDays}d)` : ''}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -499,6 +529,31 @@ export default function OccasionDetailPage() {
           ))}
         </nav>
       </div>
+
+      {occasion.isExpired && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+          <div className="flex items-center gap-2.5">
+            <CalendarClock className="w-4 h-4 shrink-0 text-amber-700" />
+            <span>
+              Guest gallery access expired on{' '}
+              <strong>
+                {occasion.expiresAt ? formatEventDate(occasion.expiresAt) : 'its scheduled date'}
+              </strong>
+              {occasion.durationDays ? ` (${occasion.durationDays} days from event date)` : ''}.
+              Studio catalog &amp; ZIP exports remain available.
+            </span>
+          </div>
+          {occasion.isOwner && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('branding')}
+              className="btn-secondary text-xs py-1 px-3 bg-white border-amber-300 text-amber-900 hover:bg-amber-100/60"
+            >
+              Extend duration
+            </button>
+          )}
+        </div>
+      )}
 
       {(busyMessage || actionError) && (
         <div
@@ -876,7 +931,8 @@ export default function OccasionDetailPage() {
                         {occasion.name}
                       </h3>
                       <p className="text-[11px] text-neutral-500 tabular-nums">
-                        {formatEventDate(occasion.date)}
+                        {formatEventDate(previewBaseIso)}
+                        {previewExpiresIso && ` · Open until ${formatEventDate(previewExpiresIso)}`}
                       </p>
                     </div>
 
@@ -1040,6 +1096,31 @@ export default function OccasionDetailPage() {
                 onChange={(e) => setPhotographerBio(e.target.value)}
                 disabled={!occasion.isOwner}
                 className="input-field"
+              />
+            </div>
+
+            <div className="border-t border-neutral-100 pt-4 space-y-4">
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="edit-occ-date" className="label">
+                    Event Date
+                  </label>
+                  <input
+                    id="edit-occ-date"
+                    type="date"
+                    value={eventDateInput}
+                    onChange={(e) => setEventDateInput(e.target.value)}
+                    disabled={!occasion.isOwner}
+                    className="input-field font-mono"
+                  />
+                </div>
+              </div>
+              <DurationPicker
+                eventDate={previewBaseIso}
+                value={durationDays}
+                onChange={setDurationDays}
+                disabled={!occasion.isOwner}
+                idPrefix="edit-occ-duration"
               />
             </div>
 

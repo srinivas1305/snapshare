@@ -1,9 +1,11 @@
 import { MemoryTokenStorage, SnapShareApiClient } from '@snapshare/api-client';
 import {
   appendQueryToken,
+  computeExpiryIso,
   distanceToConfidence,
   euclideanDistance,
   formatBytes,
+  formatExpiryCountdown,
   isValidFaceNetVector,
   isValidHexColor,
 } from '@snapshare/shared';
@@ -30,6 +32,25 @@ describe('@snapshare/shared utilities', () => {
     expect(appendQueryToken('/api/v1/photos/1/serve?type=thumb', 'abc.sig')).toBe(
       '/api/v1/photos/1/serve?type=thumb&token=abc.sig'
     );
+  });
+
+  it('computes expiry dates from occasion date and formats remaining countdowns', () => {
+    expect(computeExpiryIso('2026-12-07', 3)).toBe('2026-12-10T12:00:00.000Z');
+    expect(computeExpiryIso('2026-12-07', null)).toBeNull();
+    expect(
+      formatExpiryCountdown(
+        '2026-12-10T12:00:00.000Z',
+        false,
+        new Date('2026-12-07T12:00:00.000Z')
+      )
+    ).toBe('3d left');
+    expect(
+      formatExpiryCountdown(
+        '2026-12-06T12:00:00.000Z',
+        true,
+        new Date('2026-12-07T12:00:00.000Z')
+      )
+    ).toBe('Expired');
   });
 });
 

@@ -31,6 +31,8 @@ class GalleryResponse(BaseModel):
     name: str
     description: str | None
     date: str
+    durationDays: int | None = None
+    expiresAt: str | None = None
     accessCode: str
     isActive: bool
     brandName: str | None

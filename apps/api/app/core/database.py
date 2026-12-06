@@ -65,6 +65,12 @@ def ensure_phase3_schema(target_engine) -> bool:
     if target_engine.dialect.name == "postgresql":
         with target_engine.begin() as conn:
             conn.execute(
+                text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "durationDays" INTEGER;')
+            )
+            conn.execute(
+                text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "expiresAt" TIMESTAMPTZ;')
+            )
+            conn.execute(
                 text(
                     'ALTER TABLE "FaceDescriptor" '
                     "ADD COLUMN IF NOT EXISTS \"modelVersion\" TEXT NOT NULL DEFAULT 'facenet_128';"
@@ -90,6 +96,13 @@ def ensure_phase3_schema(target_engine) -> bool:
                 logger.warning("pgvector extension setup skipped (%s); using JSON fallback", exc)
     elif target_engine.dialect.name == "sqlite":
         with target_engine.begin() as conn:
+            occ_cols = {
+                row[1] for row in conn.execute(text('PRAGMA table_info("Occasion")')).fetchall()
+            }
+            if "durationDays" not in occ_cols:
+                conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "durationDays" INTEGER;'))
+            if "expiresAt" not in occ_cols:
+                conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "expiresAt" DATETIME;'))
             cols = {
                 row[1]
                 for row in conn.execute(text('PRAGMA table_info("FaceDescriptor")')).fetchall()

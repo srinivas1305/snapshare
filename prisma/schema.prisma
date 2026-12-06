@@ -24,6 +24,8 @@ model Occasion {
   name              String
   description       String?
   date              DateTime
+  durationDays      Int?
+  expiresAt         DateTime?
   accessCode        String          @unique
   coverImage        String?
   isActive          Boolean         @default(true)

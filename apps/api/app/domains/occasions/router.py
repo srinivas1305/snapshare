@@ -22,10 +22,13 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import (
+    compute_expires_at,
     get_current_user,
+    is_occasion_expired,
     logo_public_url,
     require_occasion_access,
     resolve_frontend_base_url,
+    resolved_expires_at,
     sync_user_collaborations,
     to_iso,
 )
@@ -86,11 +89,15 @@ def _serialize_occasion(
         ).all()
     )
     typed_role = "OWNER" if role == "OWNER" else "EDITOR"
+    expires_at = resolved_expires_at(occasion)
     return OccasionSummary(
         id=occasion.id,
         name=occasion.name,
         description=occasion.description,
         date=to_iso(occasion.date) or "",
+        durationDays=occasion.durationDays,
+        expiresAt=to_iso(expires_at),
+        isExpired=is_occasion_expired(occasion),
         accessCode=occasion.accessCode,
         isActive=occasion.isActive,
         brandName=occasion.brandName,
@@ -175,6 +182,8 @@ def create_occasion(
         name=payload.name.strip(),
         description=payload.description.strip() if payload.description else None,
         date=payload.date,
+        durationDays=payload.durationDays,
+        expiresAt=compute_expires_at(payload.date, payload.durationDays),
         accessCode=_unique_access_code(db),
         brandName=payload.brandName.strip() if payload.brandName else None,
         accentColor=payload.accentColor,
@@ -210,8 +219,9 @@ def update_occasion(
     """Update occasion metadata; owner-only fields enforce OWNER role."""
     access = require_occasion_access(occasion_id, current_user, db)
     occ = access.occasion
+    fields_set = payload.model_fields_set
 
-    owner_only_fields_sent = any(
+    owner_only_fields_sent = "durationDays" in fields_set or any(
         val is not None
         for val in (
             payload.brandName,
@@ -225,7 +235,9 @@ def update_occasion(
     if owner_only_fields_sent and not access.is_owner:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only occasion owners can change branding, status, or slideshow settings",
+            detail=(
+                "Only occasion owners can change branding, status, expiry, or slideshow settings"
+            ),
         )
 
     if payload.name is not None:
@@ -234,6 +246,10 @@ def update_occasion(
         occ.description = payload.description.strip() or None
     if payload.date is not None:
         occ.date = payload.date
+    if "durationDays" in fields_set:
+        occ.durationDays = payload.durationDays
+    if payload.date is not None or "durationDays" in fields_set:
+        occ.expiresAt = compute_expires_at(occ.date, occ.durationDays)
     if payload.isActive is not None:
         occ.isActive = payload.isActive
     if payload.brandName is not None:

@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -190,3 +190,54 @@ def resolve_frontend_base_url(
                 return normalized
 
     return configured_base
+
+
+def ensure_utc(dt: datetime) -> datetime:
+    """Normalize naive (SQLite) or timezone-aware datetimes to timezone-aware UTC."""
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
+def compute_expires_at(occasion_date: datetime, duration_days: int | None) -> datetime | None:
+    """Calculate occasion expiry timestamp counted from the occasion date."""
+    if duration_days is None:
+        return None
+    return ensure_utc(occasion_date) + timedelta(days=duration_days)
+
+
+def resolved_expires_at(occasion: Occasion) -> datetime | None:
+    """Return explicit or derived expiry timestamp for an occasion."""
+    if occasion.expiresAt is not None:
+        return ensure_utc(occasion.expiresAt)
+    if occasion.durationDays is not None:
+        return compute_expires_at(occasion.date, occasion.durationDays)
+    return None
+
+
+def is_occasion_expired(occasion: Occasion, now: datetime | None = None) -> bool:
+    """Check whether the occasion validity window has elapsed."""
+    expires_at = resolved_expires_at(occasion)
+    if expires_at is None:
+        return False
+    current = ensure_utc(now) if now is not None else datetime.now(UTC)
+    return current >= expires_at
+
+
+def ensure_public_occasion_active(occasion: Occasion | None) -> Occasion:
+    """Ensure a public occasion exists, is active, and has not expired."""
+    if occasion is None or not occasion.isActive:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Gallery not found or inactive",
+        )
+    if is_occasion_expired(occasion):
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="This occasion gallery has expired and is no longer accepting guest access.",
+        )
+    return occasion
+
+
+def require_active_public_occasion_by_code(access_code: str, db: Session) -> Occasion:
+    """Look up an occasion by guest code and enforce active & unexpired status."""
+    occ = db.scalar(select(Occasion).where(Occasion.accessCode == access_code.strip().upper()))
+    return ensure_public_occasion_active(occ)

@@ -21,7 +21,15 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_occasion_access, get_optional_user, logo_public_url, to_iso
+from app.core.deps import (
+    ensure_public_occasion_active,
+    get_occasion_access,
+    get_optional_user,
+    logo_public_url,
+    require_active_public_occasion_by_code,
+    resolved_expires_at,
+    to_iso,
+)
 from app.core.security import create_photo_access_token, hash_ip, verify_photo_access_token
 from app.core.storage import storage
 from app.domains.gallery.schemas import (
@@ -33,16 +41,6 @@ from app.domains.gallery.schemas import (
 from app.models.db_models import Occasion, Photo, User, ViewEvent
 
 router = APIRouter(tags=["Public Gallery & Downloads"])
-
-
-def _get_active_occasion_by_code(access_code: str, db: Session) -> Occasion:
-    occ = db.scalar(select(Occasion).where(Occasion.accessCode == access_code.strip().upper()))
-    if occ is None or not occ.isActive:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Gallery not found or inactive",
-        )
-    return occ
 
 
 def _slugify(value: str) -> str:
@@ -59,7 +57,7 @@ def get_public_gallery(
     db: Session = Depends(get_db),
 ) -> GalleryResponse:
     """Return guest gallery metadata; hide catalog photos unless slideshow or team-authorized."""
-    occ = _get_active_occasion_by_code(access_code, db)
+    occ = require_active_public_occasion_by_code(access_code, db)
 
     total_count = db.scalar(select(func.count(Photo.id)).where(Photo.occasionId == occ.id)) or 0
     indexed_count = (
@@ -106,6 +104,8 @@ def get_public_gallery(
         name=occ.name,
         description=occ.description,
         date=to_iso(occ.date) or "",
+        durationDays=occ.durationDays,
+        expiresAt=to_iso(resolved_expires_at(occ)),
         accessCode=occ.accessCode,
         isActive=occ.isActive,
         brandName=occ.brandName,
@@ -131,13 +131,19 @@ def download_gallery_photos(
     db: Session = Depends(get_db),
 ):
     """Download single photo or zero-compression ZIP archive of authorized photos."""
-    occ = _get_active_occasion_by_code(access_code, db)
+    occ = db.scalar(select(Occasion).where(Occasion.accessCode == access_code.strip().upper()))
+    if occ is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Gallery not found or inactive",
+        )
     requested_ids = list(dict.fromkeys(payload.photoIds))
 
     is_team = (
         current_user is not None and get_occasion_access(occ.id, current_user.id, db) is not None
     )
     if not is_team:
+        ensure_public_occasion_active(occ)
         allowed_ids = verify_photo_access_token(payload.token, occ.id)
         if allowed_ids is None:
             raise HTTPException(
@@ -224,7 +230,7 @@ def record_gallery_event(
     db: Session = Depends(get_db),
 ) -> dict[str, str | bool]:
     """Record a public guest engagement or QR/share analytics event."""
-    occ = _get_active_occasion_by_code(access_code, db)
+    occ = require_active_public_occasion_by_code(access_code, db)
     client_ip = request.client.host if request.client else None
     event = ViewEvent(
         occasionId=occ.id,
