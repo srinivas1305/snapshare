@@ -1,11 +1,21 @@
 import { ArrowRight } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 
 export default function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const redirectParam = searchParams.get('redirect');
+  const redirectTo =
+    redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//')
+      ? redirectParam
+      : '/dashboard';
+  const loginHref = redirectParam
+    ? `/login?redirect=${encodeURIComponent(redirectParam)}`
+    : '/login';
+  const isJoiningGroup = redirectTo.startsWith('/join/');
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -19,7 +29,7 @@ export default function RegisterPage() {
     setError(null);
     try {
       await register(name.trim(), email.trim(), password);
-      navigate('/dashboard', { replace: true });
+      navigate(redirectTo, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to register');
     } finally {
@@ -31,10 +41,14 @@ export default function RegisterPage() {
     <div className="max-w-md mx-auto px-4 py-14 sm:py-20">
       <div className="surface-card p-6 sm:p-8 space-y-6">
         <div className="space-y-1.5 border-b border-neutral-100 pb-5">
-          <span className="section-kicker">Create Studio Account</span>
+          <span className="section-kicker">
+            {isJoiningGroup ? 'Join Occasion Group' : 'Create SnapShare Account'}
+          </span>
           <h1 className="text-2xl font-display font-bold text-neutral-900">Get started</h1>
           <p className="text-xs text-neutral-500 leading-relaxed">
-            Pending team invitations matching your email are linked automatically.
+            {isJoiningGroup
+              ? 'Use your real name so the occasion host can recognize and approve your request.'
+              : 'Create a photographer workspace or join an occasion group via an invite link.'}
           </p>
         </div>
 
@@ -93,14 +107,18 @@ export default function RegisterPage() {
           )}
 
           <button type="submit" disabled={submitting} className="btn-accent w-full py-2.5">
-            {submitting ? 'Creating workspace...' : 'Create account'}
+            {submitting
+              ? 'Creating account...'
+              : isJoiningGroup
+              ? 'Create account & continue'
+              : 'Create account'}
             {!submitting && <ArrowRight className="w-4 h-4" />}
           </button>
         </form>
 
         <p className="text-xs text-neutral-500 text-center pt-1 border-t border-neutral-100">
           Already registered?{' '}
-          <Link to="/login" className="text-neutral-900 font-medium underline underline-offset-4">
+          <Link to={loginHref} className="text-neutral-900 font-medium underline underline-offset-4">
             Sign in
           </Link>
         </p>

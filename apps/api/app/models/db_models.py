@@ -2,7 +2,17 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -37,6 +47,11 @@ class User(Base):
         back_populates="uploadedBy", cascade="all, delete-orphan"
     )
     collaborations: Mapped[list["Collaborator"]] = relationship(back_populates="user")
+    groupMemberships: Mapped[list["OccasionGroupMember"]] = relationship(
+        foreign_keys="[OccasionGroupMember.userId]",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
 
 
 class Occasion(Base):
@@ -54,6 +69,9 @@ class Occasion(Base):
     )
     accessCode: Mapped[str] = mapped_column(
         "accessCode", String, unique=True, nullable=False, index=True
+    )
+    groupInviteCode: Mapped[str | None] = mapped_column(
+        "groupInviteCode", String, unique=True, nullable=True, index=True
     )
     coverImage: Mapped[str | None] = mapped_column("coverImage", String, nullable=True)
     isActive: Mapped[bool] = mapped_column("isActive", Boolean, nullable=False, default=True)
@@ -96,6 +114,9 @@ class Occasion(Base):
         back_populates="occasion", cascade="all, delete-orphan"
     )
     indexJobs: Mapped[list["FaceIndexJob"]] = relationship(
+        back_populates="occasion", cascade="all, delete-orphan"
+    )
+    groupMembers: Mapped[list["OccasionGroupMember"]] = relationship(
         back_populates="occasion", cascade="all, delete-orphan"
     )
 
@@ -309,3 +330,52 @@ class FaceIndexJob(Base):
 
     occasion: Mapped["Occasion"] = relationship(back_populates="indexJobs")
     photo: Mapped["Photo"] = relationship(back_populates="indexJobs")
+
+
+class OccasionGroupMember(Base):
+    """Guest account membership or pending join request for an occasion group."""
+
+    __tablename__ = "OccasionGroupMember"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    occasionId: Mapped[str] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    userId: Mapped[str] = mapped_column(
+        "userId",
+        String,
+        ForeignKey("User.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    requestedName: Mapped[str] = mapped_column("requestedName", String, nullable=False)
+    note: Mapped[str | None] = mapped_column("note", Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        "status", String, nullable=False, default="PENDING", index=True
+    )
+    reviewedById: Mapped[str | None] = mapped_column(
+        "reviewedById",
+        String,
+        ForeignKey("User.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reviewedAt: Mapped[datetime | None] = mapped_column(
+        "reviewedAt", DateTime(timezone=True), nullable=True
+    )
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updatedAt: Mapped[datetime] = mapped_column(
+        "updatedAt", DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    occasion: Mapped["Occasion"] = relationship(back_populates="groupMembers")
+    user: Mapped["User"] = relationship(foreign_keys=[userId], back_populates="groupMemberships")
+
+    __table_args__ = (
+        UniqueConstraint("occasionId", "userId", name="uq_occasion_group_member_user"),
+    )

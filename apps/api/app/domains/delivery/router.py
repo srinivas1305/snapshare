@@ -14,6 +14,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import (
     ensure_public_occasion_active,
+    get_approved_group_member,
     get_occasion_access,
     get_optional_user,
     logo_public_url,
@@ -91,7 +92,11 @@ def create_delivery_pack(
     is_team = (
         current_user is not None and get_occasion_access(occ.id, current_user.id, db) is not None
     )
-    if not is_team:
+    is_group_member = (
+        current_user is not None
+        and get_approved_group_member(occ.id, current_user.id, db) is not None
+    )
+    if not (is_team or is_group_member):
         allowed_ids = verify_photo_access_token(payload.token, occ.id)
         if allowed_ids is None:
             raise HTTPException(

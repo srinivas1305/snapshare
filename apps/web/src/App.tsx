@@ -3,8 +3,10 @@ import Navbar from '@/components/Navbar';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import DashboardPage from '@/pages/DashboardPage';
 import DeliveryPackPage from '@/pages/DeliveryPackPage';
+import GroupGalleryPage from '@/pages/GroupGalleryPage';
 import GuestGalleryPage from '@/pages/GuestGalleryPage';
 import HomePage from '@/pages/HomePage';
+import JoinGroupPage from '@/pages/JoinGroupPage';
 import LoginPage from '@/pages/LoginPage';
 import NewOccasionPage from '@/pages/NewOccasionPage';
 import OccasionDetailPage from '@/pages/OccasionDetailPage';
@@ -41,6 +43,15 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <OccasionDetailPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/join/:inviteCode" element={<JoinGroupPage />} />
+          <Route
+            path="/groups/:occasionId"
+            element={
+              <ProtectedRoute>
+                <GroupGalleryPage />
               </ProtectedRoute>
             }
           />

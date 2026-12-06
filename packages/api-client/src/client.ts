@@ -14,8 +14,15 @@ import type {
   FaceBoxInput,
   FaceMatchResponse,
   GalleryResponse,
+  GroupGalleryResponse,
+  GroupInvitePreviewResponse,
+  GroupInviteRotateResponse,
+  GroupMemberPublic,
+  GroupMemberStatus,
+  MyGroupSummary,
   OccasionAnalyticsResponse,
   OccasionCreateInput,
+  OccasionGroupManageResponse,
   OccasionPhotoListResponse,
   OccasionQrResponse,
   OccasionSummary,
@@ -501,5 +508,59 @@ export class SnapShareApiClient {
   readonly analytics = {
     get: (occasionId: string): Promise<OccasionAnalyticsResponse> =>
       this.request<OccasionAnalyticsResponse>(`/occasions/${occasionId}/analytics`),
+  };
+
+  readonly groups = {
+    getInvitePreview: (inviteCode: string): Promise<GroupInvitePreviewResponse> =>
+      this.request<GroupInvitePreviewResponse>(`/groups/invite/${encodeURIComponent(inviteCode)}`),
+
+    requestToJoin: (
+      inviteCode: string,
+      input: { name?: string; note?: string } = {}
+    ): Promise<GroupMemberPublic> =>
+      this.request<GroupMemberPublic>(`/groups/invite/${encodeURIComponent(inviteCode)}/request`, {
+        method: 'POST',
+        ...this.jsonBody(input),
+      }),
+
+    listMine: (): Promise<MyGroupSummary[]> => this.request<MyGroupSummary[]>('/groups/mine'),
+
+    getGallery: (occasionId: string): Promise<GroupGalleryResponse> =>
+      this.request<GroupGalleryResponse>(`/groups/${occasionId}/gallery`),
+
+    manage: (
+      occasionId: string,
+      params?: { search?: string; status?: GroupMemberStatus; baseUrl?: string }
+    ): Promise<OccasionGroupManageResponse> => {
+      const qs = new URLSearchParams();
+      if (params?.search) qs.set('search', params.search);
+      if (params?.status) qs.set('status', params.status);
+      if (params?.baseUrl) qs.set('baseUrl', params.baseUrl);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return this.request<OccasionGroupManageResponse>(`/occasions/${occasionId}/group${suffix}`);
+    },
+
+    rotateInvite: (occasionId: string, baseUrl?: string): Promise<GroupInviteRotateResponse> => {
+      const suffix = baseUrl ? `?baseUrl=${encodeURIComponent(baseUrl)}` : '';
+      return this.request<GroupInviteRotateResponse>(
+        `/occasions/${occasionId}/group/rotate${suffix}`,
+        { method: 'POST' }
+      );
+    },
+
+    reviewRequest: (
+      occasionId: string,
+      memberId: string,
+      action: 'approve' | 'decline'
+    ): Promise<GroupMemberPublic> =>
+      this.request<GroupMemberPublic>(`/occasions/${occasionId}/group/requests/${memberId}`, {
+        method: 'PATCH',
+        ...this.jsonBody({ action }),
+      }),
+
+    removeMember: (occasionId: string, memberId: string): Promise<{ removed: boolean }> =>
+      this.request<{ removed: boolean }>(`/occasions/${occasionId}/group/members/${memberId}`, {
+        method: 'DELETE',
+      }),
   };
 }

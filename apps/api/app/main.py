@@ -15,6 +15,7 @@ from app.domains.delivery import router as delivery_router
 from app.domains.faces import router as faces_router
 from app.domains.faces.jobs import face_index_queue
 from app.domains.gallery import router as gallery_router
+from app.domains.groups import router as groups_router
 from app.domains.occasions import router as occasions_router
 from app.domains.photos import router as photos_router
 from app.models import db_models  # noqa: F401  # Ensure all tables are registered
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(photos_router, prefix=api_prefix)
     app.include_router(faces_router, prefix=api_prefix)
     app.include_router(gallery_router, prefix=api_prefix)
+    app.include_router(groups_router, prefix=api_prefix)
     app.include_router(delivery_router, prefix=api_prefix)
     app.include_router(analytics_router, prefix=api_prefix)
 

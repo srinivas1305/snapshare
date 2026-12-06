@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
   Check,
+  Clock,
   Copy,
   ExternalLink,
   Image as ImageIcon,
@@ -14,6 +15,76 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
 import { api, resolveMediaUrl } from '@/lib/api';
+
+function PhotoCollageStrip({
+  previews,
+  mediaToken,
+  altLabel,
+  emptyLabel = 'No photos yet',
+}: {
+  previews: string[];
+  mediaToken?: string | null;
+  altLabel: string;
+  emptyLabel?: string;
+}) {
+  if (previews.length === 0) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-neutral-400">
+        <ImageIcon className="w-5 h-5 opacity-70" />
+        <span className="text-[11px] font-mono">{emptyLabel}</span>
+      </div>
+    );
+  }
+  if (previews.length === 1) {
+    return (
+      <img
+        src={resolveMediaUrl(previews[0], mediaToken)}
+        alt={altLabel}
+        className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+        loading="lazy"
+      />
+    );
+  }
+  if (previews.length === 2) {
+    return (
+      <div className="grid grid-cols-2 gap-0.5 w-full h-full bg-white">
+        {previews.slice(0, 2).map((thumb, idx) => (
+          <img
+            key={idx}
+            src={resolveMediaUrl(thumb, mediaToken)}
+            alt={`${altLabel} preview ${idx + 1}`}
+            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+            loading="lazy"
+          />
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="grid grid-cols-3 gap-0.5 w-full h-full bg-white">
+      <img
+        src={resolveMediaUrl(previews[0], mediaToken)}
+        alt={`${altLabel} cover`}
+        className="col-span-2 w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+        loading="lazy"
+      />
+      <div className="grid grid-rows-2 gap-0.5 h-full">
+        <img
+          src={resolveMediaUrl(previews[1], mediaToken)}
+          alt={`${altLabel} preview 2`}
+          className="w-full h-full object-cover"
+          loading="lazy"
+        />
+        <img
+          src={resolveMediaUrl(previews[2], mediaToken)}
+          alt={`${altLabel} preview 3`}
+          className="w-full h-full object-cover"
+          loading="lazy"
+        />
+      </div>
+    </div>
+  );
+}
 
 export default function DashboardPage() {
   const queryClient = useQueryClient();
@@ -29,6 +100,11 @@ export default function DashboardPage() {
     queryFn: () => api.collaborations.list(),
   });
 
+  const myGroupsQuery = useQuery({
+    queryKey: ['my-groups'],
+    queryFn: () => api.groups.listMine(),
+  });
+
   const respondMutation = useMutation({
     mutationFn: ({ collabId, action }: { collabId: string; action: 'accept' | 'decline' }) =>
       api.collaborations.respond(collabId, action),
@@ -40,6 +116,7 @@ export default function DashboardPage() {
 
   const pendingInvites = (invitesQuery.data ?? []).filter((inv) => inv.status === 'PENDING');
   const occasions = occasionsQuery.data ?? [];
+  const myGroups = myGroupsQuery.data ?? [];
 
   const totalPhotos = occasions.reduce((sum, occ) => sum + occ.photoCount, 0);
   const totalIndexed = occasions.reduce((sum, occ) => sum + occ.faceProcessedCount, 0);
@@ -136,7 +213,7 @@ export default function DashboardPage() {
             </div>
           ))}
         </div>
-      ) : occasions.length === 0 ? (
+      ) : occasions.length === 0 && myGroups.length === 0 ? (
         <div className="surface-well p-12 text-center space-y-3">
           <div className="w-11 h-11 rounded-xl bg-white border border-neutral-200 mx-auto flex items-center justify-center text-neutral-600">
             <ImageIcon className="w-5 h-5" />
@@ -156,200 +233,281 @@ export default function DashboardPage() {
           </div>
         </div>
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {occasions.map((occ) => {
-            const previews = occ.previewThumbnailUrls ?? [];
-            const indexPct =
-              occ.photoCount > 0
-                ? Math.round((occ.faceProcessedCount / occ.photoCount) * 100)
-                : 0;
-            const allIndexed = occ.photoCount > 0 && occ.faceProcessedCount >= occ.photoCount;
-            const expiryCountdown = formatExpiryCountdown(occ.expiresAt, occ.isExpired);
+        <div className="space-y-10">
+          {occasions.length > 0 && (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {occasions.map((occ) => {
+                const previews = occ.previewThumbnailUrls ?? [];
+                const indexPct =
+                  occ.photoCount > 0
+                    ? Math.round((occ.faceProcessedCount / occ.photoCount) * 100)
+                    : 0;
+                const allIndexed = occ.photoCount > 0 && occ.faceProcessedCount >= occ.photoCount;
+                const expiryCountdown = formatExpiryCountdown(occ.expiresAt, occ.isExpired);
+                const pendingReqCount = occ.pendingGroupRequestCount ?? 0;
 
-            return (
-              <div
-                key={occ.id}
-                className="group surface-card overflow-hidden flex flex-col justify-between hover:border-neutral-300 hover:shadow-sm transition-all duration-150"
-              >
-                {/* Photo Cover Collage Strip */}
-                <Link
-                  to={`/occasions/${occ.id}`}
-                  className="relative block aspect-[16/10] bg-stone-100 overflow-hidden border-b border-neutral-100"
-                >
-                  {previews.length === 0 ? (
-                    <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-neutral-400">
-                      <ImageIcon className="w-5 h-5 opacity-70" />
-                      <span className="text-[11px] font-mono">No photos yet</span>
-                    </div>
-                  ) : previews.length === 1 ? (
-                    <img
-                      src={resolveMediaUrl(previews[0], occ.mediaToken)}
-                      alt={occ.name}
-                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                      loading="lazy"
-                    />
-                  ) : previews.length === 2 ? (
-                    <div className="grid grid-cols-2 gap-0.5 w-full h-full bg-white">
-                      {previews.slice(0, 2).map((thumb, idx) => (
-                        <img
-                          key={idx}
-                          src={resolveMediaUrl(thumb, occ.mediaToken)}
-                          alt={`${occ.name} preview ${idx + 1}`}
-                          className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                          loading="lazy"
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-3 gap-0.5 w-full h-full bg-white">
-                      <img
-                        src={resolveMediaUrl(previews[0], occ.mediaToken)}
-                        alt={`${occ.name} cover`}
-                        className="col-span-2 w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                        loading="lazy"
-                      />
-                      <div className="grid grid-rows-2 gap-0.5 h-full">
-                        <img
-                          src={resolveMediaUrl(previews[1], occ.mediaToken)}
-                          alt={`${occ.name} preview 2`}
-                          className="w-full h-full object-cover"
-                          loading="lazy"
-                        />
-                        <img
-                          src={resolveMediaUrl(previews[2], occ.mediaToken)}
-                          alt={`${occ.name} preview 3`}
-                          className="w-full h-full object-cover"
-                          loading="lazy"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Top Accent Hairline */}
-                  <span
-                    className="absolute inset-x-0 top-0 h-1"
-                    style={{ backgroundColor: occ.accentColor }}
-                    aria-hidden="true"
-                  />
-
-                  {expiryCountdown && (
-                    <span
-                      className={`absolute top-2.5 left-2.5 text-[10px] font-mono uppercase px-2 py-0.5 rounded-md border backdrop-blur-sm ${
-                        occ.isExpired
-                          ? 'bg-amber-100/95 text-amber-900 border-amber-300/80 font-medium'
-                          : 'bg-neutral-950/75 text-white border-white/15'
-                      }`}
-                    >
-                      {expiryCountdown}
-                    </span>
-                  )}
-
-                  <span className="absolute top-2.5 right-2.5 text-[10px] font-mono uppercase px-2 py-0.5 rounded-md bg-white/90 backdrop-blur-sm text-neutral-700 border border-neutral-200/70">
-                    {occ.role}
-                  </span>
-
-                  {occ.photoCount > 4 && (
-                    <span className="absolute bottom-2.5 right-2.5 text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-neutral-950/75 backdrop-blur-sm text-white">
-                      +{occ.photoCount - Math.min(3, previews.length)} photos
-                    </span>
-                  )}
-                </Link>
-
-                {/* Card Meta & Actions */}
-                <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <BrandMark
-                        logoUrl={occ.logoUrl}
-                        name={occ.brandName || occ.name}
-                        accentColor={occ.accentColor}
-                        size="sm"
-                      />
-                      <div className="min-w-0">
-                        <Link
-                          to={`/occasions/${occ.id}`}
-                          className="block text-base font-display font-semibold text-neutral-900 truncate hover:underline underline-offset-4"
-                        >
-                          {occ.name}
-                        </Link>
-                        <p className="text-xs text-neutral-500 tabular-nums">
-                          {formatEventDate(occ.date)}
-                          {occ.expiresAt && (
-                            <span className={occ.isExpired ? 'text-amber-700' : 'text-neutral-400'}>
-                              {' '}
-                              · {occ.isExpired ? 'Expired' : 'Ends'} {formatEventDate(occ.expiresAt)}
-                            </span>
-                          )}
-                          {occ.collaboratorCount > 0 && (
-                            <span className="inline-flex items-center gap-1 ml-2 text-neutral-400">
-                              · <Users className="w-3 h-3" /> {occ.collaboratorCount}
-                            </span>
-                          )}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] font-mono text-neutral-500 tabular-nums">
-                        <span>
-                          {occ.photoCount} photo{occ.photoCount === 1 ? '' : 's'}
-                        </span>
-                        <span className={allIndexed ? 'text-emerald-700 font-medium' : ''}>
-                          {occ.faceProcessedCount} indexed ({indexPct}%)
-                        </span>
-                      </div>
-                      <div className="h-1 w-full rounded-full bg-stone-100 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${
-                            allIndexed ? 'bg-emerald-600' : 'bg-neutral-900'
-                          }`}
-                          style={{ width: `${indexPct}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-3 border-t border-neutral-100">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void copyGuestLink(occ.id, occ.accessCode)}
-                        className="badge-mono hover:border-neutral-400 hover:text-neutral-900 transition-colors"
-                        title="Copy guest gallery link"
-                      >
-                        {copiedId === occ.id ? (
-                          <>
-                            <Check className="w-3 h-3 text-emerald-600" />
-                            Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3 h-3" />
-                            {occ.accessCode}
-                          </>
-                        )}
-                      </button>
-                      <Link
-                        to={`/gallery/${occ.accessCode}`}
-                        className="p-1.5 rounded-md text-neutral-400 hover:text-neutral-900 hover:bg-stone-100 transition-colors"
-                        title="Open guest gallery"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </Link>
-                    </div>
-
+                return (
+                  <div
+                    key={occ.id}
+                    className="group surface-card overflow-hidden flex flex-col justify-between hover:border-neutral-300 hover:shadow-sm transition-all duration-150"
+                  >
+                    {/* Photo Cover Collage Strip */}
                     <Link
                       to={`/occasions/${occ.id}`}
-                      className="text-xs font-medium text-neutral-900 hover:text-accent inline-flex items-center gap-1 transition-colors"
+                      className="relative block aspect-[16/10] bg-stone-100 overflow-hidden border-b border-neutral-100"
                     >
-                      Open studio
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <PhotoCollageStrip
+                        previews={previews}
+                        mediaToken={occ.mediaToken}
+                        altLabel={occ.name}
+                      />
+
+                      {/* Top Accent Hairline */}
+                      <span
+                        className="absolute inset-x-0 top-0 h-1"
+                        style={{ backgroundColor: occ.accentColor }}
+                        aria-hidden="true"
+                      />
+
+                      {expiryCountdown && (
+                        <span
+                          className={`absolute top-2.5 left-2.5 text-[10px] font-mono uppercase px-2 py-0.5 rounded-md border backdrop-blur-sm ${
+                            occ.isExpired
+                              ? 'bg-amber-100/95 text-amber-900 border-amber-300/80 font-medium'
+                              : 'bg-neutral-950/75 text-white border-white/15'
+                          }`}
+                        >
+                          {expiryCountdown}
+                        </span>
+                      )}
+
+                      <span className="absolute top-2.5 right-2.5 text-[10px] font-mono uppercase px-2 py-0.5 rounded-md bg-white/90 backdrop-blur-sm text-neutral-700 border border-neutral-200/70">
+                        {occ.role}
+                      </span>
+
+                      {occ.photoCount > 4 && (
+                        <span className="absolute bottom-2.5 right-2.5 text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-md bg-neutral-950/75 backdrop-blur-sm text-white">
+                          +{occ.photoCount - Math.min(3, previews.length)} photos
+                        </span>
+                      )}
                     </Link>
+
+                    {/* Card Meta & Actions */}
+                    <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <BrandMark
+                            logoUrl={occ.logoUrl}
+                            name={occ.brandName || occ.name}
+                            accentColor={occ.accentColor}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <Link
+                              to={`/occasions/${occ.id}`}
+                              className="block text-base font-display font-semibold text-neutral-900 truncate hover:underline underline-offset-4"
+                            >
+                              {occ.name}
+                            </Link>
+                            <p className="text-xs text-neutral-500 tabular-nums">
+                              {formatEventDate(occ.date)}
+                              {occ.expiresAt && (
+                                <span className={occ.isExpired ? 'text-amber-700' : 'text-neutral-400'}>
+                                  {' '}
+                                  · {occ.isExpired ? 'Expired' : 'Ends'}{' '}
+                                  {formatEventDate(occ.expiresAt)}
+                                </span>
+                              )}
+                              {occ.collaboratorCount > 0 && (
+                                <span className="inline-flex items-center gap-1 ml-2 text-neutral-400">
+                                  · <Users className="w-3 h-3" /> {occ.collaboratorCount}
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                        </div>
+
+                        {pendingReqCount > 0 && (
+                          <div className="text-[11px] font-medium px-2.5 py-1 rounded-md bg-amber-50 text-amber-900 border border-amber-200/80 inline-flex items-center gap-1.5">
+                            <Clock className="w-3 h-3 text-amber-700" />
+                            <span>
+                              {pendingReqCount} group join request{pendingReqCount === 1 ? '' : 's'} waiting
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] font-mono text-neutral-500 tabular-nums">
+                            <span>
+                              {occ.photoCount} photo{occ.photoCount === 1 ? '' : 's'}
+                            </span>
+                            <span className={allIndexed ? 'text-emerald-700 font-medium' : ''}>
+                              {occ.faceProcessedCount} indexed ({indexPct}%)
+                            </span>
+                          </div>
+                          <div className="h-1 w-full rounded-full bg-stone-100 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                allIndexed ? 'bg-emerald-600' : 'bg-neutral-900'
+                              }`}
+                              style={{ width: `${indexPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-3 border-t border-neutral-100">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void copyGuestLink(occ.id, occ.accessCode)}
+                            className="badge-mono hover:border-neutral-400 hover:text-neutral-900 transition-colors"
+                            title="Copy guest gallery link"
+                          >
+                            {copiedId === occ.id ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-600" />
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                {occ.accessCode}
+                              </>
+                            )}
+                          </button>
+                          <Link
+                            to={`/gallery/${occ.accessCode}`}
+                            className="p-1.5 rounded-md text-neutral-400 hover:text-neutral-900 hover:bg-stone-100 transition-colors"
+                            title="Open guest gallery"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </Link>
+                        </div>
+
+                        <Link
+                          to={`/occasions/${occ.id}`}
+                          className="text-xs font-medium text-neutral-900 hover:text-accent inline-flex items-center gap-1 transition-colors"
+                        >
+                          Open studio
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </Link>
+                      </div>
+                    </div>
                   </div>
-                </div>
+                );
+              })}
+            </div>
+          )}
+
+          {myGroups.length > 0 && (
+            <section className="space-y-4">
+              <div className="border-t border-neutral-200/80 pt-6">
+                <h2 className="text-lg font-display font-bold text-neutral-900">
+                  Occasion Groups Joined
+                </h2>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  Browse every event photo or scan your selfie inside groups you joined.
+                </p>
               </div>
-            );
-          })}
+
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                {myGroups.map((grp) => {
+                  const canBrowse = grp.status === 'APPROVED' && !grp.isExpired;
+                  const targetHref = canBrowse
+                    ? `/groups/${grp.occasionId}`
+                    : grp.inviteCode
+                    ? `/join/${grp.inviteCode}`
+                    : '/dashboard';
+                  const statusLabel = grp.isExpired
+                    ? 'Expired'
+                    : grp.status === 'APPROVED'
+                    ? 'Joined'
+                    : grp.status === 'PENDING'
+                    ? 'Pending approval'
+                    : 'Declined';
+
+                  return (
+                    <div
+                      key={grp.membershipId}
+                      className="group surface-card overflow-hidden flex flex-col justify-between hover:border-neutral-300 transition-all duration-150"
+                    >
+                      <Link
+                        to={targetHref}
+                        className="relative block aspect-[16/10] bg-stone-100 overflow-hidden border-b border-neutral-100"
+                      >
+                        <PhotoCollageStrip
+                          previews={grp.previewThumbnailUrls}
+                          mediaToken={grp.mediaToken}
+                          altLabel={grp.occasionName}
+                          emptyLabel={
+                            grp.status === 'PENDING'
+                              ? 'Waiting for host approval'
+                              : grp.isExpired
+                              ? 'Occasion expired'
+                              : 'No photos yet'
+                          }
+                        />
+                        <span
+                          className="absolute inset-x-0 top-0 h-1"
+                          style={{ backgroundColor: grp.accentColor }}
+                          aria-hidden="true"
+                        />
+                        <span
+                          className={`absolute top-2.5 left-2.5 text-[10px] font-mono uppercase px-2 py-0.5 rounded-md border backdrop-blur-sm ${
+                            grp.isExpired
+                              ? 'bg-amber-100/95 text-amber-900 border-amber-300/80'
+                              : grp.status === 'APPROVED'
+                              ? 'bg-emerald-50/95 text-emerald-800 border-emerald-200'
+                              : grp.status === 'PENDING'
+                              ? 'bg-amber-50/95 text-amber-800 border-amber-200'
+                              : 'bg-stone-100/95 text-neutral-700 border-neutral-200'
+                          }`}
+                        >
+                          {statusLabel}
+                        </span>
+                      </Link>
+
+                      <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <BrandMark
+                            logoUrl={grp.logoUrl}
+                            name={grp.brandName || grp.occasionName}
+                            accentColor={grp.accentColor}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <Link
+                              to={targetHref}
+                              className="block text-base font-display font-semibold text-neutral-900 truncate hover:underline underline-offset-4"
+                            >
+                              {grp.occasionName}
+                            </Link>
+                            <p className="text-xs text-neutral-500 tabular-nums">
+                              {formatEventDate(grp.occasionDate)} · Host: {grp.ownerName}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-3 border-t border-neutral-100 text-xs">
+                          <span className="font-mono text-[11px] text-neutral-500 tabular-nums">
+                            {grp.photoCount} photo{grp.photoCount === 1 ? '' : 's'}
+                          </span>
+                          <Link
+                            to={targetHref}
+                            className="font-medium text-neutral-900 hover:text-accent inline-flex items-center gap-1 transition-colors"
+                          >
+                            {canBrowse ? 'Open group gallery' : 'View request'}
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
       )}
     </div>

@@ -4,12 +4,15 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import PhotoUploader from '@/components/PhotoUploader';
+import OccasionGroupPanel from '@/components/OccasionGroupPanel';
 import { AuthProvider } from '@/contexts/AuthContext';
 import DashboardPage from '@/pages/DashboardPage';
+import GroupGalleryPage from '@/pages/GroupGalleryPage';
 import GuestGalleryPage from '@/pages/GuestGalleryPage';
 import HomePage from '@/pages/HomePage';
+import JoinGroupPage from '@/pages/JoinGroupPage';
 import NewOccasionPage from '@/pages/NewOccasionPage';
-import { api } from '@/lib/api';
+import { api, tokenStorage } from '@/lib/api';
 
 function renderWithProviders(ui: React.ReactElement, initialRoute = '/') {
   const client = new QueryClient({
@@ -229,6 +232,7 @@ describe('Phase 2 React web UI', () => {
       },
     ]);
     const collabSpy = vi.spyOn(api.collaborations, 'list').mockResolvedValue([]);
+    const groupSpy = vi.spyOn(api.groups, 'listMine').mockResolvedValue([]);
 
     renderWithProviders(<DashboardPage />);
 
@@ -240,6 +244,7 @@ describe('Phase 2 React web UI', () => {
 
     occSpy.mockRestore();
     collabSpy.mockRestore();
+    groupSpy.mockRestore();
   });
 
   it('lets photographer pick occasion expiry duration on NewOccasionPage counted from event date', async () => {
@@ -328,5 +333,224 @@ describe('Phase 2 React web UI', () => {
     ).toBeInTheDocument();
 
     getSpy.mockRestore();
+  });
+
+  it('filters guest group join requests by name and approves via OccasionGroupPanel', async () => {
+    const manageSpy = vi.spyOn(api.groups, 'manage').mockResolvedValue({
+      occasionId: 'occ-1',
+      inviteCode: 'INV999',
+      inviteUrl: 'https://snapshare-v2-web.vercel.app/join/INV999',
+      pendingCount: 2,
+      approvedCount: 0,
+      declinedCount: 0,
+      members: [
+        {
+          id: 'mem-1',
+          occasionId: 'occ-1',
+          userId: 'u-1',
+          userName: 'Riya Sharma',
+          userEmail: 'riya@example.com',
+          requestedName: 'Riya Sharma (College)',
+          note: null,
+          status: 'PENDING',
+          createdAt: '2026-12-07T00:00:00Z',
+          reviewedAt: null,
+        },
+        {
+          id: 'mem-2',
+          occasionId: 'occ-1',
+          userId: 'u-2',
+          userName: 'Kabir Mehta',
+          userEmail: 'kabir@example.com',
+          requestedName: 'Kabir Mehta',
+          note: null,
+          status: 'PENDING',
+          createdAt: '2026-12-07T00:01:00Z',
+          reviewedAt: null,
+        },
+      ],
+    });
+    const reviewSpy = vi.spyOn(api.groups, 'reviewRequest').mockResolvedValue({
+      id: 'mem-1',
+      occasionId: 'occ-1',
+      userId: 'u-1',
+      userName: 'Riya Sharma',
+      userEmail: 'riya@example.com',
+      requestedName: 'Riya Sharma (College)',
+      note: null,
+      status: 'APPROVED',
+      createdAt: '2026-12-07T00:00:00Z',
+      reviewedAt: '2026-12-07T00:05:00Z',
+    });
+
+    renderWithProviders(<OccasionGroupPanel occasionId="occ-1" isOwner={true} />);
+
+    expect(await screen.findByText('Riya Sharma (College)')).toBeInTheDocument();
+    expect(screen.getByText('Kabir Mehta')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Search requests by name'), {
+      target: { value: 'Riya' },
+    });
+    expect(screen.queryByText('Kabir Mehta')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    await waitFor(() =>
+      expect(reviewSpy).toHaveBeenCalledWith('occ-1', 'mem-1', 'approve')
+    );
+
+    manageSpy.mockRestore();
+    reviewSpy.mockRestore();
+  });
+
+  it('guides logged-out guests to register and lets signed-in guests request join on JoinGroupPage', async () => {
+    const previewSpy = vi.spyOn(api.groups, 'getInvitePreview').mockResolvedValue({
+      occasionId: 'occ-55',
+      name: 'Neha & Arjun Sangeet',
+      description: 'Friends & family group',
+      date: '2026-12-18T18:00:00Z',
+      expiresAt: '2026-12-23T18:00:00Z',
+      isExpired: false,
+      brandName: 'Studio Noor',
+      accentColor: '#18181b',
+      logoUrl: null,
+      photographerBio: null,
+      ownerName: 'Arjun Host',
+      photoCount: 15,
+      faceProcessedCount: 15,
+      inviteCode: 'INV555',
+      isStudioTeam: false,
+      myMembership: null,
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/join/:inviteCode" element={<JoinGroupPage />} />
+      </Routes>,
+      '/join/INV555'
+    );
+
+    expect(await screen.findByText('Neha & Arjun Sangeet')).toBeInTheDocument();
+    const createLink = screen.getByRole('link', { name: /Create account to join/i });
+    expect(createLink.getAttribute('href')).toBe('/register?redirect=%2Fjoin%2FINV555');
+
+    // Now render as signed-in guest & submit join request
+    await tokenStorage.setTokens({ accessToken: 'tok-guest', refreshToken: 'ref-guest' });
+    const meSpy = vi.spyOn(api.auth, 'me').mockResolvedValue({
+      id: 'g-1',
+      email: 'aarav@guest.io',
+      name: 'Aarav Patel',
+      createdAt: '2026-12-07T00:00:00Z',
+    });
+    const reqSpy = vi.spyOn(api.groups, 'requestToJoin').mockResolvedValue({
+      id: 'm-1',
+      occasionId: 'occ-55',
+      userId: 'g-1',
+      userName: 'Aarav Patel',
+      userEmail: 'aarav@guest.io',
+      requestedName: 'Aarav Patel',
+      note: 'College friend',
+      status: 'PENDING',
+      createdAt: '2026-12-07T00:02:00Z',
+      reviewedAt: null,
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/join/:inviteCode" element={<JoinGroupPage />} />
+      </Routes>,
+      '/join/INV555'
+    );
+
+    const nameInput = (await screen.findByLabelText(/Your Name/i)) as HTMLInputElement;
+    expect(nameInput.value).toBe('Aarav Patel');
+    fireEvent.change(screen.getByLabelText(/Note for host/i), {
+      target: { value: 'College friend' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Send request to join group/i }));
+
+    await waitFor(() =>
+      expect(reqSpy).toHaveBeenCalledWith('INV555', {
+        name: 'Aarav Patel',
+        note: 'College friend',
+      })
+    );
+
+    previewSpy.mockRestore();
+    meSpy.mockRestore();
+    reqSpy.mockRestore();
+    await tokenStorage.clearTokens();
+  });
+
+  it('lets approved group members browse all photos and switch to selfie face scan on GroupGalleryPage', async () => {
+    const groupSpy = vi.spyOn(api.groups, 'getGallery').mockResolvedValue({
+      id: 'occ-grp',
+      name: 'Sam & Maya Wedding',
+      description: null,
+      date: '2026-12-18T12:00:00Z',
+      expiresAt: '2026-12-25T12:00:00Z',
+      isExpired: false,
+      accessCode: 'SM2026',
+      brandName: null,
+      accentColor: '#18181b',
+      logoUrl: null,
+      photographerBio: null,
+      photoCount: 2,
+      faceProcessedCount: 2,
+      mediaToken: 'grp-mt',
+      isStudioTeam: false,
+      membership: {
+        id: 'm-1',
+        occasionId: 'occ-grp',
+        userId: 'u-9',
+        userName: 'Riya',
+        userEmail: 'riya@example.com',
+        requestedName: 'Riya',
+        note: null,
+        status: 'APPROVED',
+        createdAt: '2026-12-07T00:00:00Z',
+        reviewedAt: '2026-12-07T00:01:00Z',
+      },
+      photos: [
+        {
+          id: 'p1',
+          fileName: 'couple.jpg',
+          width: 1200,
+          height: 800,
+          faceProcessed: true,
+          faceCount: 2,
+          thumbnailUrl: '/api/v1/photos/p1/serve?type=thumb',
+          serveUrl: '/api/v1/photos/p1/serve',
+          createdAt: '2026-12-07T00:00:00Z',
+        },
+        {
+          id: 'p2',
+          fileName: 'stage-decor.jpg',
+          width: 1200,
+          height: 800,
+          faceProcessed: true,
+          faceCount: 0,
+          thumbnailUrl: '/api/v1/photos/p2/serve?type=thumb',
+          serveUrl: '/api/v1/photos/p2/serve',
+          createdAt: '2026-12-07T00:01:00Z',
+        },
+      ],
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/groups/:occasionId" element={<GroupGalleryPage />} />
+      </Routes>,
+      '/groups/occ-grp'
+    );
+
+    expect(await screen.findByText('All photos (2)')).toBeInTheDocument();
+    expect(screen.getByText('stage-decor.jpg')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Find my photos/i }));
+    expect(
+      await screen.findByText(/Scan your face to search your individual photos/i)
+    ).toBeInTheDocument();
+
+    groupSpy.mockRestore();
   });
 });

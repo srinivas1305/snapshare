@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
-from app.core.security import decode_jwt_token
-from app.models.db_models import Collaborator, Occasion, User
+from app.core.security import decode_jwt_token, generate_access_code
+from app.models.db_models import Collaborator, Occasion, OccasionGroupMember, User
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -241,3 +241,38 @@ def require_active_public_occasion_by_code(access_code: str, db: Session) -> Occ
     """Look up an occasion by guest code and enforce active & unexpired status."""
     occ = db.scalar(select(Occasion).where(Occasion.accessCode == access_code.strip().upper()))
     return ensure_public_occasion_active(occ)
+
+
+def get_approved_group_member(
+    occasion_id: str,
+    user_id: str,
+    db: Session,
+) -> OccasionGroupMember | None:
+    """Return approved group membership row if user has been admitted to the occasion group."""
+    return db.scalar(
+        select(OccasionGroupMember).where(
+            OccasionGroupMember.occasionId == occasion_id,
+            OccasionGroupMember.userId == user_id,
+            OccasionGroupMember.status == "APPROVED",
+        )
+    )
+
+
+def generate_unique_group_invite_code(db: Session) -> str:
+    """Generate a unique uppercase code dedicated to occasion group join links."""
+    for _ in range(12):
+        code = generate_access_code(10)
+        exists = db.scalar(select(Occasion.id).where(Occasion.groupInviteCode == code))
+        if exists is None:
+            return code
+    raise HTTPException(status_code=500, detail="Unable to allocate unique group invite code")
+
+
+def ensure_group_invite_code(occasion: Occasion, db: Session) -> str:
+    """Lazily allocate and persist a groupInviteCode for legacy occasions."""
+    if occasion.groupInviteCode:
+        return occasion.groupInviteCode
+    occasion.groupInviteCode = generate_unique_group_invite_code(db)
+    db.commit()
+    db.refresh(occasion)
+    return occasion.groupInviteCode

@@ -1,0 +1,443 @@
+import { ApiError, type GroupGalleryPhotoItem } from '@snapshare/api-client';
+import { formatEventDate } from '@snapshare/shared';
+import { useQuery } from '@tanstack/react-query';
+import {
+  CalendarClock,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Images,
+  Lock,
+  ScanFace,
+  Search,
+  Send,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import BrandMark from '@/components/BrandMark';
+import DeliveryPanel from '@/components/DeliveryPanel';
+import FaceScanSection from '@/components/FaceScanSection';
+import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
+
+type GroupTab = 'all' | 'scan';
+
+export default function GroupGalleryPage() {
+  const { occasionId = '' } = useParams();
+  const deliveryRef = useRef<HTMLDivElement>(null);
+
+  const [tab, setTab] = useState<GroupTab>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [downloading, setDownloading] = useState(false);
+  const [lightboxPhoto, setLightboxPhoto] = useState<GroupGalleryPhotoItem | null>(null);
+  const lastClickedIdxRef = useRef<number | null>(null);
+
+  const galleryQuery = useQuery({
+    queryKey: ['group-gallery', occasionId],
+    queryFn: () => api.groups.getGallery(occasionId),
+    enabled: Boolean(occasionId),
+    retry: (failureCount, err) =>
+      !(err instanceof ApiError && err.status >= 400 && err.status < 500) && failureCount < 2,
+  });
+
+  const group = galleryQuery.data;
+  const photos = group?.photos ?? [];
+
+  const filteredPhotos = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return photos;
+    return photos.filter((p) => p.fileName.toLowerCase().includes(q));
+  }, [photos, searchQuery]);
+
+  useEffect(() => {
+    lastClickedIdxRef.current = null;
+  }, [searchQuery, tab]);
+
+  useEffect(() => {
+    if (!lightboxPhoto || filteredPhotos.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxPhoto(null);
+        return;
+      }
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const idx = filteredPhotos.findIndex((p) => p.id === lightboxPhoto.id);
+      if (idx === -1) return;
+      const step = e.key === 'ArrowRight' ? 1 : -1;
+      const next = filteredPhotos[(idx + step + filteredPhotos.length) % filteredPhotos.length];
+      if (next) setLightboxPhoto(next);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxPhoto, filteredPhotos]);
+
+  const toggleSelect = (photoId: string, index: number, shiftKey = false) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (shiftKey && lastClickedIdxRef.current !== null && filteredPhotos.length > 0) {
+        const start = Math.min(lastClickedIdxRef.current, index);
+        const end = Math.max(lastClickedIdxRef.current, index);
+        for (let i = start; i <= end; i += 1) {
+          const item = filteredPhotos[i];
+          if (item) next.add(item.id);
+        }
+      } else if (next.has(photoId)) {
+        next.delete(photoId);
+      } else {
+        next.add(photoId);
+      }
+      return next;
+    });
+    lastClickedIdxRef.current = index;
+  };
+
+  const handleDownload = async (photoIds: string[]) => {
+    if (!group || photoIds.length === 0) return;
+    setDownloading(true);
+    try {
+      const res = await api.gallery.download(group.accessCode, { photoIds }, true);
+      triggerBlobDownload(res.blob, res.fileName);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  if (galleryQuery.isLoading) {
+    return (
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-6 animate-pulse">
+        <div className="surface-card p-6 h-28" />
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+          {[1, 2, 3, 4].map((slot) => (
+            <div key={slot} className="surface-card aspect-square" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (!group) {
+    const err = galleryQuery.error;
+    const isExpired = err instanceof ApiError && err.status === 410;
+    const isForbidden = err instanceof ApiError && err.status === 403;
+
+    return (
+      <div className="max-w-xl mx-auto px-4 py-16">
+        <div className="surface-card p-8 text-center space-y-3">
+          <div className="w-11 h-11 rounded-full bg-stone-100 border border-neutral-200 text-neutral-700 flex items-center justify-center mx-auto">
+            {isExpired ? <CalendarClock className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
+          </div>
+          <h1 className="text-xl font-display font-bold text-neutral-900">
+            {isExpired
+              ? 'Group gallery expired'
+              : isForbidden
+              ? 'Host approval required'
+              : 'Group gallery unavailable'}
+          </h1>
+          <p className="text-xs text-neutral-500 max-w-sm mx-auto leading-relaxed">
+            {isExpired
+              ? 'Guest access to this occasion ended after its scheduled window.'
+              : isForbidden
+              ? 'Your join request must be accepted by the occasion creator before you can view all photos.'
+              : 'This occasion group could not be loaded.'}
+          </p>
+          <div className="pt-1">
+            <Link to="/dashboard" className="btn-secondary">
+              Back to dashboard
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 pb-24 space-y-6">
+      <header className="surface-card overflow-hidden">
+        <div className="h-1 w-full" style={{ backgroundColor: group.accentColor }} />
+        <div className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <BrandMark
+              logoUrl={group.logoUrl}
+              name={group.brandName || group.name}
+              accentColor={group.accentColor}
+              size="lg"
+            />
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {group.brandName && <span className="section-kicker">{group.brandName}</span>}
+                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                  {group.membership ? `Joined as ${group.membership.requestedName}` : 'Group access'}
+                </span>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-display font-bold text-neutral-900 truncate">
+                {group.name}
+              </h1>
+              <p className="text-xs text-neutral-500 tabular-nums">
+                {formatEventDate(group.date)} · {group.photoCount} occasion photos
+                {group.expiresAt ? ` · Open until ${formatEventDate(group.expiresAt)}` : ''}
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex rounded-xl border border-neutral-200 bg-stone-50 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setTab('all')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg transition-all duration-150 ${
+                tab === 'all'
+                  ? 'bg-neutral-900 text-white font-medium shadow-xs'
+                  : 'text-neutral-600 hover:text-neutral-900'
+              }`}
+            >
+              <Images className="w-3.5 h-3.5" />
+              All photos ({photos.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('scan')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg transition-all duration-150 ${
+                tab === 'scan'
+                  ? 'bg-neutral-900 text-white font-medium shadow-xs'
+                  : 'text-neutral-600 hover:text-neutral-900'
+              }`}
+            >
+              <ScanFace className="w-3.5 h-3.5" />
+              Find my photos
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {tab === 'all' ? (
+        <section className="space-y-5">
+          {photos.length > 0 && (
+            <div className="surface-card p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="relative flex-1 min-w-[200px] sm:max-w-xs">
+                <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter filename..."
+                  className="input-field pl-8 py-1.5 text-xs"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedIds(
+                      selectedIds.size === filteredPhotos.length && filteredPhotos.length > 0
+                        ? new Set()
+                        : new Set(filteredPhotos.map((p) => p.id))
+                    )
+                  }
+                  className="btn-secondary text-xs py-1.5 px-3 tabular-nums"
+                >
+                  <CheckSquare className="w-3.5 h-3.5" />
+                  {selectedIds.size === filteredPhotos.length && filteredPhotos.length > 0
+                    ? 'Clear selection'
+                    : `Select all (${filteredPhotos.length})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('scan')}
+                  className="btn-secondary text-xs py-1.5 px-3"
+                >
+                  <ScanFace className="w-3.5 h-3.5" />
+                  Scan selfie to filter
+                </button>
+              </div>
+            </div>
+          )}
+
+          {filteredPhotos.length === 0 ? (
+            <div className="surface-well p-12 text-center text-xs text-neutral-500">
+              {photos.length === 0
+                ? 'No photos have been uploaded to this occasion yet.'
+                : 'No photos match your search.'}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
+              {filteredPhotos.map((photo, index) => {
+                const isSelected = selectedIds.has(photo.id);
+                return (
+                  <div
+                    key={photo.id}
+                    className={`group rounded-xl border overflow-hidden bg-white transition-all duration-150 ${
+                      isSelected
+                        ? 'border-neutral-900 ring-2 ring-neutral-900/15'
+                        : 'border-neutral-200/90 hover:border-neutral-300'
+                    }`}
+                  >
+                    <div className="relative aspect-square bg-stone-100 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setLightboxPhoto(photo)}
+                        className="block w-full h-full cursor-zoom-in"
+                      >
+                        <img
+                          src={resolveMediaUrl(photo.thumbnailUrl, group.mediaToken)}
+                          alt={photo.fileName}
+                          className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                          loading="lazy"
+                        />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => toggleSelect(photo.id, index, e.shiftKey)}
+                        className={`absolute top-2.5 left-2.5 w-6 h-6 rounded-md border text-xs flex items-center justify-center transition-all duration-150 ${
+                          isSelected
+                            ? 'bg-neutral-900 border-neutral-900 text-white'
+                            : 'bg-white/90 backdrop-blur-sm border-neutral-300 text-transparent hover:border-neutral-700'
+                        }`}
+                        aria-label={`Select ${photo.fileName}`}
+                      >
+                        ✓
+                      </button>
+                    </div>
+
+                    <div className="px-3 py-2 flex items-center justify-between gap-2 text-[11px] border-t border-neutral-100">
+                      <span className="truncate text-neutral-600">{photo.fileName}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleDownload([photo.id])}
+                        className="text-neutral-700 hover:text-neutral-900 font-medium inline-flex items-center gap-1 shrink-0 transition-colors"
+                      >
+                        <Download className="w-3 h-3" />
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {selectedIds.size > 0 && (
+            <>
+              <div ref={deliveryRef}>
+                <DeliveryPanel
+                  accessCode={group.accessCode}
+                  photoIds={Array.from(selectedIds)}
+                  useAuth={true}
+                  accentColor={group.accentColor}
+                />
+              </div>
+
+              <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-[94vw] bg-neutral-900 text-white rounded-full shadow-2xl border border-white/15 px-4 py-2 flex items-center gap-2.5 text-xs">
+                <span className="font-medium tabular-nums pl-1 whitespace-nowrap">
+                  {selectedIds.size} selected
+                </span>
+                <div className="h-4 w-px bg-white/15" />
+                <button
+                  type="button"
+                  disabled={downloading}
+                  onClick={() => void handleDownload(Array.from(selectedIds))}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white text-neutral-900 font-medium hover:bg-stone-100 transition-colors whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {downloading ? 'Preparing...' : `Save ZIP (${selectedIds.size})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deliveryRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors whitespace-nowrap"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  WhatsApp / Email
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      ) : (
+        <FaceScanSection
+          accessCode={group.accessCode}
+          accentColor={group.accentColor}
+          indexedPhotoCount={group.faceProcessedCount}
+          badgeLabel="Group Member Face Search"
+          title="Scan your face to search your individual photos"
+          description="Take a quick selfie or upload a portrait to pull out the photos in this group that feature you."
+          deliveryUseAuth={true}
+        />
+      )}
+
+      {lightboxPhoto && (
+        <div
+          className="fixed inset-0 z-50 bg-neutral-950/95 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setLightboxPhoto(null)}
+        >
+          <div className="max-w-5xl w-full space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-white text-xs bg-white/5 border border-white/10 rounded-lg px-4 py-2.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="truncate font-mono tabular-nums">{lightboxPhoto.fileName}</span>
+                {filteredPhotos.length > 1 && (
+                  <span className="text-neutral-400 font-mono tabular-nums shrink-0">
+                    {filteredPhotos.findIndex((p) => p.id === lightboxPhoto.id) + 1} of{' '}
+                    {filteredPhotos.length}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {filteredPhotos.length > 1 && (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = filteredPhotos.findIndex((p) => p.id === lightboxPhoto.id);
+                        const prev =
+                          filteredPhotos[(idx - 1 + filteredPhotos.length) % filteredPhotos.length];
+                        if (prev) setLightboxPhoto(prev);
+                      }}
+                      className="p-1.5 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
+                      aria-label="Previous photo"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = filteredPhotos.findIndex((p) => p.id === lightboxPhoto.id);
+                        const next = filteredPhotos[(idx + 1) % filteredPhotos.length];
+                        if (next) setLightboxPhoto(next);
+                      }}
+                      className="p-1.5 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
+                      aria-label="Next photo"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleDownload([lightboxPhoto.id])}
+                  className="px-3 py-1 rounded-md bg-white text-neutral-900 font-sans font-medium hover:bg-stone-100 transition-colors"
+                >
+                  Download Original
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLightboxPhoto(null)}
+                  className="p-1.5 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
+                  aria-label="Close lightbox"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <img
+              src={resolveMediaUrl(lightboxPhoto.serveUrl, group.mediaToken)}
+              alt={lightboxPhoto.fileName}
+              className="max-h-[82vh] mx-auto rounded-lg object-contain"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

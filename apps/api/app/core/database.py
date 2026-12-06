@@ -71,6 +71,15 @@ def ensure_phase3_schema(target_engine) -> bool:
                 text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "expiresAt" TIMESTAMPTZ;')
             )
             conn.execute(
+                text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "groupInviteCode" TEXT;')
+            )
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_occasion_groupinvitecode "
+                    'ON "Occasion" ("groupInviteCode");'
+                )
+            )
+            conn.execute(
                 text(
                     'ALTER TABLE "FaceDescriptor" '
                     "ADD COLUMN IF NOT EXISTS \"modelVersion\" TEXT NOT NULL DEFAULT 'facenet_128';"
@@ -103,6 +112,14 @@ def ensure_phase3_schema(target_engine) -> bool:
                 conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "durationDays" INTEGER;'))
             if "expiresAt" not in occ_cols:
                 conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "expiresAt" DATETIME;'))
+            if "groupInviteCode" not in occ_cols:
+                conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "groupInviteCode" TEXT;'))
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_occasion_groupinvitecode "
+                    'ON "Occasion" ("groupInviteCode");'
+                )
+            )
             cols = {
                 row[1]
                 for row in conn.execute(text('PRAGMA table_info("FaceDescriptor")')).fetchall()

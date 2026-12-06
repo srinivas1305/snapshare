@@ -23,6 +23,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import (
     compute_expires_at,
+    ensure_group_invite_code,
+    generate_unique_group_invite_code,
     get_current_user,
     is_occasion_expired,
     logo_public_url,
@@ -45,7 +47,7 @@ from app.domains.occasions.schemas import (
     OccasionSummary,
     OccasionUpdateRequest,
 )
-from app.models.db_models import Collaborator, Occasion, Photo, User
+from app.models.db_models import Collaborator, Occasion, OccasionGroupMember, Photo, User
 
 router = APIRouter(tags=["Occasions & Collaborators"])
 
@@ -80,6 +82,15 @@ def _serialize_occasion(
         )
         or 0
     )
+    pending_group_count = (
+        db.scalar(
+            select(func.count(OccasionGroupMember.id)).where(
+                OccasionGroupMember.occasionId == occasion.id,
+                OccasionGroupMember.status == "PENDING",
+            )
+        )
+        or 0
+    )
     preview_ids = list(
         db.scalars(
             select(Photo.id)
@@ -90,6 +101,7 @@ def _serialize_occasion(
     )
     typed_role = "OWNER" if role == "OWNER" else "EDITOR"
     expires_at = resolved_expires_at(occasion)
+    invite_code = ensure_group_invite_code(occasion, db)
     return OccasionSummary(
         id=occasion.id,
         name=occasion.name,
@@ -99,6 +111,7 @@ def _serialize_occasion(
         expiresAt=to_iso(expires_at),
         isExpired=is_occasion_expired(occasion),
         accessCode=occasion.accessCode,
+        groupInviteCode=invite_code,
         isActive=occasion.isActive,
         brandName=occasion.brandName,
         accentColor=occasion.accentColor,
@@ -112,6 +125,7 @@ def _serialize_occasion(
         photoCount=int(photo_count),
         faceProcessedCount=int(face_processed_count),
         collaboratorCount=int(collab_count),
+        pendingGroupRequestCount=int(pending_group_count),
         previewThumbnailUrls=[f"/api/v1/photos/{pid}/serve?type=thumb" for pid in preview_ids],
         mediaToken=create_studio_media_token(occasion.id, acting_user_id),
         createdAt=to_iso(occasion.createdAt) or "",
@@ -185,6 +199,7 @@ def create_occasion(
         durationDays=payload.durationDays,
         expiresAt=compute_expires_at(payload.date, payload.durationDays),
         accessCode=_unique_access_code(db),
+        groupInviteCode=generate_unique_group_invite_code(db),
         brandName=payload.brandName.strip() if payload.brandName else None,
         accentColor=payload.accentColor,
         photographerBio=payload.photographerBio.strip() if payload.photographerBio else None,

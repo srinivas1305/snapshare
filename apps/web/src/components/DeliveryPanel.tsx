@@ -6,7 +6,8 @@ import { api } from '@/lib/api';
 interface DeliveryPanelProps {
   accessCode: string;
   photoIds: string[];
-  matchToken: string;
+  matchToken?: string | null;
+  useAuth?: boolean;
   accentColor?: string;
 }
 
@@ -14,6 +15,7 @@ export default function DeliveryPanel({
   accessCode,
   photoIds,
   matchToken,
+  useAuth = false,
   accentColor = '#18181b',
 }: DeliveryPanelProps) {
   const [channel, setChannel] = useState<'EMAIL' | 'WHATSAPP'>('WHATSAPP');
@@ -32,13 +34,17 @@ export default function DeliveryPanel({
     setError(null);
     setResult(null);
     try {
-      const created = await api.delivery.create(accessCode, {
-        channel,
-        recipientEmail: channel === 'EMAIL' ? recipientEmail.trim() : undefined,
-        recipientPhone: channel === 'WHATSAPP' ? recipientPhone.trim() || undefined : undefined,
-        photoIds,
-        token: matchToken,
-      });
+      const created = await api.delivery.create(
+        accessCode,
+        {
+          channel,
+          recipientEmail: channel === 'EMAIL' ? recipientEmail.trim() : undefined,
+          recipientPhone: channel === 'WHATSAPP' ? recipientPhone.trim() || undefined : undefined,
+          photoIds,
+          token: matchToken ?? undefined,
+        },
+        useAuth
+      );
       setResult(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create delivery pack');

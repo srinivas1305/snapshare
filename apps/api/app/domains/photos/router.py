@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import (
     ensure_public_occasion_active,
+    get_approved_group_member,
     get_current_user,
     get_occasion_access,
     get_optional_user,
@@ -18,6 +19,7 @@ from app.core.deps import (
 )
 from app.core.security import (
     create_studio_media_token,
+    verify_group_media_token,
     verify_photo_access_token,
     verify_studio_media_token,
 )
@@ -394,13 +396,22 @@ def serve_photo(
     authorized = False
     if current_user is not None and get_occasion_access(photo.occasionId, current_user.id, db):
         authorized = True
+    elif current_user is not None and get_approved_group_member(
+        photo.occasionId, current_user.id, db
+    ):
+        ensure_public_occasion_active(db.get(Occasion, photo.occasionId))
+        authorized = True
     elif token:
         studio_user_id = verify_studio_media_token(token, photo.occasionId)
         if studio_user_id and get_occasion_access(photo.occasionId, studio_user_id, db):
             authorized = True
-        elif verify_photo_access_token(token, photo.occasionId, photo_id) is not None:
-            ensure_public_occasion_active(db.get(Occasion, photo.occasionId))
-            authorized = True
+        else:
+            group_user_id = verify_group_media_token(token, photo.occasionId)
+            if (
+                group_user_id and get_approved_group_member(photo.occasionId, group_user_id, db)
+            ) or verify_photo_access_token(token, photo.occasionId, photo_id) is not None:
+                ensure_public_occasion_active(db.get(Occasion, photo.occasionId))
+                authorized = True
 
     if not authorized:
         raise HTTPException(

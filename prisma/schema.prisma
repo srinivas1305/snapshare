@@ -14,19 +14,21 @@ model User {
   passwordHash  String
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
-  occasions     Occasion[]
-  photos        Photo[]
-  collaborators Collaborator[]
+  occasions        Occasion[]
+  photos           Photo[]
+  collaborators    Collaborator[]
+  groupMemberships OccasionGroupMember[]
 }
 
 model Occasion {
-  id                String          @id @default(cuid())
+  id                String                @id @default(cuid())
   name              String
   description       String?
   date              DateTime
   durationDays      Int?
   expiresAt         DateTime?
-  accessCode        String          @unique
+  accessCode        String                @unique
+  groupInviteCode   String?               @unique
   coverImage        String?
   isActive          Boolean         @default(true)
   // Custom branding
@@ -46,9 +48,30 @@ model Occasion {
   viewEvents        ViewEvent[]
   smartAlbums       SmartAlbum[]
   photoDeliveries   PhotoDelivery[]
+  groupMembers      OccasionGroupMember[]
 
   @@index([accessCode])
   @@index([userId])
+}
+
+model OccasionGroupMember {
+  id            String    @id @default(cuid())
+  occasionId    String
+  occasion      Occasion  @relation(fields: [occasionId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requestedName String
+  note          String?
+  status        String    @default("PENDING")
+  reviewedById  String?
+  reviewedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([occasionId, userId])
+  @@index([occasionId])
+  @@index([userId])
+  @@index([status])
 }
 
 model Photo {

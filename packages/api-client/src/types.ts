@@ -24,6 +24,7 @@ export interface OccasionSummary {
   expiresAt?: string | null;
   isExpired?: boolean;
   accessCode: string;
+  groupInviteCode?: string | null;
   isActive: boolean;
   brandName: string | null;
   accentColor: string;
@@ -37,6 +38,7 @@ export interface OccasionSummary {
   photoCount: number;
   faceProcessedCount: number;
   collaboratorCount: number;
+  pendingGroupRequestCount?: number;
   previewThumbnailUrls?: string[];
   mediaToken?: string | null;
   createdAt: string;
@@ -357,4 +359,106 @@ export interface ServerIndexStatusResponse {
 export interface EnqueueIndexResponse {
   queuedCount: number;
   snapshot: ServerIndexStatusResponse;
+}
+
+export type GroupMemberStatus = 'PENDING' | 'APPROVED' | 'DECLINED';
+
+export interface GroupMemberPublic {
+  id: string;
+  occasionId: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  requestedName: string;
+  note: string | null;
+  status: GroupMemberStatus;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+export interface GroupInvitePreviewResponse {
+  occasionId: string;
+  name: string;
+  description: string | null;
+  date: string;
+  expiresAt: string | null;
+  isExpired: boolean;
+  brandName: string | null;
+  accentColor: string;
+  logoUrl: string | null;
+  photographerBio: string | null;
+  ownerName: string;
+  photoCount: number;
+  faceProcessedCount: number;
+  inviteCode: string;
+  isStudioTeam: boolean;
+  myMembership: GroupMemberPublic | null;
+}
+
+export interface OccasionGroupManageResponse {
+  occasionId: string;
+  inviteCode: string;
+  inviteUrl: string;
+  pendingCount: number;
+  approvedCount: number;
+  declinedCount: number;
+  members: GroupMemberPublic[];
+}
+
+export interface GroupInviteRotateResponse {
+  inviteCode: string;
+  inviteUrl: string;
+}
+
+export interface MyGroupSummary {
+  membershipId: string;
+  occasionId: string;
+  occasionName: string;
+  occasionDate: string;
+  expiresAt: string | null;
+  isExpired: boolean;
+  accessCode: string;
+  inviteCode: string | null;
+  brandName: string | null;
+  accentColor: string;
+  logoUrl: string | null;
+  ownerName: string;
+  status: GroupMemberStatus;
+  requestedName: string;
+  photoCount: number;
+  faceProcessedCount: number;
+  previewThumbnailUrls: string[];
+  mediaToken: string | null;
+}
+
+export interface GroupGalleryPhotoItem {
+  id: string;
+  fileName: string;
+  width: number | null;
+  height: number | null;
+  faceProcessed: boolean;
+  faceCount: number;
+  thumbnailUrl: string;
+  serveUrl: string;
+  createdAt: string;
+}
+
+export interface GroupGalleryResponse {
+  id: string;
+  name: string;
+  description: string | null;
+  date: string;
+  expiresAt: string | null;
+  isExpired: boolean;
+  accessCode: string;
+  brandName: string | null;
+  accentColor: string;
+  logoUrl: string | null;
+  photographerBio: string | null;
+  photoCount: number;
+  faceProcessedCount: number;
+  mediaToken: string;
+  isStudioTeam: boolean;
+  membership: GroupMemberPublic | null;
+  photos: GroupGalleryPhotoItem[];
 }

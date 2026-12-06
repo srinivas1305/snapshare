@@ -13,6 +13,7 @@ import {
   Eye,
   EyeOff,
   Images,
+  Link2,
   Palette,
   Printer,
   QrCode,
@@ -31,12 +32,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import AnalyticsPanel from '@/components/AnalyticsPanel';
 import BrandMark from '@/components/BrandMark';
 import DurationPicker from '@/components/DurationPicker';
+import OccasionGroupPanel from '@/components/OccasionGroupPanel';
 import PhotoUploader from '@/components/PhotoUploader';
 import SmartAlbumsSection from '@/components/SmartAlbumsSection';
 import { useServerIndexProgress } from '@/hooks/useServerIndexProgress';
 import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
 
-type StudioTab = 'catalog' | 'albums' | 'branding' | 'team' | 'analytics';
+type StudioTab = 'catalog' | 'albums' | 'group' | 'branding' | 'team' | 'analytics';
 type CatalogFilter = 'all' | 'people' | 'groups' | 'scenery' | 'pending';
 
 export default function OccasionDetailPage() {
@@ -411,9 +413,15 @@ export default function OccasionDetailPage() {
     );
   }
 
-  const tabs: Array<{ id: StudioTab; label: string; icon: typeof Images }> = [
+  const tabs: Array<{ id: StudioTab; label: string; icon: typeof Images; badge?: number }> = [
     { id: 'catalog', label: `Catalog (${photos.length})`, icon: Images },
     { id: 'albums', label: 'Smart Albums', icon: Sparkles },
+    {
+      id: 'group',
+      label: 'Guest Group',
+      icon: Link2,
+      badge: occasion.pendingGroupRequestCount ?? 0,
+    },
     { id: 'branding', label: 'Branding & QR', icon: Palette },
     { id: 'team', label: 'Collaborators', icon: Users },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
@@ -512,7 +520,7 @@ export default function OccasionDetailPage() {
           className="flex items-center gap-1 overflow-x-auto border-t border-neutral-200/80 px-4 sm:px-6 bg-stone-50/60"
           aria-label="Occasion sections"
         >
-          {tabs.map(({ id, label, icon: Icon }) => (
+          {tabs.map(({ id, label, icon: Icon, badge }) => (
             <button
               key={id}
               type="button"
@@ -525,6 +533,11 @@ export default function OccasionDetailPage() {
             >
               <Icon className="w-3.5 h-3.5" />
               <span className="tabular-nums">{label}</span>
+              {badge !== undefined && badge > 0 && (
+                <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-amber-100 text-amber-900 border border-amber-200 tabular-nums">
+                  {badge}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -894,6 +907,10 @@ export default function OccasionDetailPage() {
           }}
           generating={generatingAlbums}
         />
+      )}
+
+      {activeTab === 'group' && (
+        <OccasionGroupPanel occasionId={occasion.id} isOwner={occasion.isOwner} />
       )}
 
       {activeTab === 'branding' && (

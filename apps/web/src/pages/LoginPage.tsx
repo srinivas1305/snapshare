@@ -1,13 +1,29 @@
 import { ArrowRight } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+
+function resolveRedirectTarget(searchParam: string | null, stateFrom?: string): string {
+  const candidate = searchParam || stateFrom || '';
+  if (candidate.startsWith('/') && !candidate.startsWith('//')) return candidate;
+  return '/dashboard';
+}
 
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTo = (location.state as { from?: string } | null)?.from || '/dashboard';
+  const [searchParams] = useSearchParams();
+  const redirectQuery = searchParams.get('redirect');
+  const redirectTo = resolveRedirectTarget(
+    redirectQuery,
+    (location.state as { from?: string } | null)?.from
+  );
+  const registerHref = redirectQuery
+    ? `/register?redirect=${encodeURIComponent(redirectQuery)}`
+    : redirectTo !== '/dashboard'
+    ? `/register?redirect=${encodeURIComponent(redirectTo)}`
+    : '/register';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -84,8 +100,8 @@ export default function LoginPage() {
         </form>
 
         <p className="text-xs text-neutral-500 text-center pt-1 border-t border-neutral-100">
-          New photographer?{' '}
-          <Link to="/register" className="text-neutral-900 font-medium underline underline-offset-4">
+          New to SnapShare?{' '}
+          <Link to={registerHref} className="text-neutral-900 font-medium underline underline-offset-4">
             Create an account
           </Link>
         </p>
