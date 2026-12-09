@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, Field
 
+from app.domains.photos.reactions import PhotoReactionSummary
+
 ALLOWED_PHOTO_MIME_TYPES = {
     "image/jpeg",
     "image/jpg",
@@ -35,6 +37,7 @@ class PhotoPublic(BaseModel):
     thumbnailUrl: str
     serveUrl: str
     createdAt: str
+    reactionSummary: PhotoReactionSummary = Field(default_factory=PhotoReactionSummary)
 
 
 class OccasionPhotoListResponse(BaseModel):

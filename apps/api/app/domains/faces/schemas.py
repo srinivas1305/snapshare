@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.domains.photos.reactions import PhotoReactionSummary
+
 
 class FaceBoxInput(BaseModel):
     descriptor: list[float] = Field(min_length=128, max_length=512)
@@ -41,6 +43,7 @@ class MatchedPhotoItem(BaseModel):
     thumbnailUrl: str
     serveUrl: str
     createdAt: str
+    reactionSummary: PhotoReactionSummary = Field(default_factory=PhotoReactionSummary)
 
 
 class FaceMatchResponse(BaseModel):

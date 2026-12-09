@@ -1,4 +1,9 @@
-import type { PhotoPublic, ServerIndexJobItem, SmartAlbumPublic } from '@snapshare/api-client';
+import type {
+  PhotoPublic,
+  PhotoReactionSummary,
+  ServerIndexJobItem,
+  SmartAlbumPublic,
+} from '@snapshare/api-client';
 import {
   combineDateAndTimeToIso,
   computeExpiryIso,
@@ -41,6 +46,7 @@ import AnalyticsPanel from '@/components/AnalyticsPanel';
 import BrandMark from '@/components/BrandMark';
 import DurationPicker from '@/components/DurationPicker';
 import OccasionGroupPanel from '@/components/OccasionGroupPanel';
+import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import PhotoUploader from '@/components/PhotoUploader';
 import SmartAlbumsSection from '@/components/SmartAlbumsSection';
 import { useServerIndexProgress } from '@/hooks/useServerIndexProgress';
@@ -62,6 +68,9 @@ export default function OccasionDetailPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedAlbum, setSelectedAlbum] = useState<SmartAlbumPublic | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<PhotoPublic | null>(null);
+  const [reactionOverrides, setReactionOverrides] = useState<Record<string, PhotoReactionSummary>>(
+    {}
+  );
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -858,6 +867,17 @@ export default function OccasionDetailPage() {
                         {statusLabel}
                       </span>
                     </div>
+                    <div className="px-3 pb-2.5">
+                      <PhotoReactionsBar
+                        photoId={photo.id}
+                        summary={reactionOverrides[photo.id] ?? photo.reactionSummary}
+                        useAuth={true}
+                        compact={true}
+                        onSummaryUpdated={(pid, next) =>
+                          setReactionOverrides((prev) => ({ ...prev, [pid]: next }))
+                        }
+                      />
+                    </div>
                   </div>
                 );
               })}
@@ -935,6 +955,7 @@ export default function OccasionDetailPage() {
         <OccasionGroupPanel
           occasionId={occasion.id}
           occasionDate={occasion.date}
+          accentColor={occasion.accentColor}
           isOwner={occasion.isOwner}
         />
       )}
@@ -1407,6 +1428,18 @@ export default function OccasionDetailPage() {
                     </div>
                   ))}
               </div>
+            </div>
+
+            <div className="flex justify-center">
+              <PhotoReactionsBar
+                photoId={lightboxPhoto.id}
+                summary={reactionOverrides[lightboxPhoto.id] ?? lightboxPhoto.reactionSummary}
+                useAuth={true}
+                variant="dark"
+                onSummaryUpdated={(pid, next) =>
+                  setReactionOverrides((prev) => ({ ...prev, [pid]: next }))
+                }
+              />
             </div>
           </div>
         </div>

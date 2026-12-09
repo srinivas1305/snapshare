@@ -14,6 +14,8 @@ import type {
   FaceBoxInput,
   FaceMatchResponse,
   GalleryResponse,
+  GroupChatListResponse,
+  GroupChatMessagePublic,
   GroupGalleryResponse,
   GroupInvitePreviewResponse,
   GroupInviteRotateResponse,
@@ -30,6 +32,8 @@ import type {
   OccasionQrResponse,
   OccasionSummary,
   OccasionUpdateInput,
+  PhotoReactionSummary,
+  PhotoReactionToggleResponse,
   PresignBatchResponse,
   SaveFacesResponse,
   ServerIndexStatusResponse,
@@ -53,6 +57,7 @@ export interface ApiClientConfig {
   /** Base origin (e.g. "http://localhost:8000" or "" when using a dev proxy). */
   baseUrl?: string;
   tokenStorage?: TokenStorage;
+  visitorIdProvider?: () => string;
   onUnauthorized?: () => void;
   fetchImpl?: typeof fetch;
 }
@@ -60,6 +65,7 @@ export interface ApiClientConfig {
 export class SnapShareApiClient {
   readonly baseUrl: string;
   readonly tokenStorage: TokenStorage;
+  private readonly visitorIdProvider?: () => string;
   private readonly onUnauthorized?: () => void;
   private readonly fetchImpl: typeof fetch;
   private refreshPromise: Promise<string | null> | null = null;
@@ -67,6 +73,7 @@ export class SnapShareApiClient {
   constructor(config: ApiClientConfig = {}) {
     this.baseUrl = (config.baseUrl ?? '').replace(/\/+$/, '');
     this.tokenStorage = config.tokenStorage ?? new MemoryTokenStorage();
+    this.visitorIdProvider = config.visitorIdProvider;
     this.onUnauthorized = config.onUnauthorized;
     this.fetchImpl = config.fetchImpl ?? ((...args) => fetch(...args));
   }
@@ -113,6 +120,10 @@ export class SnapShareApiClient {
       if (tokens?.accessToken && !headers.has('Authorization')) {
         headers.set('Authorization', `Bearer ${tokens.accessToken}`);
       }
+    }
+    if (this.visitorIdProvider && !headers.has('X-Visitor-Id')) {
+      const vid = this.visitorIdProvider();
+      if (vid) headers.set('X-Visitor-Id', vid);
     }
 
     const url = this.resolveUrl(path.startsWith('/api') || path.startsWith('/health') ? path : `/api/v1${path}`);
@@ -358,6 +369,27 @@ export class SnapShareApiClient {
         method: 'POST',
         ...this.jsonBody({ photoIds }),
       }),
+
+    getReactions: (
+      photoId: string,
+      options?: { token?: string | null; useAuth?: boolean }
+    ): Promise<PhotoReactionSummary> => {
+      const suffix = options?.token ? `?token=${encodeURIComponent(options.token)}` : '';
+      return this.request<PhotoReactionSummary>(`/photos/${photoId}/reactions${suffix}`, {
+        auth: options?.useAuth ?? true,
+      });
+    },
+
+    toggleReaction: (
+      photoId: string,
+      input: { emoji: string; token?: string | null },
+      useAuth = true
+    ): Promise<PhotoReactionToggleResponse> =>
+      this.request<PhotoReactionToggleResponse>(`/photos/${photoId}/reactions`, {
+        method: 'POST',
+        auth: useAuth,
+        ...this.jsonBody(input),
+      }),
   };
 
   readonly faces = {
@@ -380,11 +412,16 @@ export class SnapShareApiClient {
       accessCode: string;
       descriptor: number[];
       sensitivity?: SensitivityLevel;
+      useAuth?: boolean;
     }): Promise<FaceMatchResponse> =>
       this.request<FaceMatchResponse>('/face/match', {
         method: 'POST',
-        auth: false,
-        ...this.jsonBody(input),
+        auth: input.useAuth ?? false,
+        ...this.jsonBody({
+          accessCode: input.accessCode,
+          descriptor: input.descriptor,
+          sensitivity: input.sensitivity,
+        }),
       }),
 
     matchGuestSelfieImage: (input: {
@@ -392,6 +429,7 @@ export class SnapShareApiClient {
       file: Blob;
       fileName?: string;
       sensitivity?: SensitivityLevel;
+      useAuth?: boolean;
     }): Promise<FaceMatchResponse> => {
       const form = new FormData();
       form.append('accessCode', input.accessCode);
@@ -399,7 +437,7 @@ export class SnapShareApiClient {
       form.append('file', input.file, input.fileName ?? 'selfie.jpg');
       return this.request<FaceMatchResponse>('/face/match-image', {
         method: 'POST',
-        auth: false,
+        auth: input.useAuth ?? false,
         body: form,
       });
     },
@@ -577,6 +615,32 @@ export class SnapShareApiClient {
         ...this.jsonBody(input),
       });
     },
+
+    listMessages: (
+      occasionId: string,
+      params?: { since?: string; limit?: number }
+    ): Promise<GroupChatListResponse> => {
+      const qs = new URLSearchParams();
+      if (params?.since) qs.set('since', params.since);
+      if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return this.request<GroupChatListResponse>(`/groups/${occasionId}/messages${suffix}`);
+    },
+
+    postMessage: (occasionId: string, body: string): Promise<GroupChatMessagePublic> =>
+      this.request<GroupChatMessagePublic>(`/groups/${occasionId}/messages`, {
+        method: 'POST',
+        ...this.jsonBody({ body }),
+      }),
+
+    deleteMessage: (
+      occasionId: string,
+      messageId: string
+    ): Promise<{ deleted: boolean; id: string }> =>
+      this.request<{ deleted: boolean; id: string }>(
+        `/groups/${occasionId}/messages/${messageId}`,
+        { method: 'DELETE' }
+      ),
   };
 
   readonly notifications = {

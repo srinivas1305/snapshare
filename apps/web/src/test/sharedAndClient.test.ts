@@ -6,10 +6,12 @@ import {
   distanceToConfidence,
   euclideanDistance,
   formatBytes,
+  formatChatTime,
   formatEventDateTime,
   formatExpiryCountdown,
   isValidFaceNetVector,
   isValidHexColor,
+  PHOTO_REACTION_OPTIONS,
   shiftTimeHm,
 } from '@snapshare/shared';
 import { describe, expect, it, vi } from 'vitest';
@@ -221,5 +223,89 @@ describe('@snapshare/api-client auth refresh & requests', () => {
     expect(seen[3].url).toBe(
       'https://api.example.com/api/v1/occasions/occ-1/qr?baseUrl=https%3A%2F%2Fsnapshare-v2-web.vercel.app'
     );
+  });
+
+  it('forwards X-Visitor-Id header, photo reactions, and group chat endpoints', async () => {
+    expect(PHOTO_REACTION_OPTIONS.map((o) => o.emoji)).toContain('❤️');
+    expect(PHOTO_REACTION_OPTIONS.map((o) => o.emoji)).toContain('👍');
+    expect(formatChatTime('2026-12-15T18:30:00Z', new Date('2026-12-15T20:00:00Z'))).not.toBe('');
+
+    const storage = new MemoryTokenStorage();
+    await storage.setTokens({ accessToken: 'tok-chat', refreshToken: 'ref-chat' });
+
+    const seen: Array<{ url: string; method: string; visitorId: string | null; hasAuth: boolean }> =
+      [];
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      seen.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        visitorId: headers.get('X-Visitor-Id'),
+        hasAuth: headers.has('Authorization'),
+      });
+      const url = String(input);
+      if (url.endsWith('/photos/p1/reactions')) {
+        return new Response(
+          JSON.stringify({
+            photoId: 'p1',
+            occasionId: 'occ-1',
+            emoji: '👍',
+            added: true,
+            summary: { totalCount: 1, counts: [{ emoji: '👍', count: 1, reacted: true }] },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/groups/occ-1/messages') && (init?.method ?? 'GET') === 'GET') {
+        return new Response(
+          JSON.stringify({
+            occasionId: 'occ-1',
+            occasionName: 'Sangeet',
+            participantCount: 3,
+            messages: [],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/groups/occ-1/messages') && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: 'msg-1',
+            occasionId: 'occ-1',
+            userId: 'u1',
+            senderName: 'Riya',
+            senderRole: 'MEMBER',
+            body: 'Hey everyone!',
+            isMine: true,
+            canDelete: true,
+            createdAt: '2026-12-15T18:30:00Z',
+          }),
+          { status: 201 }
+        );
+      }
+      return new Response(JSON.stringify({ deleted: true, id: 'msg-1' }), { status: 200 });
+    });
+
+    const client = new SnapShareApiClient({
+      baseUrl: 'https://api.example.com',
+      tokenStorage: storage,
+      visitorIdProvider: () => 'visitor_abc_1234',
+      fetchImpl: mockFetch as typeof fetch,
+    });
+
+    const reacted = await client.photos.toggleReaction('p1', { emoji: '👍', token: 'mt-1' }, false);
+    expect(reacted.added).toBe(true);
+    expect(seen[0].hasAuth).toBe(false);
+    expect(seen[0].visitorId).toBe('visitor_abc_1234');
+
+    const thread = await client.groups.listMessages('occ-1', { limit: 50 });
+    expect(thread.participantCount).toBe(3);
+    expect(seen[1].url).toBe('https://api.example.com/api/v1/groups/occ-1/messages?limit=50');
+
+    const sent = await client.groups.postMessage('occ-1', 'Hey everyone!');
+    expect(sent.id).toBe('msg-1');
+
+    const removed = await client.groups.deleteMessage('occ-1', 'msg-1');
+    expect(removed.deleted).toBe(true);
   });
 });

@@ -19,6 +19,8 @@ model User {
   collaborators      Collaborator[]
   groupMemberships   OccasionGroupMember[]
   groupNotifications GroupNotification[]
+  groupMessages      GroupMessage[]
+  photoReactions     PhotoReaction[]
 }
 
 model Occasion {
@@ -54,6 +56,8 @@ model Occasion {
   photoDeliveries     PhotoDelivery[]
   groupMembers        OccasionGroupMember[]
   groupNotifications  GroupNotification[]
+  groupMessages       GroupMessage[]
+  photoReactions      PhotoReaction[]
 
   @@index([accessCode])
   @@index([userId])
@@ -114,6 +118,7 @@ model Photo {
   uploadedBy      User             @relation(fields: [uploadedById], references: [id])
   faceDescriptors FaceDescriptor[]
   viewEvents      ViewEvent[]
+  reactions       PhotoReaction[]
 
   @@index([occasionId])
   @@index([uploadedById])
@@ -193,4 +198,35 @@ model PhotoDelivery {
   createdAt      DateTime  @default(now())
 
   @@index([occasionId])
+}
+
+model GroupMessage {
+  id         String   @id @default(cuid())
+  occasionId String
+  occasion   Occasion @relation(fields: [occasionId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body       String
+  createdAt  DateTime @default(now())
+
+  @@index([occasionId, createdAt])
+  @@index([userId])
+}
+
+model PhotoReaction {
+  id         String   @id @default(cuid())
+  photoId    String
+  photo      Photo    @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  occasionId String
+  occasion   Occasion @relation(fields: [occasionId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  actorKey   String
+  emoji      String
+  createdAt  DateTime @default(now())
+
+  @@unique([photoId, actorKey, emoji])
+  @@index([photoId])
+  @@index([occasionId])
+  @@index([userId])
 }

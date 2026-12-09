@@ -118,3 +118,22 @@ export function formatExpiryCountdown(
   const diffDays = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
   return `${diffDays}d left`;
 }
+
+export function formatChatTime(isoDate: string, now: Date = new Date()): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const sameDay =
+    parsed.getFullYear() === now.getFullYear() &&
+    parsed.getMonth() === now.getMonth() &&
+    parsed.getDate() === now.getDate();
+  const timePart = parsed.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  if (sameDay) return timePart;
+  const dayPart = parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+  });
+  return `${dayPart} · ${timePart}`;
+}

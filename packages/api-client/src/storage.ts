@@ -71,3 +71,34 @@ export function createWebTokenStorage(key: string = DEFAULT_STORAGE_KEY): TokenS
     },
   };
 }
+
+const DEFAULT_VISITOR_KEY = 'snapshare.visitor.id';
+
+function randomVisitorToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '');
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`;
+}
+
+/** Browser-persisted anonymous guest identity for gallery emoji reactions. */
+export function createWebVisitorIdProvider(key: string = DEFAULT_VISITOR_KEY): () => string {
+  let memoryId = randomVisitorToken();
+
+  return () => {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return memoryId;
+    }
+    try {
+      const existing = window.localStorage.getItem(key);
+      if (existing && /^[A-Za-z0-9_-]{8,80}$/.test(existing)) {
+        memoryId = existing;
+        return existing;
+      }
+      window.localStorage.setItem(key, memoryId);
+    } catch {
+      // Ignore storage access errors
+    }
+    return memoryId;
+  };
+}

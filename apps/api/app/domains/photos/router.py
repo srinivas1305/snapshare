@@ -2,7 +2,17 @@
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -25,6 +35,15 @@ from app.core.security import (
 )
 from app.core.storage import storage
 from app.domains.faces.jobs import face_index_queue
+from app.domains.photos.reactions import (
+    PhotoReactionSummary,
+    PhotoReactionToggleRequest,
+    PhotoReactionToggleResponse,
+    build_reaction_summaries,
+    require_photo_viewer_access,
+    resolve_reaction_actor,
+    toggle_photo_reaction,
+)
 from app.domains.photos.schemas import (
     ALLOWED_PHOTO_MIME_TYPES,
     BatchUploadResponse,
@@ -48,6 +67,7 @@ def serialize_photo(
     photo: Photo,
     face_count: int = 0,
     faces: list[PhotoFaceBox] | None = None,
+    reaction_summary: PhotoReactionSummary | None = None,
 ) -> PhotoPublic:
     """Convert an ORM Photo into an API PhotoPublic schema."""
     return PhotoPublic(
@@ -65,6 +85,7 @@ def serialize_photo(
         thumbnailUrl=f"/api/v1/photos/{photo.id}/serve?type=thumb",
         serveUrl=f"/api/v1/photos/{photo.id}/serve",
         createdAt=to_iso(photo.createdAt) or "",
+        reactionSummary=reaction_summary or PhotoReactionSummary(),
     )
 
 
@@ -130,10 +151,18 @@ def list_occasion_photos(
         stmt = stmt.where(Photo.faceProcessed.is_(face_processed))
     rows = db.scalars(stmt.order_by(Photo.createdAt.desc()).offset(offset).limit(limit)).all()
 
-    faces_map = _faces_by_photo([p.id for p in rows], db)
+    photo_ids = [p.id for p in rows]
+    faces_map = _faces_by_photo(photo_ids, db)
+    reactions_map = build_reaction_summaries(db, photo_ids, actor_key=f"user:{current_user.id}")
     return OccasionPhotoListResponse(
         photos=[
-            serialize_photo(p, len(faces_map.get(p.id, [])), faces_map.get(p.id)) for p in rows
+            serialize_photo(
+                p,
+                len(faces_map.get(p.id, [])),
+                faces_map.get(p.id),
+                reactions_map.get(p.id),
+            )
+            for p in rows
         ],
         total=int(total),
         indexedCount=int(indexed_count),
@@ -439,3 +468,33 @@ def serve_photo(
             "Content-Disposition": f'inline; filename="{Path(photo.fileName).name}"',
         },
     )
+
+
+@router.get("/photos/{photo_id}/reactions", response_model=PhotoReactionSummary)
+def get_photo_reactions(
+    photo_id: str,
+    request: Request,
+    token: str | None = Query(default=None),
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> PhotoReactionSummary:
+    """Return emoji reaction counts and viewer state for a specific occasion photo."""
+    photo, _ = require_photo_viewer_access(photo_id, token, current_user, db)
+    actor_key, _ = resolve_reaction_actor(request, current_user)
+    return build_reaction_summaries(db, [photo.id], actor_key=actor_key).get(
+        photo.id, PhotoReactionSummary()
+    )
+
+
+@router.post("/photos/{photo_id}/reactions", response_model=PhotoReactionToggleResponse)
+def react_to_photo(
+    photo_id: str,
+    payload: PhotoReactionToggleRequest,
+    request: Request,
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> PhotoReactionToggleResponse:
+    """Toggle a like or emoji reaction on a photo for an authorized viewer or group member."""
+    photo, _ = require_photo_viewer_access(photo_id, payload.token, current_user, db)
+    actor_key, user_id = resolve_reaction_actor(request, current_user)
+    return toggle_photo_reaction(db, photo, actor_key, user_id, payload.emoji)

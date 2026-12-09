@@ -1,4 +1,8 @@
-import { ApiError, type GroupGalleryPhotoItem } from '@snapshare/api-client';
+import {
+  ApiError,
+  type GroupGalleryPhotoItem,
+  type PhotoReactionSummary,
+} from '@snapshare/api-client';
 import { formatEventDate } from '@snapshare/shared';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -7,8 +11,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Heart,
   Images,
   Lock,
+  MessageCircle,
   ScanFace,
   Search,
   Send,
@@ -19,9 +25,11 @@ import { Link, useParams } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
 import DeliveryPanel from '@/components/DeliveryPanel';
 import FaceScanSection from '@/components/FaceScanSection';
+import GroupChatPanel from '@/components/GroupChatPanel';
+import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
 
-type GroupTab = 'all' | 'scan';
+type GroupTab = 'all' | 'scan' | 'chat';
 
 export default function GroupGalleryPage() {
   const { occasionId = '' } = useParams();
@@ -29,9 +37,14 @@ export default function GroupGalleryPage() {
 
   const [tab, setTab] = useState<GroupTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [likedOnly, setLikedOnly] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
   const [lightboxPhoto, setLightboxPhoto] = useState<GroupGalleryPhotoItem | null>(null);
+  const [reactionOverrides, setReactionOverrides] = useState<Record<string, PhotoReactionSummary>>(
+    {}
+  );
+  const [liveMessageCount, setLiveMessageCount] = useState<number | null>(null);
   const lastClickedIdxRef = useRef<number | null>(null);
 
   const galleryQuery = useQuery({
@@ -45,15 +58,23 @@ export default function GroupGalleryPage() {
   const group = galleryQuery.data;
   const photos = group?.photos ?? [];
 
+  const summaryFor = (photo: GroupGalleryPhotoItem): PhotoReactionSummary | undefined =>
+    reactionOverrides[photo.id] ?? photo.reactionSummary;
+
   const filteredPhotos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return photos;
-    return photos.filter((p) => p.fileName.toLowerCase().includes(q));
-  }, [photos, searchQuery]);
+    return photos.filter((p) => {
+      if (likedOnly && ((reactionOverrides[p.id] ?? p.reactionSummary)?.totalCount ?? 0) === 0) {
+        return false;
+      }
+      if (q && !p.fileName.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [photos, searchQuery, likedOnly, reactionOverrides]);
 
   useEffect(() => {
     lastClickedIdxRef.current = null;
-  }, [searchQuery, tab]);
+  }, [searchQuery, likedOnly, tab]);
 
   useEffect(() => {
     if (!lightboxPhoto || filteredPhotos.length === 0) return;
@@ -181,7 +202,7 @@ export default function GroupGalleryPage() {
             </div>
           </div>
 
-          <div className="inline-flex rounded-xl border border-neutral-200 bg-stone-50 p-1 text-xs">
+          <div className="inline-flex flex-wrap rounded-xl border border-neutral-200 bg-stone-50 p-1 text-xs">
             <button
               type="button"
               onClick={() => setTab('all')}
@@ -206,6 +227,29 @@ export default function GroupGalleryPage() {
               <ScanFace className="w-3.5 h-3.5" />
               Find my photos
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('chat')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg transition-all duration-150 tabular-nums ${
+                tab === 'chat'
+                  ? 'bg-neutral-900 text-white font-medium shadow-xs'
+                  : 'text-neutral-600 hover:text-neutral-900'
+              }`}
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              Group chat
+              {(liveMessageCount ?? group.messageCount ?? 0) > 0 && (
+                <span
+                  className={`px-1.5 py-0 rounded-full text-[10px] font-mono ${
+                    tab === 'chat'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-neutral-200/80 text-neutral-700'
+                  }`}
+                >
+                  {liveMessageCount ?? group.messageCount}
+                </span>
+              )}
+            </button>
           </div>
         </div>
       </header>
@@ -226,6 +270,18 @@ export default function GroupGalleryPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLikedOnly((prev) => !prev)}
+                  className={`text-xs py-1.5 px-3 rounded-lg border inline-flex items-center gap-1.5 transition-colors ${
+                    likedOnly
+                      ? 'bg-rose-50 border-rose-200 text-rose-700 font-medium'
+                      : 'bg-white border-neutral-200 text-neutral-700 hover:border-neutral-300'
+                  }`}
+                >
+                  <Heart className={`w-3.5 h-3.5 ${likedOnly ? 'fill-current' : ''}`} />
+                  Reacted
+                </button>
                 <button
                   type="button"
                   onClick={() =>
@@ -312,6 +368,17 @@ export default function GroupGalleryPage() {
                         Save
                       </button>
                     </div>
+                    <div className="px-3 pb-2.5">
+                      <PhotoReactionsBar
+                        photoId={photo.id}
+                        summary={summaryFor(photo)}
+                        useAuth={true}
+                        compact={true}
+                        onSummaryUpdated={(pid, next) =>
+                          setReactionOverrides((prev) => ({ ...prev, [pid]: next }))
+                        }
+                      />
+                    </div>
                   </div>
                 );
               })}
@@ -355,7 +422,7 @@ export default function GroupGalleryPage() {
             </>
           )}
         </section>
-      ) : (
+      ) : tab === 'scan' ? (
         <FaceScanSection
           accessCode={group.accessCode}
           accentColor={group.accentColor}
@@ -364,6 +431,12 @@ export default function GroupGalleryPage() {
           title="Scan your face to search your individual photos"
           description="Take a quick selfie or upload a portrait to pull out the photos in this group that feature you."
           deliveryUseAuth={true}
+        />
+      ) : (
+        <GroupChatPanel
+          occasionId={occasionId}
+          accentColor={group.accentColor}
+          onMessageCountChange={setLiveMessageCount}
         />
       )}
 
@@ -433,8 +506,19 @@ export default function GroupGalleryPage() {
             <img
               src={resolveMediaUrl(lightboxPhoto.serveUrl, group.mediaToken)}
               alt={lightboxPhoto.fileName}
-              className="max-h-[82vh] mx-auto rounded-lg object-contain"
+              className="max-h-[78vh] mx-auto rounded-lg object-contain"
             />
+            <div className="flex justify-center">
+              <PhotoReactionsBar
+                photoId={lightboxPhoto.id}
+                summary={summaryFor(lightboxPhoto)}
+                useAuth={true}
+                variant="dark"
+                onSummaryUpdated={(pid, next) =>
+                  setReactionOverrides((prev) => ({ ...prev, [pid]: next }))
+                }
+              />
+            </div>
           </div>
         </div>
       )}

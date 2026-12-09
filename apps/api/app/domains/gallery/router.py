@@ -39,6 +39,11 @@ from app.domains.gallery.schemas import (
     GalleryPhotoItem,
     GalleryResponse,
 )
+from app.domains.photos.reactions import (
+    PhotoReactionSummary,
+    build_reaction_summaries,
+    resolve_reaction_actor,
+)
 from app.models.db_models import Occasion, Photo, User, ViewEvent
 
 router = APIRouter(tags=["Public Gallery & Downloads"])
@@ -52,6 +57,7 @@ def _slugify(value: str) -> str:
 @router.get("/gallery/{access_code}", response_model=GalleryResponse)
 def get_public_gallery(
     access_code: str,
+    request: Request,
     mode: str | None = Query(default=None),
     since: datetime | None = Query(default=None),
     current_user: User | None = Depends(get_optional_user),
@@ -85,6 +91,8 @@ def get_public_gallery(
             since_utc = since.replace(tzinfo=UTC) if since.tzinfo is None else since.astimezone(UTC)
             stmt = stmt.where(Photo.createdAt > since_utc)
         rows = list(db.scalars(stmt.order_by(Photo.createdAt.asc())).all())
+        actor_key, _ = resolve_reaction_actor(request, current_user)
+        reactions_map = build_reaction_summaries(db, [p.id for p in rows], actor_key=actor_key)
         photos = [
             GalleryPhotoItem(
                 id=p.id,
@@ -94,6 +102,7 @@ def get_public_gallery(
                 thumbnailUrl=f"/api/v1/photos/{p.id}/serve?type=thumb",
                 serveUrl=f"/api/v1/photos/{p.id}/serve",
                 createdAt=to_iso(p.createdAt) or "",
+                reactionSummary=reactions_map.get(p.id, PhotoReactionSummary()),
             )
             for p in rows
         ]

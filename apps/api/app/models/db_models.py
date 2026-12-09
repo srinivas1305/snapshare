@@ -55,6 +55,12 @@ class User(Base):
     groupNotifications: Mapped[list["GroupNotification"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    groupMessages: Mapped[list["GroupMessage"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    photoReactions: Mapped[list["PhotoReaction"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class Occasion(Base):
@@ -134,6 +140,12 @@ class Occasion(Base):
     groupNotifications: Mapped[list["GroupNotification"]] = relationship(
         back_populates="occasion", cascade="all, delete-orphan"
     )
+    groupMessages: Mapped[list["GroupMessage"]] = relationship(
+        back_populates="occasion", cascade="all, delete-orphan"
+    )
+    photoReactions: Mapped[list["PhotoReaction"]] = relationship(
+        back_populates="occasion", cascade="all, delete-orphan"
+    )
 
 
 class Photo(Base):
@@ -176,6 +188,9 @@ class Photo(Base):
         back_populates="photo", cascade="all, delete-orphan"
     )
     indexJobs: Mapped[list["FaceIndexJob"]] = relationship(
+        back_populates="photo", cascade="all, delete-orphan"
+    )
+    reactions: Mapped[list["PhotoReaction"]] = relationship(
         back_populates="photo", cascade="all, delete-orphan"
     )
 
@@ -431,3 +446,74 @@ class GroupNotification(Base):
 
     occasion: Mapped["Occasion"] = relationship(back_populates="groupNotifications")
     user: Mapped["User"] = relationship(back_populates="groupNotifications")
+
+
+class GroupMessage(Base):
+    """Chat message posted inside an occasion group by the host or an approved member."""
+
+    __tablename__ = "GroupMessage"
+    __table_args__ = (Index("idx_groupmessage_occasion_created", "occasionId", "createdAt"),)
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    occasionId: Mapped[str] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    userId: Mapped[str] = mapped_column(
+        "userId",
+        String,
+        ForeignKey("User.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    body: Mapped[str] = mapped_column("body", Text, nullable=False)
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )
+
+    occasion: Mapped["Occasion"] = relationship(back_populates="groupMessages")
+    user: Mapped["User"] = relationship(back_populates="groupMessages")
+
+
+class PhotoReaction(Base):
+    """Like or emoji reaction attached to a photo by an authorized viewer or group member."""
+
+    __tablename__ = "PhotoReaction"
+    __table_args__ = (
+        UniqueConstraint("photoId", "actorKey", "emoji", name="uq_photo_reaction_actor_emoji"),
+    )
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    photoId: Mapped[str] = mapped_column(
+        "photoId",
+        String,
+        ForeignKey("Photo.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    occasionId: Mapped[str] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    userId: Mapped[str | None] = mapped_column(
+        "userId",
+        String,
+        ForeignKey("User.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    actorKey: Mapped[str] = mapped_column("actorKey", String, nullable=False)
+    emoji: Mapped[str] = mapped_column("emoji", String(16), nullable=False)
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    photo: Mapped["Photo"] = relationship(back_populates="reactions")
+    occasion: Mapped["Occasion"] = relationship(back_populates="photoReactions")
+    user: Mapped["User | None"] = relationship(back_populates="photoReactions")

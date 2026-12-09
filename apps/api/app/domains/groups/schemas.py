@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.domains.photos.reactions import PhotoReactionSummary
+
 
 class GroupJoinRequestCreate(BaseModel):
     name: str | None = Field(default=None, max_length=120)
@@ -125,6 +127,7 @@ class GroupGalleryPhotoItem(BaseModel):
     thumbnailUrl: str
     serveUrl: str
     createdAt: str
+    reactionSummary: PhotoReactionSummary = Field(default_factory=PhotoReactionSummary)
 
 
 class GroupGalleryResponse(BaseModel):
@@ -141,7 +144,31 @@ class GroupGalleryResponse(BaseModel):
     photographerBio: str | None
     photoCount: int
     faceProcessedCount: int
+    messageCount: int = 0
     mediaToken: str
     isStudioTeam: bool = False
     membership: GroupMemberPublic | None = None
     photos: list[GroupGalleryPhotoItem] = Field(default_factory=list)
+
+
+class GroupChatMessageCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+
+class GroupChatMessagePublic(BaseModel):
+    id: str
+    occasionId: str
+    userId: str
+    senderName: str
+    senderRole: Literal["HOST", "TEAM", "MEMBER"]
+    body: str
+    isMine: bool
+    canDelete: bool
+    createdAt: str
+
+
+class GroupChatListResponse(BaseModel):
+    occasionId: str
+    occasionName: str
+    participantCount: int
+    messages: list[GroupChatMessagePublic] = Field(default_factory=list)

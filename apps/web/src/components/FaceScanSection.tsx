@@ -1,4 +1,8 @@
-import type { FaceMatchResponse, MatchedPhotoItem } from '@snapshare/api-client';
+import type {
+  FaceMatchResponse,
+  MatchedPhotoItem,
+  PhotoReactionSummary,
+} from '@snapshare/api-client';
 import { SENSITIVITY_OPTIONS, type SensitivityLevel } from '@snapshare/shared';
 import {
   CheckSquare,
@@ -14,6 +18,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import CameraCapture from '@/components/CameraCapture';
 import DeliveryPanel from '@/components/DeliveryPanel';
+import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
 
 interface FaceScanSectionProps {
@@ -51,6 +56,12 @@ export default function FaceScanSection({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
   const [lightboxPhoto, setLightboxPhoto] = useState<MatchedPhotoItem | null>(null);
+  const [reactionOverrides, setReactionOverrides] = useState<Record<string, PhotoReactionSummary>>(
+    {}
+  );
+
+  const summaryFor = (photo: MatchedPhotoItem): PhotoReactionSummary | undefined =>
+    reactionOverrides[photo.id] ?? photo.reactionSummary;
 
   const previewSourceFile = scanningFile ?? lastSelfieFile;
   useEffect(() => {
@@ -102,6 +113,7 @@ export default function FaceScanSection({
         file,
         fileName: file.name || 'selfie.jpg',
         sensitivity: level,
+        useAuth: deliveryUseAuth,
       });
       setLastSelfieFile(file);
       setMatchResult(res);
@@ -338,6 +350,18 @@ export default function FaceScanSection({
                           </button>
                         )}
                       </div>
+                      <div className="px-3 pb-2.5">
+                        <PhotoReactionsBar
+                          photoId={photo.id}
+                          summary={summaryFor(photo)}
+                          accessToken={matchResult.matchToken}
+                          useAuth={deliveryUseAuth}
+                          compact={true}
+                          onSummaryUpdated={(pid, next) =>
+                            setReactionOverrides((prev) => ({ ...prev, [pid]: next }))
+                          }
+                        />
+                      </div>
                     </div>
                   );
                 })}
@@ -451,8 +475,20 @@ export default function FaceScanSection({
             <img
               src={resolveMediaUrl(lightboxPhoto.serveUrl, matchResult.matchToken)}
               alt={lightboxPhoto.fileName}
-              className="max-h-[82vh] mx-auto rounded-lg object-contain"
+              className="max-h-[78vh] mx-auto rounded-lg object-contain"
             />
+            <div className="flex justify-center">
+              <PhotoReactionsBar
+                photoId={lightboxPhoto.id}
+                summary={summaryFor(lightboxPhoto)}
+                accessToken={matchResult.matchToken}
+                useAuth={deliveryUseAuth}
+                variant="dark"
+                onSummaryUpdated={(pid, next) =>
+                  setReactionOverrides((prev) => ({ ...prev, [pid]: next }))
+                }
+              />
+            </div>
           </div>
         </div>
       )}

@@ -66,6 +66,11 @@ from app.domains.faces.vector import (
     parse_descriptor_json,
     similarity_to_confidence,
 )
+from app.domains.photos.reactions import (
+    PhotoReactionSummary,
+    build_reaction_summaries,
+    resolve_reaction_actor,
+)
 from app.models.db_models import FaceDescriptor, Occasion, Photo, SmartAlbum, User, ViewEvent
 
 router = APIRouter(tags=["Faces & Smart Albums"])
@@ -364,7 +369,14 @@ def _finalize_match_response(
     indexed_count: int,
     total_count: int,
     scored_matches: list[tuple[Photo, float, int]],
+    current_user: User | None = None,
 ) -> FaceMatchResponse:
+    actor_key, _ = resolve_reaction_actor(request, current_user)
+    reactions_map = build_reaction_summaries(
+        db,
+        [photo.id for photo, _, _ in scored_matches],
+        actor_key=actor_key,
+    )
     matches = [
         MatchedPhotoItem(
             id=photo.id,
@@ -376,6 +388,7 @@ def _finalize_match_response(
             thumbnailUrl=f"/api/v1/photos/{photo.id}/serve?type=thumb",
             serveUrl=f"/api/v1/photos/{photo.id}/serve",
             createdAt=to_iso(photo.createdAt) or "",
+            reactionSummary=reactions_map.get(photo.id, PhotoReactionSummary()),
         )
         for photo, dist, confidence in scored_matches
     ]
@@ -407,6 +420,7 @@ def _finalize_match_response(
 def match_guest_face(
     payload: FaceMatchRequest,
     request: Request,
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> FaceMatchResponse:
     """Match a guest's embedding vector (128-d FaceNet or 512-d ArcFace) and mint matchToken."""
@@ -450,6 +464,7 @@ def match_guest_face(
         indexed_count=len(indexed_photos),
         total_count=len(photos),
         scored_matches=scored,
+        current_user=current_user,
     )
 
 
@@ -459,6 +474,7 @@ async def match_guest_selfie_image(
     accessCode: str = Form(min_length=1, max_length=32),
     sensitivity: Literal["strict", "balanced", "broad"] = Form(default="balanced"),
     file: UploadFile = File(...),
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> FaceMatchResponse:
     """Extract selfie embedding server-side with InsightFace ONNX and match via pgvector."""
@@ -504,6 +520,7 @@ async def match_guest_selfie_image(
         indexed_count=len(indexed_photos),
         total_count=len(photos),
         scored_matches=scored,
+        current_user=current_user,
     )
 
 

@@ -23,17 +23,20 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import GroupChatPanel from '@/components/GroupChatPanel';
 import { api } from '@/lib/api';
 
 interface OccasionGroupPanelProps {
   occasionId: string;
   occasionDate?: string;
+  accentColor?: string;
   isOwner: boolean;
 }
 
 export default function OccasionGroupPanel({
   occasionId,
   occasionDate,
+  accentColor,
   isOwner,
 }: OccasionGroupPanelProps) {
   const queryClient = useQueryClient();
@@ -77,8 +80,18 @@ export default function OccasionGroupPanel({
 
   if (!isOwner) {
     return (
-      <div className="surface-card p-6 text-xs text-neutral-600">
-        Only occasion owners can share the group invite link or review guest join requests.
+      <div className="space-y-5">
+        <div className="surface-card p-6 flex flex-wrap items-center justify-between gap-3 text-xs text-neutral-600">
+          <span>
+            Only occasion owners can share the group invite link or review guest join requests. You
+            can still chat with approved group members below.
+          </span>
+          <Link to={`/groups/${occasionId}`} className="btn-secondary text-xs py-1.5 px-3 shrink-0">
+            Open group gallery
+            <ExternalLink className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+        <GroupChatPanel occasionId={occasionId} accentColor={accentColor} />
       </div>
     );
   }
@@ -211,13 +224,22 @@ export default function OccasionGroupPanel({
             </p>
           </div>
           {data && (
-            <Link
-              to={`/join/${data.inviteCode}`}
-              className="btn-secondary text-xs py-1.5 px-3 shrink-0"
-            >
-              Preview invite
-              <ExternalLink className="w-3.5 h-3.5" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link
+                to={`/groups/${occasionId}`}
+                className="btn-secondary text-xs py-1.5 px-3"
+              >
+                Open group gallery
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+              <Link
+                to={`/join/${data.inviteCode}`}
+                className="btn-secondary text-xs py-1.5 px-3"
+              >
+                Preview invite
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           )}
         </div>
 
@@ -560,6 +582,8 @@ export default function OccasionGroupPanel({
           </div>
         )}
       </section>
+
+      <GroupChatPanel occasionId={occasionId} accentColor={accentColor} />
     </div>
   );
 }

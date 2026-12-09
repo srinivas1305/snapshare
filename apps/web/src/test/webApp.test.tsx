@@ -699,4 +699,229 @@ describe('Phase 2 React web UI', () => {
     readAllSpy.mockRestore();
     await tokenStorage.clearTokens();
   });
+
+  it('supports photo like/emoji reactions and group chat tab inside GroupGalleryPage', async () => {
+    const groupSpy = vi.spyOn(api.groups, 'getGallery').mockResolvedValue({
+      id: 'occ-chat',
+      name: 'Maya & Dev Sangeet',
+      description: null,
+      date: '2026-12-20T18:00:00Z',
+      expiresAt: '2026-12-27T18:00:00Z',
+      isExpired: false,
+      accessCode: 'MD2026',
+      brandName: null,
+      accentColor: '#18181b',
+      logoUrl: null,
+      photographerBio: null,
+      photoCount: 1,
+      faceProcessedCount: 1,
+      messageCount: 1,
+      mediaToken: 'grp-mt-chat',
+      isStudioTeam: false,
+      membership: {
+        id: 'm-2',
+        occasionId: 'occ-chat',
+        userId: 'u-9',
+        userName: 'Riya',
+        userEmail: 'riya@example.com',
+        requestedName: 'Riya',
+        note: null,
+        status: 'APPROVED',
+        createdAt: '2026-12-09T00:00:00Z',
+        reviewedAt: '2026-12-09T00:05:00Z',
+      },
+      photos: [
+        {
+          id: 'p-1',
+          fileName: 'sangeet-dance.jpg',
+          width: 1200,
+          height: 800,
+          faceProcessed: true,
+          faceCount: 3,
+          thumbnailUrl: '/api/v1/photos/p-1/serve?type=thumb',
+          serveUrl: '/api/v1/photos/p-1/serve',
+          createdAt: '2026-12-09T00:00:00Z',
+          reactionSummary: { totalCount: 0, counts: [] },
+        },
+      ],
+    });
+    const toggleReactionSpy = vi
+      .spyOn(api.photos, 'toggleReaction')
+      .mockResolvedValueOnce({
+        photoId: 'p-1',
+        occasionId: 'occ-chat',
+        emoji: '❤️',
+        added: true,
+        summary: {
+          totalCount: 1,
+          counts: [{ emoji: '❤️', count: 1, reacted: true }],
+        },
+      })
+      .mockResolvedValueOnce({
+        photoId: 'p-1',
+        occasionId: 'occ-chat',
+        emoji: '🔥',
+        added: true,
+        summary: {
+          totalCount: 2,
+          counts: [
+            { emoji: '❤️', count: 1, reacted: true },
+            { emoji: '🔥', count: 1, reacted: true },
+          ],
+        },
+      });
+    const listMessagesSpy = vi.spyOn(api.groups, 'listMessages').mockResolvedValue({
+      occasionId: 'occ-chat',
+      occasionName: 'Maya & Dev Sangeet',
+      participantCount: 4,
+      messages: [
+        {
+          id: 'msg-1',
+          occasionId: 'occ-chat',
+          userId: 'host-1',
+          senderName: 'Studio Host',
+          senderRole: 'HOST',
+          body: 'Photos from the Sangeet dance floor are live!',
+          isMine: false,
+          canDelete: false,
+          createdAt: '2026-12-09T12:00:00Z',
+        },
+      ],
+    });
+    const postMessageSpy = vi.spyOn(api.groups, 'postMessage').mockResolvedValue({
+      id: 'msg-2',
+      occasionId: 'occ-chat',
+      userId: 'u-9',
+      senderName: 'Riya',
+      senderRole: 'MEMBER',
+      body: 'These candid shots look amazing!',
+      isMine: true,
+      canDelete: true,
+      createdAt: '2026-12-09T12:05:00Z',
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/groups/:occasionId" element={<GroupGalleryPage />} />
+      </Routes>,
+      '/groups/occ-chat'
+    );
+
+    expect(await screen.findByText('sangeet-dance.jpg')).toBeInTheDocument();
+
+    // React with Like ❤️ then pick Fire 🔥 from emoji picker
+    fireEvent.click(screen.getByRole('button', { name: 'Like photo' }));
+    await waitFor(() =>
+      expect(toggleReactionSpy).toHaveBeenCalledWith('p-1', { emoji: '❤️', token: undefined }, true)
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add emoji reaction' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Fire 🔥/i }));
+    await waitFor(() =>
+      expect(toggleReactionSpy).toHaveBeenCalledWith('p-1', { emoji: '🔥', token: undefined }, true)
+    );
+
+    // Open Group Chat tab and send a message
+    fireEvent.click(screen.getByRole('button', { name: /Group chat/i }));
+    expect(
+      await screen.findByText('Photos from the Sangeet dance floor are live!')
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Group chat message'), {
+      target: { value: 'These candid shots look amazing!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() =>
+      expect(postMessageSpy).toHaveBeenCalledWith('occ-chat', 'These candid shots look amazing!')
+    );
+
+    groupSpy.mockRestore();
+    toggleReactionSpy.mockRestore();
+    listMessagesSpy.mockRestore();
+    postMessageSpy.mockRestore();
+  });
+
+  it('lets public selfie-matched guests like a matched photo using matchToken', async () => {
+    const getSpy = vi.spyOn(api.gallery, 'get').mockResolvedValue({
+      id: 'occ-pub',
+      name: 'Garden Brunch',
+      description: null,
+      date: '2026-12-21T11:00:00Z',
+      accessCode: 'GB2026',
+      isActive: true,
+      brandName: null,
+      accentColor: '#18181b',
+      logoUrl: null,
+      photographerBio: null,
+      slideshowEnabled: false,
+      slideshowInterval: 5,
+      photoCount: 4,
+      faceProcessedCount: 4,
+      slideshowToken: null,
+      photos: [],
+    });
+    const eventSpy = vi
+      .spyOn(api.gallery, 'recordEvent')
+      .mockResolvedValue({ recorded: true, id: 'ev-pub' });
+    const matchSpy = vi.spyOn(api.faces, 'matchGuestSelfieImage').mockResolvedValue({
+      occasionId: 'occ-pub',
+      matchToken: 'signed-guest-mt',
+      indexedPhotoCount: 4,
+      totalPhotoCount: 4,
+      sensitivity: 'balanced',
+      threshold: 0.48,
+      matches: [
+        {
+          id: 'p-guest-1',
+          fileName: 'brunch-toast.jpg',
+          width: 1000,
+          height: 800,
+          distance: 0.2,
+          confidence: 88,
+          thumbnailUrl: '/api/v1/photos/p-guest-1/serve?type=thumb',
+          serveUrl: '/api/v1/photos/p-guest-1/serve',
+          createdAt: '2026-12-21T11:15:00Z',
+          reactionSummary: { totalCount: 0, counts: [] },
+        },
+      ],
+    });
+    const reactionSpy = vi.spyOn(api.photos, 'toggleReaction').mockResolvedValue({
+      photoId: 'p-guest-1',
+      occasionId: 'occ-pub',
+      emoji: '❤️',
+      added: true,
+      summary: { totalCount: 1, counts: [{ emoji: '❤️', count: 1, reacted: true }] },
+    });
+
+    const { container } = renderWithProviders(
+      <Routes>
+        <Route path="/gallery/:code" element={<GuestGalleryPage />} />
+      </Routes>,
+      '/gallery/GB2026'
+    );
+
+    expect(await screen.findByText('Garden Brunch')).toBeInTheDocument();
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, {
+      target: {
+        files: [new File([new Uint8Array([1, 2, 3])], 'selfie.jpg', { type: 'image/jpeg' })],
+      },
+    });
+
+    expect(await screen.findByText('Your Matched Photos (1)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Like photo' }));
+
+    await waitFor(() =>
+      expect(reactionSpy).toHaveBeenCalledWith(
+        'p-guest-1',
+        { emoji: '❤️', token: 'signed-guest-mt' },
+        false
+      )
+    );
+
+    getSpy.mockRestore();
+    eventSpy.mockRestore();
+    matchSpy.mockRestore();
+    reactionSpy.mockRestore();
+  });
 });

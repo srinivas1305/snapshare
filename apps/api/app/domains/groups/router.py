@@ -1,5 +1,6 @@
-"""Occasion group invite links, guest join requests by name, and approved group gallery."""
+"""Occasion group invite links, guest join requests by name, group chat, and gallery."""
 
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import (
+    OccasionAccess,
     ensure_group_invite_code,
     ensure_public_occasion_active,
     generate_unique_group_invite_code,
@@ -25,6 +27,9 @@ from app.core.deps import (
 from app.core.security import create_group_media_token, create_studio_media_token
 from app.domains.groups.notifications import send_group_notifications_for_occasion
 from app.domains.groups.schemas import (
+    GroupChatListResponse,
+    GroupChatMessageCreate,
+    GroupChatMessagePublic,
     GroupGalleryPhotoItem,
     GroupGalleryResponse,
     GroupInvitePreviewResponse,
@@ -39,8 +44,11 @@ from app.domains.groups.schemas import (
     NotificationListResponse,
     OccasionGroupManageResponse,
 )
+from app.domains.photos.reactions import PhotoReactionSummary, build_reaction_summaries
 from app.models.db_models import (
+    Collaborator,
     FaceDescriptor,
+    GroupMessage,
     GroupNotification,
     Occasion,
     OccasionGroupMember,
@@ -260,6 +268,98 @@ def list_my_groups(
     return items
 
 
+def _require_group_participant(
+    occasion_id: str,
+    current_user: User,
+    db: Session,
+    forbidden_detail: str = "Group host approval is required to access this occasion group",
+) -> tuple[Occasion, OccasionAccess | None, OccasionGroupMember | None]:
+    """Verify caller is studio team or an approved member on an active group."""
+    occ = db.get(Occasion, occasion_id)
+    if occ is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Occasion not found")
+
+    access = get_occasion_access(occasion_id, current_user.id, db)
+    membership_row = get_approved_group_member(occasion_id, current_user.id, db)
+    if access is None and membership_row is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=forbidden_detail)
+
+    if access is None:
+        occ = ensure_public_occasion_active(occ)
+    elif not occ.isActive:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Occasion gallery not found or inactive",
+        )
+    return occ, access, membership_row
+
+
+def _build_chat_sender_context(
+    occ: Occasion,
+    db: Session,
+) -> tuple[set[str], dict[str, OccasionGroupMember], int]:
+    """Load collaborator user IDs, approved group members by userId, and participant count."""
+    collab_user_ids = {
+        str(uid)
+        for uid in db.scalars(
+            select(Collaborator.userId).where(
+                Collaborator.occasionId == occ.id,
+                Collaborator.status == "ACCEPTED",
+                Collaborator.userId.is_not(None),
+            )
+        ).all()
+        if uid
+    }
+    approved_members = {
+        row.userId: row
+        for row in db.scalars(
+            select(OccasionGroupMember).where(
+                OccasionGroupMember.occasionId == occ.id,
+                OccasionGroupMember.status == "APPROVED",
+            )
+        ).all()
+    }
+    participants = {occ.userId} | collab_user_ids | set(approved_members.keys())
+    return collab_user_ids, approved_members, len(participants)
+
+
+def _serialize_chat_message(
+    msg: GroupMessage,
+    occ: Occasion,
+    current_user: User,
+    viewer_is_owner: bool,
+    collab_user_ids: set[str],
+    approved_members: dict[str, OccasionGroupMember],
+    users_by_id: dict[str, User],
+) -> GroupChatMessagePublic:
+    user = users_by_id.get(msg.userId)
+    if msg.userId == occ.userId:
+        role: Literal["HOST", "TEAM", "MEMBER"] = "HOST"
+        sender_name = user.name if user else "Studio Host"
+    elif msg.userId in collab_user_ids:
+        role = "TEAM"
+        sender_name = user.name if user else "Studio Team"
+    elif msg.userId in approved_members:
+        role = "MEMBER"
+        member = approved_members[msg.userId]
+        sender_name = member.requestedName or (user.name if user else "Group Member")
+    else:
+        role = "MEMBER"
+        sender_name = user.name if user else "Group Member"
+
+    return GroupChatMessagePublic(
+        id=msg.id,
+        occasionId=msg.occasionId,
+        userId=msg.userId,
+        senderName=sender_name,
+        senderRole=role,
+        body=msg.body,
+        isMine=(msg.userId == current_user.id),
+        canDelete=(msg.userId == current_user.id or viewer_is_owner),
+        createdAt=to_iso(msg.createdAt) or "",
+    )
+
+
 @router.get("/groups/{occasion_id}/gallery", response_model=GroupGalleryResponse)
 def get_group_gallery(
     occasion_id: str,
@@ -267,21 +367,13 @@ def get_group_gallery(
     db: Session = Depends(get_db),
 ) -> GroupGalleryResponse:
     """Return full occasion photo catalog to approved group members (or studio team)."""
-    occ = db.get(Occasion, occasion_id)
-    if occ is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Occasion not found")
-
-    is_team = get_occasion_access(occasion_id, current_user.id, db) is not None
-    membership_row = get_approved_group_member(occasion_id, current_user.id, db)
-
-    if not is_team and membership_row is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Group host approval is required to browse all occasion photos",
-        )
-
-    if not is_team:
-        occ = ensure_public_occasion_active(occ)
+    occ, access, membership_row = _require_group_participant(
+        occasion_id,
+        current_user,
+        db,
+        forbidden_detail="Group host approval is required to browse all occasion photos",
+    )
+    is_team = access is not None
 
     rows = list(
         db.scalars(
@@ -297,6 +389,11 @@ def get_group_gallery(
             .group_by(FaceDescriptor.photoId)
         ).all():
             face_counts[str(pid)] = int(cnt)
+
+    reactions_map = build_reaction_summaries(db, photo_ids, actor_key=f"user:{current_user.id}")
+    message_count = (
+        db.scalar(select(func.count(GroupMessage.id)).where(GroupMessage.occasionId == occ.id)) or 0
+    )
 
     indexed_count = sum(1 for p in rows if p.faceProcessed)
     media_token = (
@@ -319,6 +416,7 @@ def get_group_gallery(
         photographerBio=occ.photographerBio,
         photoCount=len(rows),
         faceProcessedCount=indexed_count,
+        messageCount=int(message_count),
         mediaToken=media_token,
         isStudioTeam=is_team,
         membership=_serialize_member(membership_row, current_user) if membership_row else None,
@@ -333,10 +431,136 @@ def get_group_gallery(
                 thumbnailUrl=f"/api/v1/photos/{p.id}/serve?type=thumb",
                 serveUrl=f"/api/v1/photos/{p.id}/serve",
                 createdAt=to_iso(p.createdAt) or "",
+                reactionSummary=reactions_map.get(p.id, PhotoReactionSummary()),
             )
             for p in rows
         ],
     )
+
+
+@router.get("/groups/{occasion_id}/messages", response_model=GroupChatListResponse)
+def list_group_messages(
+    occasion_id: str,
+    since: datetime | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> GroupChatListResponse:
+    """List group chat messages for approved occasion group members and studio team."""
+    occ, access, _ = _require_group_participant(occasion_id, current_user, db)
+    viewer_is_owner = access.is_owner if access is not None else False
+    collab_user_ids, approved_members, participant_count = _build_chat_sender_context(occ, db)
+
+    stmt = select(GroupMessage).where(GroupMessage.occasionId == occ.id)
+    if since is not None:
+        since_utc = since.replace(tzinfo=UTC) if since.tzinfo is None else since.astimezone(UTC)
+        rows = list(
+            db.scalars(
+                stmt.where(GroupMessage.createdAt > since_utc)
+                .order_by(GroupMessage.createdAt.asc())
+                .limit(limit)
+            ).all()
+        )
+    else:
+        rows = list(db.scalars(stmt.order_by(GroupMessage.createdAt.desc()).limit(limit)).all())
+        rows.reverse()
+
+    user_ids = list({r.userId for r in rows})
+    users_by_id = (
+        {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()}
+        if user_ids
+        else {}
+    )
+
+    return GroupChatListResponse(
+        occasionId=occ.id,
+        occasionName=occ.name,
+        participantCount=participant_count,
+        messages=[
+            _serialize_chat_message(
+                msg,
+                occ,
+                current_user,
+                viewer_is_owner,
+                collab_user_ids,
+                approved_members,
+                users_by_id,
+            )
+            for msg in rows
+        ],
+    )
+
+
+@router.post(
+    "/groups/{occasion_id}/messages",
+    response_model=GroupChatMessagePublic,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_group_message(
+    occasion_id: str,
+    payload: GroupChatMessageCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> GroupChatMessagePublic:
+    """Post a chat message visible to approved occasion group members and studio team."""
+    occ, access, _ = _require_group_participant(occasion_id, current_user, db)
+    clean_body = payload.body.strip()
+    if not clean_body:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Message cannot be empty",
+        )
+
+    msg = GroupMessage(
+        occasionId=occ.id,
+        userId=current_user.id,
+        body=clean_body,
+    )
+    db.add(msg)
+    db.commit()
+    db.refresh(msg)
+
+    viewer_is_owner = access.is_owner if access is not None else False
+    collab_user_ids, approved_members, _ = _build_chat_sender_context(occ, db)
+    return _serialize_chat_message(
+        msg,
+        occ,
+        current_user,
+        viewer_is_owner,
+        collab_user_ids,
+        approved_members,
+        {current_user.id: current_user},
+    )
+
+
+@router.delete("/groups/{occasion_id}/messages/{message_id}")
+def delete_group_message(
+    occasion_id: str,
+    message_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, bool | str]:
+    """Allow the message author or occasion owner to delete a group chat message."""
+    occ, access, _ = _require_group_participant(occasion_id, current_user, db)
+    msg = db.scalar(
+        select(GroupMessage).where(
+            GroupMessage.id == message_id,
+            GroupMessage.occasionId == occ.id,
+        )
+    )
+    if msg is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+
+    is_owner = access.is_owner if access is not None else False
+    if msg.userId != current_user.id and not is_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only delete your own chat messages",
+        )
+
+    db.delete(msg)
+    db.commit()
+    return {"deleted": True, "id": message_id}
 
 
 @router.get("/occasions/{occasion_id}/group", response_model=OccasionGroupManageResponse)

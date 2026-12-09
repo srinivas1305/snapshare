@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.domains.photos.reactions import PhotoReactionSummary
+
 VALID_EVENT_TYPES = {
     "GALLERY_VIEW",
     "PHOTO_VIEW",
@@ -24,6 +26,7 @@ class GalleryPhotoItem(BaseModel):
     thumbnailUrl: str
     serveUrl: str
     createdAt: str
+    reactionSummary: PhotoReactionSummary = Field(default_factory=PhotoReactionSummary)
 
 
 class GalleryResponse(BaseModel):

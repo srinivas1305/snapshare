@@ -114,6 +114,25 @@ export interface PhotoFaceBox {
   height: number;
 }
 
+export interface PhotoReactionCount {
+  emoji: string;
+  count: number;
+  reacted: boolean;
+}
+
+export interface PhotoReactionSummary {
+  totalCount: number;
+  counts: PhotoReactionCount[];
+}
+
+export interface PhotoReactionToggleResponse {
+  photoId: string;
+  occasionId: string;
+  emoji: string;
+  added: boolean;
+  summary: PhotoReactionSummary;
+}
+
 export interface PhotoPublic {
   id: string;
   fileName: string;
@@ -129,6 +148,7 @@ export interface PhotoPublic {
   thumbnailUrl: string;
   serveUrl: string;
   createdAt: string;
+  reactionSummary?: PhotoReactionSummary;
 }
 
 export interface OccasionPhotoListResponse {
@@ -192,6 +212,7 @@ export interface MatchedPhotoItem {
   thumbnailUrl: string;
   serveUrl: string;
   createdAt: string;
+  reactionSummary?: PhotoReactionSummary;
 }
 
 export interface FaceMatchResponse {
@@ -224,6 +245,7 @@ export interface GalleryPhotoItem {
   thumbnailUrl: string;
   serveUrl: string;
   createdAt: string;
+  reactionSummary?: PhotoReactionSummary;
 }
 
 export interface GalleryResponse {
@@ -477,6 +499,7 @@ export interface GroupGalleryPhotoItem {
   thumbnailUrl: string;
   serveUrl: string;
   createdAt: string;
+  reactionSummary?: PhotoReactionSummary;
 }
 
 export interface GroupGalleryResponse {
@@ -493,8 +516,30 @@ export interface GroupGalleryResponse {
   photographerBio: string | null;
   photoCount: number;
   faceProcessedCount: number;
+  messageCount?: number;
   mediaToken: string;
   isStudioTeam: boolean;
   membership: GroupMemberPublic | null;
   photos: GroupGalleryPhotoItem[];
+}
+
+export type GroupChatSenderRole = 'HOST' | 'TEAM' | 'MEMBER';
+
+export interface GroupChatMessagePublic {
+  id: string;
+  occasionId: string;
+  userId: string;
+  senderName: string;
+  senderRole: GroupChatSenderRole;
+  body: string;
+  isMine: boolean;
+  canDelete: boolean;
+  createdAt: string;
+}
+
+export interface GroupChatListResponse {
+  occasionId: string;
+  occasionName: string;
+  participantCount: number;
+  messages: GroupChatMessagePublic[];
 }

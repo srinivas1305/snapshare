@@ -32,3 +32,15 @@ export const ALLOWED_PHOTO_MIME_TYPES = new Set([
 ]);
 
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+export const PHOTO_REACTION_OPTIONS = [
+  { emoji: '❤️', label: 'Like' },
+  { emoji: '👍', label: 'Approve' },
+  { emoji: '😍', label: 'Adore' },
+  { emoji: '🔥', label: 'Fire' },
+  { emoji: '😂', label: 'Haha' },
+  { emoji: '🥳', label: 'Celebrate' },
+  { emoji: '👏', label: 'Bravo' },
+] as const;
+
+export type PhotoReactionEmoji = (typeof PHOTO_REACTION_OPTIONS)[number]['emoji'];

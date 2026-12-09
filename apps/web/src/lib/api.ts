@@ -1,13 +1,15 @@
-import { createWebTokenStorage, SnapShareApiClient } from '@snapshare/api-client';
+import { createWebTokenStorage, createWebVisitorIdProvider, SnapShareApiClient } from '@snapshare/api-client';
 import { appendQueryToken } from '@snapshare/shared';
 
 const envBaseUrl = import.meta.env.VITE_API_BASE_URL ?? '';
 
 export const tokenStorage = createWebTokenStorage();
+export const visitorIdProvider = createWebVisitorIdProvider();
 
 export const api = new SnapShareApiClient({
   baseUrl: envBaseUrl,
   tokenStorage,
+  visitorIdProvider,
   onUnauthorized: () => {
     window.dispatchEvent(new Event('snapshare:unauthorized'));
   },

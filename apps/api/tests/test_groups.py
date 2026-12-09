@@ -412,3 +412,319 @@ def test_occasion_planned_time_and_group_notifications(
     assert read_all.status_code == 200
     assert read_all.json()["markedRead"] == 1
     assert client.get("/api/v1/notifications", headers=riya_headers).json()["unreadCount"] == 0
+
+
+def test_group_chat_and_photo_emoji_reactions(client) -> None:
+    owner_headers, _ = register_and_auth_headers(client, "Host Planner", "host.chat@snap.io")
+    editor_headers, _ = register_and_auth_headers(client, "Second Shooter", "editor.chat@snap.io")
+    riya_headers, _ = register_and_auth_headers(client, "Riya Sharma", "riya.chat@guest.io")
+    arjun_headers, _ = register_and_auth_headers(client, "Arjun Nair", "arjun.chat@guest.io")
+    kabir_headers, _ = register_and_auth_headers(client, "Kabir Mehta", "kabir.chat@guest.io")
+    outsider_headers, _ = register_and_auth_headers(client, "Outsider User", "outsider@snap.io")
+
+    occ = client.post(
+        "/api/v1/occasions",
+        headers=owner_headers,
+        json={
+            "name": "Ananya & Rohan Wedding",
+            "date": (datetime.now(UTC) + timedelta(days=2)).isoformat(),
+            "durationDays": 7,
+        },
+    ).json()
+    occ_id = occ["id"]
+    code = occ["accessCode"]
+    invite_code = occ["groupInviteCode"]
+
+    collab = client.post(
+        f"/api/v1/occasions/{occ_id}/collaborators",
+        headers=owner_headers,
+        json={"email": "editor.chat@snap.io", "role": "EDITOR"},
+    ).json()
+    assert (
+        client.patch(
+            f"/api/v1/collaborations/{collab['id']}",
+            headers=editor_headers,
+            json={"action": "accept"},
+        ).status_code
+        == 200
+    )
+
+    up = client.post(
+        f"/api/v1/occasions/{occ_id}/photos",
+        headers=owner_headers,
+        files=[
+            ("files", ("portrait.jpg", make_test_image_bytes(600, 400), "image/jpeg")),
+            ("files", ("decor.jpg", make_test_image_bytes(600, 400), "image/jpeg")),
+        ],
+    ).json()
+    photos_by_name = {p["fileName"]: p["id"] for p in up["uploaded"]}
+    p_portrait = photos_by_name["portrait.jpg"]
+    p_decor = photos_by_name["decor.jpg"]
+
+    face_vec = make_facenet_vector(seed=21)
+    assert (
+        client.post(
+            f"/api/v1/photos/{p_portrait}/faces",
+            headers=owner_headers,
+            json={
+                "faces": [{"descriptor": face_vec, "x": 0.2, "y": 0.2, "width": 0.2, "height": 0.2}]
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/v1/photos/{p_decor}/faces",
+            headers=owner_headers,
+            json={"faces": []},
+        ).status_code
+        == 200
+    )
+
+    # Approve Riya and Arjun, leave Kabir pending
+    riya_req = client.post(
+        f"/api/v1/groups/invite/{invite_code}/request",
+        headers=riya_headers,
+        json={"name": "Riya (College)"},
+    ).json()
+    arjun_req = client.post(
+        f"/api/v1/groups/invite/{invite_code}/request",
+        headers=arjun_headers,
+        json={"name": "Arjun Nair"},
+    ).json()
+    client.post(
+        f"/api/v1/groups/invite/{invite_code}/request",
+        headers=kabir_headers,
+        json={"name": "Kabir Pending"},
+    )
+    assert (
+        client.patch(
+            f"/api/v1/occasions/{occ_id}/group/requests/{riya_req['id']}",
+            headers=owner_headers,
+            json={"action": "approve"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/api/v1/occasions/{occ_id}/group/requests/{arjun_req['id']}",
+            headers=owner_headers,
+            json={"action": "approve"},
+        ).status_code
+        == 200
+    )
+
+    # Non-members (pending/outsider) cannot read or post in group chat
+    assert client.get(f"/api/v1/groups/{occ_id}/messages", headers=kabir_headers).status_code == 403
+    assert (
+        client.post(
+            f"/api/v1/groups/{occ_id}/messages",
+            headers=outsider_headers,
+            json={"body": "Hello?"},
+        ).status_code
+        == 403
+    )
+
+    # Whitespace-only message is rejected cleanly
+    assert (
+        client.post(
+            f"/api/v1/groups/{occ_id}/messages",
+            headers=owner_headers,
+            json={"body": "   "},
+        ).status_code
+        == 400
+    )
+
+    # Host, collaborator, and approved member post in group chat
+    m_host = client.post(
+        f"/api/v1/groups/{occ_id}/messages",
+        headers=owner_headers,
+        json={"body": "Welcome everyone to the wedding group!"},
+    )
+    assert m_host.status_code == 201
+    assert m_host.json()["senderRole"] == "HOST"
+    assert m_host.json()["isMine"] is True
+
+    m_editor = client.post(
+        f"/api/v1/groups/{occ_id}/messages",
+        headers=editor_headers,
+        json={"body": "Fresh reception photos are uploading now."},
+    )
+    assert m_editor.status_code == 201
+    assert m_editor.json()["senderRole"] == "TEAM"
+
+    m_riya = client.post(
+        f"/api/v1/groups/{occ_id}/messages",
+        headers=riya_headers,
+        json={"body": "Love the stage decor shot!"},
+    )
+    assert m_riya.status_code == 201
+    assert m_riya.json()["senderRole"] == "MEMBER"
+    assert m_riya.json()["senderName"] == "Riya (College)"
+
+    # Group chat list & incremental ?since= check
+    thread = client.get(f"/api/v1/groups/{occ_id}/messages", headers=arjun_headers)
+    assert thread.status_code == 200
+    thread_body = thread.json()
+    assert thread_body["participantCount"] == 4
+    assert len(thread_body["messages"]) == 3
+    assert [m["senderRole"] for m in thread_body["messages"]] == ["HOST", "TEAM", "MEMBER"]
+
+    since_res = client.get(
+        f"/api/v1/groups/{occ_id}/messages",
+        params={"since": m_host.json()["createdAt"]},
+        headers=arjun_headers,
+    )
+    assert since_res.status_code == 200
+    assert len(since_res.json()["messages"]) == 2
+
+    # Message deletion permissions: Riya cannot delete Host's message, Host can moderate
+    assert (
+        client.delete(
+            f"/api/v1/groups/{occ_id}/messages/{m_host.json()['id']}",
+            headers=riya_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.delete(
+            f"/api/v1/groups/{occ_id}/messages/{m_riya.json()['id']}",
+            headers=riya_headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.delete(
+            f"/api/v1/groups/{occ_id}/messages/{m_editor.json()['id']}",
+            headers=owner_headers,
+        ).status_code
+        == 200
+    )
+    remaining_thread = client.get(f"/api/v1/groups/{occ_id}/messages", headers=owner_headers).json()
+    assert [m["id"] for m in remaining_thread["messages"]] == [m_host.json()["id"]]
+
+    # Photo reactions: unauthorized users cannot react
+    assert (
+        client.post(
+            f"/api/v1/photos/{p_decor}/reactions",
+            headers=kabir_headers,
+            json={"emoji": "❤️"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/photos/{p_decor}/reactions",
+            json={"emoji": "❤️"},
+        ).status_code
+        == 403
+    )
+
+    # Unsupported emoji rejected cleanly
+    assert (
+        client.post(
+            f"/api/v1/photos/{p_decor}/reactions",
+            headers=riya_headers,
+            json={"emoji": "unsupported"},
+        ).status_code
+        == 400
+    )
+
+    # Approved member & owner toggle likes & emojis on gallery photo
+    r1 = client.post(
+        f"/api/v1/photos/{p_decor}/reactions",
+        headers=riya_headers,
+        json={"emoji": "❤️"},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["added"] is True
+    assert r1.json()["summary"]["totalCount"] == 1
+
+    r2 = client.post(
+        f"/api/v1/photos/{p_decor}/reactions",
+        headers=riya_headers,
+        json={"emoji": "🔥"},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["summary"]["totalCount"] == 2
+
+    r3 = client.post(
+        f"/api/v1/photos/{p_decor}/reactions",
+        headers=owner_headers,
+        json={"emoji": "❤️"},
+    )
+    assert r3.status_code == 200
+    assert r3.json()["summary"]["totalCount"] == 3
+    counts_owner = {item["emoji"]: item for item in r3.json()["summary"]["counts"]}
+    assert counts_owner["❤️"]["count"] == 2
+    assert counts_owner["❤️"]["reacted"] is True
+    assert counts_owner["🔥"]["count"] == 1
+    assert counts_owner["🔥"]["reacted"] is False
+
+    # Toggling same emoji again as Riya removes only Riya's 🔥 reaction
+    r4 = client.post(
+        f"/api/v1/photos/{p_decor}/reactions",
+        headers=riya_headers,
+        json={"emoji": "🔥"},
+    )
+    assert r4.status_code == 200
+    assert r4.json()["added"] is False
+    assert r4.json()["summary"]["totalCount"] == 2
+
+    # Anonymous guest using selfie matchToken & X-Visitor-Id can react ONLY on matched photo
+    guest_visitor_headers = {"X-Visitor-Id": "guestvisitor9999"}
+    scan = client.post(
+        "/api/v1/face/match",
+        headers=guest_visitor_headers,
+        json={"accessCode": code, "descriptor": face_vec, "sensitivity": "balanced"},
+    )
+    assert scan.status_code == 200
+    match_token = scan.json()["matchToken"]
+
+    guest_like = client.post(
+        f"/api/v1/photos/{p_portrait}/reactions",
+        headers=guest_visitor_headers,
+        json={"emoji": "👍", "token": match_token},
+    )
+    assert guest_like.status_code == 200
+    assert guest_like.json()["added"] is True
+    assert guest_like.json()["summary"]["counts"] == [{"emoji": "👍", "count": 1, "reacted": True}]
+
+    # Guest matchToken cannot react to an unmatched photo (decor.jpg)
+    assert (
+        client.post(
+            f"/api/v1/photos/{p_decor}/reactions",
+            headers=guest_visitor_headers,
+            json={"emoji": "👍", "token": match_token},
+        ).status_code
+        == 403
+    )
+
+    # Reaction summaries appear across Group Gallery, Studio Photos, and re-matched Guest Scan
+    group_gal = client.get(f"/api/v1/groups/{occ_id}/gallery", headers=riya_headers).json()
+    assert group_gal["messageCount"] == 1
+    gal_by_id = {p["id"]: p for p in group_gal["photos"]}
+    assert gal_by_id[p_decor]["reactionSummary"]["counts"][0] == {
+        "emoji": "❤️",
+        "count": 2,
+        "reacted": True,
+    }
+
+    studio_photos = client.get(f"/api/v1/occasions/{occ_id}/photos", headers=owner_headers).json()
+    studio_by_id = {p["id"]: p for p in studio_photos["photos"]}
+    assert studio_by_id[p_portrait]["reactionSummary"]["counts"][0] == {
+        "emoji": "👍",
+        "count": 1,
+        "reacted": False,
+    }
+
+    rescan = client.post(
+        "/api/v1/face/match",
+        headers=guest_visitor_headers,
+        json={"accessCode": code, "descriptor": face_vec, "sensitivity": "balanced"},
+    ).json()
+    assert rescan["matches"][0]["reactionSummary"]["counts"][0] == {
+        "emoji": "👍",
+        "count": 1,
+        "reacted": True,
+    }
