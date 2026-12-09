@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
   Bell,
+  BellOff,
   Check,
   Clock,
   Copy,
@@ -187,19 +188,55 @@ export default function DashboardPage() {
                   <p className="font-medium text-neutral-900">{item.title}</p>
                   <p className="text-neutral-600">{item.message}</p>
                 </div>
-                <Link
-                  to={item.targetUrl}
-                  onClick={() => {
-                    void api.notifications
-                      .markRead(item.id)
-                      .then(() => queryClient.invalidateQueries({ queryKey: ['notifications'] }))
-                      .catch(() => {});
-                  }}
-                  className="btn-secondary text-xs py-1.5 px-3 shrink-0"
-                >
-                  Open group
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await api.groups.setNotificationPreference(
+                        item.occasionId,
+                        !item.occasionMuted
+                      );
+                      await queryClient.invalidateQueries({ queryKey: ['notifications'] });
+                    }}
+                    className={`btn-secondary text-xs py-1.5 px-2.5 ${
+                      item.occasionMuted ? 'bg-amber-50 border-amber-200 text-amber-900' : ''
+                    }`}
+                    title={
+                      item.occasionMuted
+                        ? 'Unmute occasion notifications'
+                        : 'Mute occasion notifications'
+                    }
+                  >
+                    {item.occasionMuted ? (
+                      <>
+                        <BellOff className="w-3.5 h-3.5" />
+                        Muted
+                      </>
+                    ) : (
+                      <>
+                        <BellOff className="w-3.5 h-3.5" />
+                        Mute
+                      </>
+                    )}
+                  </button>
+                  <Link
+                    to={item.targetUrl}
+                    onClick={() => {
+                      void api.notifications
+                        .markRead(item.id)
+                        .then(() => queryClient.invalidateQueries({ queryKey: ['notifications'] }))
+                        .catch(() => {});
+                    }}
+                    className="btn-secondary text-xs py-1.5 px-3 shrink-0"
+                  >
+                    {item.triggerType === 'PHOTO_LIKE'
+                      ? 'View photo'
+                      : item.triggerType === 'CHAT_MESSAGE'
+                      ? 'Open chat'
+                      : 'Open group'}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
               </div>
             ))}
           </div>

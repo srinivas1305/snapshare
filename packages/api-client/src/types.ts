@@ -120,9 +120,18 @@ export interface PhotoReactionCount {
   reacted: boolean;
 }
 
+export interface PhotoReactorPublic {
+  name: string;
+  emojis: string[];
+  reactedAt: string;
+}
+
 export interface PhotoReactionSummary {
   totalCount: number;
+  peopleCount?: number;
+  likePeopleCount?: number;
   counts: PhotoReactionCount[];
+  reactors?: PhotoReactorPublic[];
 }
 
 export interface PhotoReactionToggleResponse {
@@ -435,6 +444,7 @@ export interface OccasionGroupManageResponse {
   notificationMessage?: string | null;
   notificationSentAt?: string | null;
   sentNotificationsCount?: number;
+  notificationsMuted?: boolean;
   members: GroupMemberPublic[];
 }
 
@@ -454,6 +464,7 @@ export interface GroupNotificationPublic {
   triggerType: string;
   emailSent: boolean;
   targetUrl: string;
+  occasionMuted?: boolean;
   readAt: string | null;
   createdAt: string;
 }
@@ -461,6 +472,11 @@ export interface GroupNotificationPublic {
 export interface NotificationListResponse {
   unreadCount: number;
   notifications: GroupNotificationPublic[];
+}
+
+export interface GroupNotificationPreferenceResponse {
+  occasionId: string;
+  muted: boolean;
 }
 
 export interface GroupInviteRotateResponse {
@@ -517,6 +533,7 @@ export interface GroupGalleryResponse {
   photoCount: number;
   faceProcessedCount: number;
   messageCount?: number;
+  notificationsMuted?: boolean;
   mediaToken: string;
   isStudioTeam: boolean;
   membership: GroupMemberPublic | null;
@@ -541,5 +558,6 @@ export interface GroupChatListResponse {
   occasionId: string;
   occasionName: string;
   participantCount: number;
+  notificationsMuted?: boolean;
   messages: GroupChatMessagePublic[];
 }

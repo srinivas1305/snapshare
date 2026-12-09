@@ -1,7 +1,7 @@
 import type { GroupChatMessagePublic } from '@snapshare/api-client';
 import { formatChatTime, getInitials } from '@snapshare/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessageCircle, RefreshCw, Send, Trash2, Users } from 'lucide-react';
+import { Bell, BellOff, MessageCircle, RefreshCw, Send, Trash2, Users } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 
@@ -9,12 +9,14 @@ interface GroupChatPanelProps {
   occasionId: string;
   accentColor?: string;
   onMessageCountChange?: (count: number) => void;
+  onMutedChange?: (muted: boolean) => void;
 }
 
 export default function GroupChatPanel({
   occasionId,
   accentColor,
   onMessageCountChange,
+  onMutedChange,
 }: GroupChatPanelProps) {
   const queryClient = useQueryClient();
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -22,6 +24,8 @@ export default function GroupChatPanel({
 
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [togglingMute, setTogglingMute] = useState(false);
+  const [localMuted, setLocalMuted] = useState<boolean | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -34,6 +38,36 @@ export default function GroupChatPanel({
 
   const messages = chatQuery.data?.messages ?? [];
   const participantCount = chatQuery.data?.participantCount ?? 0;
+  const muted = localMuted ?? Boolean(chatQuery.data?.notificationsMuted);
+
+  useEffect(() => {
+    if (chatQuery.data?.notificationsMuted !== undefined) {
+      setLocalMuted(chatQuery.data.notificationsMuted);
+    }
+  }, [chatQuery.data?.notificationsMuted]);
+
+  const handleToggleMute = async () => {
+    const nextMuted = !muted;
+    setTogglingMute(true);
+    setLocalMuted(nextMuted);
+    setErrorMsg(null);
+    try {
+      const res = await api.groups.setNotificationPreference(occasionId, nextMuted);
+      setLocalMuted(res.muted);
+      onMutedChange?.(res.muted);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['group-chat', occasionId] }),
+        queryClient.invalidateQueries({ queryKey: ['group-gallery', occasionId] }),
+        queryClient.invalidateQueries({ queryKey: ['occasion-group', occasionId] }),
+        queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+      ]);
+    } catch (err) {
+      setLocalMuted(!nextMuted);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to update mute setting');
+    } finally {
+      setTogglingMute(false);
+    }
+  };
 
   useEffect(() => {
     if (!chatQuery.data) return;
@@ -118,16 +152,33 @@ export default function GroupChatPanel({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void chatQuery.refetch()}
-          disabled={chatQuery.isFetching}
-          className="btn-secondary text-xs py-1.5 px-3"
-          aria-label="Refresh chat messages"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${chatQuery.isFetching ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={togglingMute}
+            onClick={() => void handleToggleMute()}
+            aria-label={muted ? 'Unmute notifications' : 'Mute notifications'}
+            aria-pressed={muted}
+            className={`text-xs py-1.5 px-3 rounded-lg border inline-flex items-center gap-1.5 transition-colors ${
+              muted
+                ? 'bg-amber-50 border-amber-200 text-amber-900 font-medium'
+                : 'bg-white border-neutral-200 text-neutral-700 hover:border-neutral-300'
+            }`}
+          >
+            {muted ? <BellOff className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+            {muted ? 'Muted' : 'Mute'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void chatQuery.refetch()}
+            disabled={chatQuery.isFetching}
+            className="btn-secondary text-xs py-1.5 px-3"
+            aria-label="Refresh chat messages"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${chatQuery.isFetching ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
       </div>
 
       <div className="bg-stone-50/70 px-4 sm:px-5 py-4 min-h-[280px] max-h-[440px] overflow-y-auto space-y-3">

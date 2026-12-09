@@ -94,6 +94,12 @@ def ensure_phase3_schema(target_engine) -> bool:
                 )
             )
             conn.execute(
+                text('ALTER TABLE "GroupNotification" ADD COLUMN IF NOT EXISTS "targetUrl" TEXT;')
+            )
+            conn.execute(
+                text('ALTER TABLE "PhotoReaction" ADD COLUMN IF NOT EXISTS "actorName" TEXT;')
+            )
+            conn.execute(
                 text(
                     'ALTER TABLE "FaceDescriptor" '
                     "ADD COLUMN IF NOT EXISTS \"modelVersion\" TEXT NOT NULL DEFAULT 'facenet_128';"
@@ -153,5 +159,17 @@ def ensure_phase3_schema(target_engine) -> bool:
                         "ADD COLUMN \"modelVersion\" TEXT NOT NULL DEFAULT 'facenet_128';"
                     )
                 )
+            notif_cols = {
+                row[1]
+                for row in conn.execute(text('PRAGMA table_info("GroupNotification")')).fetchall()
+            }
+            if "targetUrl" not in notif_cols:
+                conn.execute(text('ALTER TABLE "GroupNotification" ADD COLUMN "targetUrl" TEXT;'))
+            react_cols = {
+                row[1]
+                for row in conn.execute(text('PRAGMA table_info("PhotoReaction")')).fetchall()
+            }
+            if "actorName" not in react_cols:
+                conn.execute(text('ALTER TABLE "PhotoReaction" ADD COLUMN "actorName" TEXT;'))
 
     return pgvector_ready

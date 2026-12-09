@@ -92,7 +92,12 @@ def get_public_gallery(
             stmt = stmt.where(Photo.createdAt > since_utc)
         rows = list(db.scalars(stmt.order_by(Photo.createdAt.asc())).all())
         actor_key, _ = resolve_reaction_actor(request, current_user)
-        reactions_map = build_reaction_summaries(db, [p.id for p in rows], actor_key=actor_key)
+        reactions_map = build_reaction_summaries(
+            db,
+            [p.id for p in rows],
+            actor_key=actor_key,
+            include_reactors=(current_user is not None),
+        )
         photos = [
             GalleryPhotoItem(
                 id=p.id,

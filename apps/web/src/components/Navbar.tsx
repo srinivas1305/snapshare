@@ -1,6 +1,6 @@
 import { formatEventDateTime } from '@snapshare/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, CheckCheck, Menu, X } from 'lucide-react';
+import { Bell, BellOff, CheckCheck, Menu, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
@@ -19,7 +19,7 @@ export default function Navbar() {
     queryKey: ['notifications', user?.id],
     queryFn: () => api.notifications.list(20),
     enabled: Boolean(user),
-    refetchInterval: 30_000,
+    refetchInterval: 10_000,
   });
 
   useEffect(() => {
@@ -48,6 +48,24 @@ export default function Navbar() {
   const handleMarkAllRead = async () => {
     await api.notifications.markAllRead();
     await queryClient.invalidateQueries({ queryKey: ['notifications'] });
+  };
+
+  const handleToggleOccasionMute = async (
+    e: React.MouseEvent,
+    occasionId: string,
+    currentlyMuted: boolean
+  ) => {
+    e.stopPropagation();
+    try {
+      await api.groups.setNotificationPreference(occasionId, !currentlyMuted);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+        queryClient.invalidateQueries({ queryKey: ['group-chat', occasionId] }),
+        queryClient.invalidateQueries({ queryKey: ['group-gallery', occasionId] }),
+      ]);
+    } catch {
+      // Ignore transient preference errors
+    }
   };
 
   const handleOpenNotification = async (id: string, targetUrl: string, unread: boolean) => {
@@ -151,34 +169,69 @@ export default function Navbar() {
                           </p>
                         ) : (
                           notifications.map((item) => (
-                            <button
+                            <div
                               key={item.id}
-                              type="button"
-                              onClick={() =>
-                                void handleOpenNotification(item.id, item.targetUrl, !item.readAt)
-                              }
-                              className={`w-full text-left px-3.5 py-3 hover:bg-stone-50 transition-colors space-y-1 ${
+                              className={`flex items-start gap-2 px-3.5 py-3 hover:bg-stone-50 transition-colors ${
                                 item.readAt ? 'bg-white' : 'bg-amber-50/40'
                               }`}
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-medium text-neutral-900 truncate">
-                                  {item.title}
-                                </span>
-                                {!item.readAt && (
-                                  <span
-                                    className="w-2 h-2 rounded-full bg-[#C85A32] shrink-0"
-                                    aria-label="Unread"
-                                  />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleOpenNotification(item.id, item.targetUrl, !item.readAt)
+                                }
+                                className="flex-1 min-w-0 text-left space-y-1"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-medium text-neutral-900 truncate">
+                                    {item.title}
+                                  </span>
+                                  {!item.readAt && (
+                                    <span
+                                      className="w-2 h-2 rounded-full bg-[#C85A32] shrink-0"
+                                      aria-label="Unread"
+                                    />
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-neutral-600 line-clamp-2">
+                                  {item.message}
+                                </p>
+                                <p className="text-[10px] font-mono text-neutral-400 tabular-nums">
+                                  {formatEventDateTime(item.createdAt)}
+                                </p>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) =>
+                                  void handleToggleOccasionMute(
+                                    e,
+                                    item.occasionId,
+                                    Boolean(item.occasionMuted)
+                                  )
+                                }
+                                title={
+                                  item.occasionMuted
+                                    ? 'Unmute occasion notifications'
+                                    : 'Mute occasion notifications'
+                                }
+                                aria-label={
+                                  item.occasionMuted
+                                    ? `Unmute ${item.occasionName}`
+                                    : `Mute ${item.occasionName}`
+                                }
+                                className={`p-1.5 rounded-md border shrink-0 transition-colors ${
+                                  item.occasionMuted
+                                    ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                    : 'bg-white border-neutral-200 text-neutral-400 hover:text-neutral-800'
+                                }`}
+                              >
+                                {item.occasionMuted ? (
+                                  <BellOff className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Bell className="w-3.5 h-3.5" />
                                 )}
-                              </div>
-                              <p className="text-[11px] text-neutral-600 line-clamp-2">
-                                {item.message}
-                              </p>
-                              <p className="text-[10px] font-mono text-neutral-400 tabular-nums">
-                                {formatEventDateTime(item.createdAt)}
-                              </p>
-                            </button>
+                              </button>
+                            </div>
                           ))
                         )}
                       </div>

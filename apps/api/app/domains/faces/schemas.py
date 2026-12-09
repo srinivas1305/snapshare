@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.domains.photos.reactions import PhotoReactionSummary
+from app.domains.photos.reaction_schemas import PhotoReactionSummary
 
 
 class FaceBoxInput(BaseModel):

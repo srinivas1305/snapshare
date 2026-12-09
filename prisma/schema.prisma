@@ -21,6 +21,7 @@ model User {
   groupNotifications GroupNotification[]
   groupMessages      GroupMessage[]
   photoReactions     PhotoReaction[]
+  notificationPrefs  GroupNotificationPreference[]
 }
 
 model Occasion {
@@ -58,6 +59,7 @@ model Occasion {
   groupNotifications  GroupNotification[]
   groupMessages       GroupMessage[]
   photoReactions      PhotoReaction[]
+  notificationPrefs   GroupNotificationPreference[]
 
   @@index([accessCode])
   @@index([userId])
@@ -72,6 +74,7 @@ model GroupNotification {
   title       String
   message     String
   triggerType String    @default("MANUAL")
+  targetUrl   String?
   emailSent   Boolean   @default(false)
   readAt      DateTime?
   createdAt   DateTime  @default(now())
@@ -222,11 +225,26 @@ model PhotoReaction {
   userId     String?
   user       User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   actorKey   String
+  actorName  String?
   emoji      String
   createdAt  DateTime @default(now())
 
   @@unique([photoId, actorKey, emoji])
   @@index([photoId])
+  @@index([occasionId])
+  @@index([userId])
+}
+
+model GroupNotificationPreference {
+  id         String   @id @default(cuid())
+  occasionId String
+  occasion   Occasion @relation(fields: [occasionId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  muted      Boolean  @default(false)
+  updatedAt  DateTime @updatedAt
+
+  @@unique([occasionId, userId])
   @@index([occasionId])
   @@index([userId])
 }

@@ -14,9 +14,63 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.deps import ensure_utc, is_occasion_expired, resolve_frontend_base_url
-from app.models.db_models import GroupNotification, Occasion, OccasionGroupMember, User
+from app.models.db_models import (
+    GroupNotification,
+    GroupNotificationPreference,
+    Occasion,
+    OccasionGroupMember,
+    Photo,
+    User,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def muted_user_ids_for_occasion(db: Session, occasion_id: str) -> set[str]:
+    """Return userIds that explicitly muted notifications for this occasion."""
+    return {
+        str(uid)
+        for uid in db.scalars(
+            select(GroupNotificationPreference.userId).where(
+                GroupNotificationPreference.occasionId == occasion_id,
+                GroupNotificationPreference.muted.is_(True),
+            )
+        ).all()
+    }
+
+
+def is_user_muted_for_occasion(db: Session, occasion_id: str, user_id: str) -> bool:
+    """Return True when a user has muted notifications for an occasion."""
+    pref = db.scalar(
+        select(GroupNotificationPreference.muted).where(
+            GroupNotificationPreference.occasionId == occasion_id,
+            GroupNotificationPreference.userId == user_id,
+        )
+    )
+    return bool(pref)
+
+
+def set_user_notification_mute(
+    db: Session,
+    occasion_id: str,
+    user_id: str,
+    muted: bool,
+) -> bool:
+    """Persist per-occasion mute preference for a group participant or host."""
+    pref = db.scalar(
+        select(GroupNotificationPreference).where(
+            GroupNotificationPreference.occasionId == occasion_id,
+            GroupNotificationPreference.userId == user_id,
+        )
+    )
+    if pref is None:
+        pref = GroupNotificationPreference(occasionId=occasion_id, userId=user_id, muted=muted)
+        db.add(pref)
+    else:
+        pref.muted = muted
+    db.commit()
+    db.refresh(pref)
+    return bool(pref.muted)
 
 
 def _send_group_notification_email(
@@ -108,8 +162,11 @@ def send_group_notifications_for_occasion(
     created_rows: list[GroupNotification] = []
     notified_names: list[str] = []
     email_sent_count = 0
+    muted_ids = muted_user_ids_for_occasion(db, occasion.id)
 
     for member in members:
+        if member.userId in muted_ids:
+            continue
         user = users_by_id.get(member.userId)
         if user is None:
             continue
@@ -128,16 +185,108 @@ def send_group_notifications_for_occasion(
             title=title,
             message=body_message,
             triggerType=trigger_type,
+            targetUrl=f"/groups/{occasion.id}",
             emailSent=emailed,
         )
         db.add(row)
         created_rows.append(row)
         notified_names.append(member.requestedName or user.name)
 
-    db.commit()
-    for row in created_rows:
-        db.refresh(row)
+    if created_rows:
+        db.commit()
+        for row in created_rows:
+            db.refresh(row)
     return created_rows, notified_names, email_sent_count
+
+
+def send_chat_message_notifications(
+    db: Session,
+    occasion: Occasion,
+    sender_user_id: str,
+    sender_name: str,
+    message_body: str,
+    studio_team_user_ids: set[str],
+    approved_member_user_ids: set[str],
+) -> int:
+    """Create in-app notifications for unmuted group participants when a chat message is sent."""
+    recipients = (studio_team_user_ids | approved_member_user_ids) - {sender_user_id}
+    if not recipients:
+        return 0
+
+    muted_ids = muted_user_ids_for_occasion(db, occasion.id)
+    unmuted = [uid for uid in recipients if uid not in muted_ids]
+    if not unmuted:
+        return 0
+
+    snippet = message_body.strip()
+    if len(snippet) > 160:
+        snippet = f"{snippet[:157]}..."
+    title = f"{occasion.name} · New group message"
+    body = f"{sender_name}: {snippet}"
+
+    for uid in unmuted:
+        route_url = (
+            f"/occasions/{occasion.id}?tab=group"
+            if uid in studio_team_user_ids
+            else f"/groups/{occasion.id}?tab=chat"
+        )
+        db.add(
+            GroupNotification(
+                occasionId=occasion.id,
+                userId=uid,
+                title=title,
+                message=body,
+                triggerType="CHAT_MESSAGE",
+                targetUrl=route_url,
+                emailSent=False,
+            )
+        )
+    db.commit()
+    return len(unmuted)
+
+
+def send_photo_reaction_notification(
+    db: Session,
+    occasion: Occasion,
+    photo: Photo,
+    reactor_user_id: str | None,
+    reactor_name: str,
+    emoji: str,
+    people_count: int,
+) -> bool:
+    """Notify occasion host when someone likes or reacts to a photo (unless muted)."""
+    if reactor_user_id == occasion.userId:
+        return False
+    if is_user_muted_for_occasion(db, occasion.id, occasion.userId):
+        return False
+
+    is_like = emoji in ("❤️", "👍")
+    count_label = f"{people_count} {'person' if people_count == 1 else 'people'}"
+    if is_like:
+        title = f"{occasion.name} · Photo liked"
+        message = (
+            f"{reactor_name} recently liked {photo.fileName} ({count_label} liked this picture)."
+        )
+    else:
+        title = f"{occasion.name} · Photo reaction"
+        message = (
+            f"{reactor_name} recently reacted {emoji} to {photo.fileName} "
+            f"({count_label} reacted to this picture)."
+        )
+
+    db.add(
+        GroupNotification(
+            occasionId=occasion.id,
+            userId=occasion.userId,
+            title=title,
+            message=message,
+            triggerType="PHOTO_LIKE",
+            targetUrl=f"/occasions/{occasion.id}?photo={photo.id}",
+            emailSent=False,
+        )
+    )
+    db.commit()
+    return True
 
 
 def dispatch_due_notifications(

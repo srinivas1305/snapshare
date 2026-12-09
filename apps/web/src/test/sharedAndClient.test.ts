@@ -283,6 +283,9 @@ describe('@snapshare/api-client auth refresh & requests', () => {
           { status: 201 }
         );
       }
+      if (url.endsWith('/groups/occ-1/notifications/preference')) {
+        return new Response(JSON.stringify({ occasionId: 'occ-1', muted: true }), { status: 200 });
+      }
       return new Response(JSON.stringify({ deleted: true, id: 'msg-1' }), { status: 200 });
     });
 
@@ -304,6 +307,9 @@ describe('@snapshare/api-client auth refresh & requests', () => {
 
     const sent = await client.groups.postMessage('occ-1', 'Hey everyone!');
     expect(sent.id).toBe('msg-1');
+
+    const mutedPref = await client.groups.setNotificationPreference('occ-1', true);
+    expect(mutedPref.muted).toBe(true);
 
     const removed = await client.groups.deleteMessage('occ-1', 'msg-1');
     expect(removed.deleted).toBe(true);

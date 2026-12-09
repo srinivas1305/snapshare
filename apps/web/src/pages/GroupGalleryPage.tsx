@@ -4,8 +4,10 @@ import {
   type PhotoReactionSummary,
 } from '@snapshare/api-client';
 import { formatEventDate } from '@snapshare/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Bell,
+  BellOff,
   CalendarClock,
   CheckSquare,
   ChevronLeft,
@@ -21,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
 import DeliveryPanel from '@/components/DeliveryPanel';
 import FaceScanSection from '@/components/FaceScanSection';
@@ -33,9 +35,15 @@ type GroupTab = 'all' | 'scan' | 'chat';
 
 export default function GroupGalleryPage() {
   const { occasionId = '' } = useParams();
+  const [searchParams] = useSearchParams();
+  const queryClient = useQueryClient();
   const deliveryRef = useRef<HTMLDivElement>(null);
 
-  const [tab, setTab] = useState<GroupTab>('all');
+  const requestedTab = searchParams.get('tab');
+  const initialTab: GroupTab =
+    requestedTab === 'chat' ? 'chat' : requestedTab === 'scan' ? 'scan' : 'all';
+
+  const [tab, setTab] = useState<GroupTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [likedOnly, setLikedOnly] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -45,7 +53,14 @@ export default function GroupGalleryPage() {
     {}
   );
   const [liveMessageCount, setLiveMessageCount] = useState<number | null>(null);
+  const [localMuted, setLocalMuted] = useState<boolean | null>(null);
+  const [togglingMute, setTogglingMute] = useState(false);
   const lastClickedIdxRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (requestedTab === 'chat') setTab('chat');
+    else if (requestedTab === 'scan') setTab('scan');
+  }, [requestedTab]);
 
   const galleryQuery = useQuery({
     queryKey: ['group-gallery', occasionId],
@@ -57,6 +72,32 @@ export default function GroupGalleryPage() {
 
   const group = galleryQuery.data;
   const photos = group?.photos ?? [];
+  const muted = localMuted ?? Boolean(group?.notificationsMuted);
+
+  useEffect(() => {
+    if (group?.notificationsMuted !== undefined) {
+      setLocalMuted(group.notificationsMuted);
+    }
+  }, [group?.notificationsMuted]);
+
+  const handleToggleMute = async () => {
+    const nextMuted = !muted;
+    setTogglingMute(true);
+    setLocalMuted(nextMuted);
+    try {
+      const res = await api.groups.setNotificationPreference(occasionId, nextMuted);
+      setLocalMuted(res.muted);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['group-gallery', occasionId] }),
+        queryClient.invalidateQueries({ queryKey: ['group-chat', occasionId] }),
+        queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+      ]);
+    } catch {
+      setLocalMuted(!nextMuted);
+    } finally {
+      setTogglingMute(false);
+    }
+  };
 
   const summaryFor = (photo: GroupGalleryPhotoItem): PhotoReactionSummary | undefined =>
     reactionOverrides[photo.id] ?? photo.reactionSummary;
@@ -252,6 +293,27 @@ export default function GroupGalleryPage() {
             </button>
           </div>
         </div>
+        <div className="px-5 sm:px-6 py-2.5 bg-stone-50/70 border-t border-neutral-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-neutral-500">
+            {muted
+              ? 'Group message notifications are muted for this occasion.'
+              : 'You will be notified for new group chat messages.'}
+          </span>
+          <button
+            type="button"
+            disabled={togglingMute}
+            onClick={() => void handleToggleMute()}
+            aria-pressed={muted}
+            className={`text-xs py-1 px-2.5 rounded-lg border inline-flex items-center gap-1.5 transition-colors ${
+              muted
+                ? 'bg-amber-50 border-amber-200 text-amber-900 font-medium'
+                : 'bg-white border-neutral-200 text-neutral-700 hover:border-neutral-300'
+            }`}
+          >
+            {muted ? <BellOff className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+            {muted ? 'Unmute notifications' : 'Mute notifications'}
+          </button>
+        </div>
       </header>
 
       {tab === 'all' ? (
@@ -437,6 +499,7 @@ export default function GroupGalleryPage() {
           occasionId={occasionId}
           accentColor={group.accentColor}
           onMessageCountChange={setLiveMessageCount}
+          onMutedChange={setLocalMuted}
         />
       )}
 

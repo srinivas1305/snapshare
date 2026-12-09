@@ -21,6 +21,7 @@ import type {
   GroupInviteRotateResponse,
   GroupMemberPublic,
   GroupMemberStatus,
+  GroupNotificationPreferenceResponse,
   GroupNotificationPublic,
   GroupNotifyResponse,
   MyGroupSummary,
@@ -640,6 +641,23 @@ export class SnapShareApiClient {
       this.request<{ deleted: boolean; id: string }>(
         `/groups/${occasionId}/messages/${messageId}`,
         { method: 'DELETE' }
+      ),
+
+    getNotificationPreference: (occasionId: string): Promise<GroupNotificationPreferenceResponse> =>
+      this.request<GroupNotificationPreferenceResponse>(
+        `/groups/${occasionId}/notifications/preference`
+      ),
+
+    setNotificationPreference: (
+      occasionId: string,
+      muted: boolean
+    ): Promise<GroupNotificationPreferenceResponse> =>
+      this.request<GroupNotificationPreferenceResponse>(
+        `/groups/${occasionId}/notifications/preference`,
+        {
+          method: 'PUT',
+          ...this.jsonBody({ muted }),
+        }
       ),
   };
 

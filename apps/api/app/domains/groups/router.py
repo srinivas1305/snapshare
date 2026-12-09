@@ -25,7 +25,12 @@ from app.core.deps import (
     to_iso,
 )
 from app.core.security import create_group_media_token, create_studio_media_token
-from app.domains.groups.notifications import send_group_notifications_for_occasion
+from app.domains.groups.notifications import (
+    is_user_muted_for_occasion,
+    send_chat_message_notifications,
+    send_group_notifications_for_occasion,
+    set_user_notification_mute,
+)
 from app.domains.groups.schemas import (
     GroupChatListResponse,
     GroupChatMessageCreate,
@@ -36,6 +41,8 @@ from app.domains.groups.schemas import (
     GroupInviteRotateResponse,
     GroupJoinRequestCreate,
     GroupMemberPublic,
+    GroupNotificationPreferenceResponse,
+    GroupNotificationPreferenceUpdate,
     GroupNotificationPublic,
     GroupNotifyRequest,
     GroupNotifyResponse,
@@ -44,12 +51,14 @@ from app.domains.groups.schemas import (
     NotificationListResponse,
     OccasionGroupManageResponse,
 )
-from app.domains.photos.reactions import PhotoReactionSummary, build_reaction_summaries
+from app.domains.photos.reaction_schemas import PhotoReactionSummary
+from app.domains.photos.reactions import build_reaction_summaries
 from app.models.db_models import (
     Collaborator,
     FaceDescriptor,
     GroupMessage,
     GroupNotification,
+    GroupNotificationPreference,
     Occasion,
     OccasionGroupMember,
     Photo,
@@ -390,10 +399,13 @@ def get_group_gallery(
         ).all():
             face_counts[str(pid)] = int(cnt)
 
-    reactions_map = build_reaction_summaries(db, photo_ids, actor_key=f"user:{current_user.id}")
+    reactions_map = build_reaction_summaries(
+        db, photo_ids, actor_key=f"user:{current_user.id}", include_reactors=True
+    )
     message_count = (
         db.scalar(select(func.count(GroupMessage.id)).where(GroupMessage.occasionId == occ.id)) or 0
     )
+    muted = is_user_muted_for_occasion(db, occ.id, current_user.id)
 
     indexed_count = sum(1 for p in rows if p.faceProcessed)
     media_token = (
@@ -417,6 +429,7 @@ def get_group_gallery(
         photoCount=len(rows),
         faceProcessedCount=indexed_count,
         messageCount=int(message_count),
+        notificationsMuted=muted,
         mediaToken=media_token,
         isStudioTeam=is_team,
         membership=_serialize_member(membership_row, current_user) if membership_row else None,
@@ -476,6 +489,7 @@ def list_group_messages(
         occasionId=occ.id,
         occasionName=occ.name,
         participantCount=participant_count,
+        notificationsMuted=is_user_muted_for_occasion(db, occ.id, current_user.id),
         messages=[
             _serialize_chat_message(
                 msg,
@@ -522,7 +536,7 @@ def post_group_message(
 
     viewer_is_owner = access.is_owner if access is not None else False
     collab_user_ids, approved_members, _ = _build_chat_sender_context(occ, db)
-    return _serialize_chat_message(
+    serialized = _serialize_chat_message(
         msg,
         occ,
         current_user,
@@ -531,6 +545,49 @@ def post_group_message(
         approved_members,
         {current_user.id: current_user},
     )
+    send_chat_message_notifications(
+        db=db,
+        occasion=occ,
+        sender_user_id=current_user.id,
+        sender_name=serialized.senderName,
+        message_body=clean_body,
+        studio_team_user_ids={occ.userId} | collab_user_ids,
+        approved_member_user_ids=set(approved_members.keys()),
+    )
+    return serialized
+
+
+@router.get(
+    "/groups/{occasion_id}/notifications/preference",
+    response_model=GroupNotificationPreferenceResponse,
+)
+def get_group_notification_preference(
+    occasion_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> GroupNotificationPreferenceResponse:
+    """Return whether notifications for this occasion group are muted for the caller."""
+    occ, _, _ = _require_group_participant(occasion_id, current_user, db)
+    return GroupNotificationPreferenceResponse(
+        occasionId=occ.id,
+        muted=is_user_muted_for_occasion(db, occ.id, current_user.id),
+    )
+
+
+@router.put(
+    "/groups/{occasion_id}/notifications/preference",
+    response_model=GroupNotificationPreferenceResponse,
+)
+def update_group_notification_preference(
+    occasion_id: str,
+    payload: GroupNotificationPreferenceUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> GroupNotificationPreferenceResponse:
+    """Mute or unmute group chat and reaction notifications for this occasion."""
+    occ, _, _ = _require_group_participant(occasion_id, current_user, db)
+    muted = set_user_notification_mute(db, occ.id, current_user.id, payload.muted)
+    return GroupNotificationPreferenceResponse(occasionId=occ.id, muted=muted)
 
 
 @router.delete("/groups/{occasion_id}/messages/{message_id}")
@@ -636,6 +693,7 @@ def manage_occasion_group(
         notificationMessage=occ.notificationMessage,
         notificationSentAt=to_iso(occ.notificationSentAt),
         sentNotificationsCount=int(sent_count),
+        notificationsMuted=is_user_muted_for_occasion(db, occ.id, current_user.id),
         members=[_serialize_member(r, users_by_id.get(r.userId)) for r in filtered],
     )
 
@@ -774,6 +832,20 @@ def list_my_notifications(
         if occ_ids
         else {}
     )
+    muted_occ_ids = (
+        {
+            str(oid)
+            for oid in db.scalars(
+                select(GroupNotificationPreference.occasionId).where(
+                    GroupNotificationPreference.userId == current_user.id,
+                    GroupNotificationPreference.occasionId.in_(occ_ids),
+                    GroupNotificationPreference.muted.is_(True),
+                )
+            ).all()
+        }
+        if occ_ids
+        else set()
+    )
 
     items = [
         GroupNotificationPublic(
@@ -784,7 +856,8 @@ def list_my_notifications(
             message=r.message,
             triggerType=r.triggerType,
             emailSent=r.emailSent,
-            targetUrl=f"/groups/{r.occasionId}",
+            targetUrl=r.targetUrl or f"/groups/{r.occasionId}",
+            occasionMuted=(r.occasionId in muted_occ_ids),
             readAt=to_iso(r.readAt),
             createdAt=to_iso(r.createdAt) or "",
         )
@@ -813,6 +886,7 @@ def mark_notification_read(
         db.commit()
         db.refresh(notif)
     occ = db.get(Occasion, notif.occasionId)
+    muted = is_user_muted_for_occasion(db, notif.occasionId, current_user.id)
     return GroupNotificationPublic(
         id=notif.id,
         occasionId=notif.occasionId,
@@ -821,7 +895,8 @@ def mark_notification_read(
         message=notif.message,
         triggerType=notif.triggerType,
         emailSent=notif.emailSent,
-        targetUrl=f"/groups/{notif.occasionId}",
+        targetUrl=notif.targetUrl or f"/groups/{notif.occasionId}",
+        occasionMuted=muted,
         readAt=to_iso(notif.readAt),
         createdAt=to_iso(notif.createdAt) or "",
     )

@@ -41,7 +41,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import AnalyticsPanel from '@/components/AnalyticsPanel';
 import BrandMark from '@/components/BrandMark';
 import DurationPicker from '@/components/DurationPicker';
@@ -57,10 +57,23 @@ type CatalogFilter = 'all' | 'people' | 'groups' | 'scenery' | 'pending';
 
 export default function OccasionDetailPage() {
   const { id: occasionId = '' } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState<StudioTab>('catalog');
+  const requestedTab = searchParams.get('tab');
+  const requestedPhotoId = searchParams.get('photo');
+  const initialTab: StudioTab =
+    requestedTab === 'group' ||
+    requestedTab === 'albums' ||
+    requestedTab === 'branding' ||
+    requestedTab === 'team' ||
+    requestedTab === 'analytics'
+      ? requestedTab
+      : 'catalog';
+
+  const [activeTab, setActiveTab] = useState<StudioTab>(initialTab);
+  const handledPhotoRef = useRef<string | null>(null);
   const [autoIndex, setAutoIndex] = useState(true);
   const [catalogFilter, setCatalogFilter] = useState<CatalogFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -132,6 +145,30 @@ export default function OccasionDetailPage() {
   const occasion = occasionQuery.data;
   const photos = photosQuery.data?.photos ?? [];
   const mediaToken = photosQuery.data?.mediaToken ?? occasion?.mediaToken ?? null;
+
+  useEffect(() => {
+    if (
+      requestedTab === 'group' ||
+      requestedTab === 'albums' ||
+      requestedTab === 'branding' ||
+      requestedTab === 'team' ||
+      requestedTab === 'analytics'
+    ) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
+
+  useEffect(() => {
+    if (!requestedPhotoId || handledPhotoRef.current === requestedPhotoId || photos.length === 0) {
+      return;
+    }
+    const target = photos.find((p) => p.id === requestedPhotoId);
+    if (target) {
+      handledPhotoRef.current = requestedPhotoId;
+      setActiveTab('catalog');
+      setLightboxPhoto(target);
+    }
+  }, [requestedPhotoId, photos]);
 
   useEffect(() => {
     if (!occasion) return;

@@ -42,6 +42,7 @@ from app.domains.photos.reactions import (
     build_reaction_summaries,
     require_photo_viewer_access,
     resolve_reaction_actor,
+    resolve_reactor_display_name,
     toggle_photo_reaction,
 )
 from app.domains.photos.schemas import (
@@ -153,7 +154,9 @@ def list_occasion_photos(
 
     photo_ids = [p.id for p in rows]
     faces_map = _faces_by_photo(photo_ids, db)
-    reactions_map = build_reaction_summaries(db, photo_ids, actor_key=f"user:{current_user.id}")
+    reactions_map = build_reaction_summaries(
+        db, photo_ids, actor_key=f"user:{current_user.id}", include_reactors=True
+    )
     return OccasionPhotoListResponse(
         photos=[
             serialize_photo(
@@ -481,9 +484,12 @@ def get_photo_reactions(
     """Return emoji reaction counts and viewer state for a specific occasion photo."""
     photo, _ = require_photo_viewer_access(photo_id, token, current_user, db)
     actor_key, _ = resolve_reaction_actor(request, current_user)
-    return build_reaction_summaries(db, [photo.id], actor_key=actor_key).get(
-        photo.id, PhotoReactionSummary()
-    )
+    return build_reaction_summaries(
+        db,
+        [photo.id],
+        actor_key=actor_key,
+        include_reactors=(current_user is not None),
+    ).get(photo.id, PhotoReactionSummary())
 
 
 @router.post("/photos/{photo_id}/reactions", response_model=PhotoReactionToggleResponse)
@@ -495,6 +501,15 @@ def react_to_photo(
     db: Session = Depends(get_db),
 ) -> PhotoReactionToggleResponse:
     """Toggle a like or emoji reaction on a photo for an authorized viewer or group member."""
-    photo, _ = require_photo_viewer_access(photo_id, payload.token, current_user, db)
+    photo, occ = require_photo_viewer_access(photo_id, payload.token, current_user, db)
     actor_key, user_id = resolve_reaction_actor(request, current_user)
-    return toggle_photo_reaction(db, photo, actor_key, user_id, payload.emoji)
+    reactor_name = resolve_reactor_display_name(db, occ.id, current_user)
+    return toggle_photo_reaction(
+        db=db,
+        occasion=occ,
+        photo=photo,
+        actor_key=actor_key,
+        user_id=user_id,
+        reactor_name=reactor_name,
+        raw_emoji=payload.emoji,
+    )

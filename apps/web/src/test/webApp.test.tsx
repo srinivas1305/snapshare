@@ -741,7 +741,13 @@ describe('Phase 2 React web UI', () => {
           thumbnailUrl: '/api/v1/photos/p-1/serve?type=thumb',
           serveUrl: '/api/v1/photos/p-1/serve',
           createdAt: '2026-12-09T00:00:00Z',
-          reactionSummary: { totalCount: 0, counts: [] },
+          reactionSummary: {
+            totalCount: 1,
+            peopleCount: 1,
+            likePeopleCount: 1,
+            counts: [{ emoji: '👍', count: 1, reacted: false }],
+            reactors: [{ name: 'Arjun', emojis: ['👍'], reactedAt: '2026-12-09T11:50:00Z' }],
+          },
         },
       ],
     });
@@ -753,8 +759,17 @@ describe('Phase 2 React web UI', () => {
         emoji: '❤️',
         added: true,
         summary: {
-          totalCount: 1,
-          counts: [{ emoji: '❤️', count: 1, reacted: true }],
+          totalCount: 2,
+          peopleCount: 2,
+          likePeopleCount: 2,
+          counts: [
+            { emoji: '❤️', count: 1, reacted: true },
+            { emoji: '👍', count: 1, reacted: false },
+          ],
+          reactors: [
+            { name: 'Riya', emojis: ['❤️'], reactedAt: '2026-12-09T12:00:00Z' },
+            { name: 'Arjun', emojis: ['👍'], reactedAt: '2026-12-09T11:50:00Z' },
+          ],
         },
       })
       .mockResolvedValueOnce({
@@ -763,17 +778,28 @@ describe('Phase 2 React web UI', () => {
         emoji: '🔥',
         added: true,
         summary: {
-          totalCount: 2,
+          totalCount: 3,
+          peopleCount: 2,
+          likePeopleCount: 2,
           counts: [
             { emoji: '❤️', count: 1, reacted: true },
+            { emoji: '👍', count: 1, reacted: false },
             { emoji: '🔥', count: 1, reacted: true },
+          ],
+          reactors: [
+            { name: 'Riya', emojis: ['❤️', '🔥'], reactedAt: '2026-12-09T12:01:00Z' },
+            { name: 'Arjun', emojis: ['👍'], reactedAt: '2026-12-09T11:50:00Z' },
           ],
         },
       });
+    const muteSpy = vi
+      .spyOn(api.groups, 'setNotificationPreference')
+      .mockResolvedValue({ occasionId: 'occ-chat', muted: true });
     const listMessagesSpy = vi.spyOn(api.groups, 'listMessages').mockResolvedValue({
       occasionId: 'occ-chat',
       occasionName: 'Maya & Dev Sangeet',
       participantCount: 4,
+      notificationsMuted: true,
       messages: [
         {
           id: 'msg-1',
@@ -809,7 +835,7 @@ describe('Phase 2 React web UI', () => {
 
     expect(await screen.findByText('sangeet-dance.jpg')).toBeInTheDocument();
 
-    // React with Like ❤️ then pick Fire 🔥 from emoji picker
+    // React with Like ❤️ then pick Fire 🔥 from emoji picker and view reactor names
     fireEvent.click(screen.getByRole('button', { name: 'Like photo' }));
     await waitFor(() =>
       expect(toggleReactionSpy).toHaveBeenCalledWith('p-1', { emoji: '❤️', token: undefined }, true)
@@ -820,6 +846,14 @@ describe('Phase 2 React web UI', () => {
     await waitFor(() =>
       expect(toggleReactionSpy).toHaveBeenCalledWith('p-1', { emoji: '🔥', token: undefined }, true)
     );
+
+    fireEvent.click(screen.getByRole('button', { name: /View people who reacted \(2\)/i }));
+    expect(await screen.findByRole('dialog', { name: 'People who reacted' })).toBeInTheDocument();
+    expect(screen.getByText('2 people reacted')).toBeInTheDocument();
+
+    // Mute notifications for this occasion group
+    fireEvent.click(screen.getByRole('button', { name: 'Mute notifications' }));
+    await waitFor(() => expect(muteSpy).toHaveBeenCalledWith('occ-chat', true));
 
     // Open Group Chat tab and send a message
     fireEvent.click(screen.getByRole('button', { name: /Group chat/i }));
@@ -837,6 +871,7 @@ describe('Phase 2 React web UI', () => {
 
     groupSpy.mockRestore();
     toggleReactionSpy.mockRestore();
+    muteSpy.mockRestore();
     listMessagesSpy.mockRestore();
     postMessageSpy.mockRestore();
   });

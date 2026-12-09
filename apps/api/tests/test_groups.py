@@ -728,3 +728,232 @@ def test_group_chat_and_photo_emoji_reactions(client) -> None:
         "count": 1,
         "reacted": True,
     }
+
+
+def test_chat_message_notifications_mute_and_host_photo_like_notifications(client) -> None:
+    owner_headers, _ = register_and_auth_headers(client, "Host Priya", "priya.host@snap.io")
+    editor_headers, _ = register_and_auth_headers(client, "Second Cam", "cam.team@snap.io")
+    riya_headers, _ = register_and_auth_headers(client, "Riya Kapoor", "riya.n@guest.io")
+    arjun_headers, _ = register_and_auth_headers(client, "Arjun Mehta", "arjun.n@guest.io")
+    kabir_headers, _ = register_and_auth_headers(client, "Kabir Pending", "kabir.n@guest.io")
+
+    occ = client.post(
+        "/api/v1/occasions",
+        headers=owner_headers,
+        json={
+            "name": "Sangeet Gala",
+            "date": (datetime.now(UTC) + timedelta(days=2)).isoformat(),
+            "durationDays": 7,
+        },
+    ).json()
+    occ_id = occ["id"]
+    invite_code = occ["groupInviteCode"]
+
+    collab = client.post(
+        f"/api/v1/occasions/{occ_id}/collaborators",
+        headers=owner_headers,
+        json={"email": "cam.team@snap.io", "role": "EDITOR"},
+    ).json()
+    assert (
+        client.patch(
+            f"/api/v1/collaborations/{collab['id']}",
+            headers=editor_headers,
+            json={"action": "accept"},
+        ).status_code
+        == 200
+    )
+
+    up = client.post(
+        f"/api/v1/occasions/{occ_id}/photos",
+        headers=owner_headers,
+        files=[("files", ("stage.jpg", make_test_image_bytes(600, 400), "image/jpeg"))],
+    ).json()
+    p_stage = up["uploaded"][0]["id"]
+
+    # Approve Riya & Arjun; leave Kabir PENDING
+    riya_req = client.post(
+        f"/api/v1/groups/invite/{invite_code}/request",
+        headers=riya_headers,
+        json={"name": "Riya"},
+    ).json()
+    arjun_req = client.post(
+        f"/api/v1/groups/invite/{invite_code}/request",
+        headers=arjun_headers,
+        json={"name": "Arjun"},
+    ).json()
+    client.post(
+        f"/api/v1/groups/invite/{invite_code}/request",
+        headers=kabir_headers,
+        json={"name": "Kabir"},
+    )
+    assert (
+        client.patch(
+            f"/api/v1/occasions/{occ_id}/group/requests/{riya_req['id']}",
+            headers=owner_headers,
+            json={"action": "approve"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/api/v1/occasions/{occ_id}/group/requests/{arjun_req['id']}",
+            headers=owner_headers,
+            json={"action": "approve"},
+        ).status_code
+        == 200
+    )
+
+    # 1. Riya sends a chat message -> Arjun, Host, and Editor get notifications
+    assert (
+        client.post(
+            f"/api/v1/groups/{occ_id}/messages",
+            headers=riya_headers,
+            json={"body": "Anyone reaching the venue early?"},
+        ).status_code
+        == 201
+    )
+
+    arjun_notifs = client.get("/api/v1/notifications", headers=arjun_headers).json()
+    assert arjun_notifs["unreadCount"] == 1
+    assert arjun_notifs["notifications"][0]["triggerType"] == "CHAT_MESSAGE"
+    assert arjun_notifs["notifications"][0]["targetUrl"] == f"/groups/{occ_id}?tab=chat"
+    assert "Riya: Anyone reaching the venue early?" in arjun_notifs["notifications"][0]["message"]
+
+    host_notifs = client.get("/api/v1/notifications", headers=owner_headers).json()
+    assert host_notifs["unreadCount"] == 1
+    assert host_notifs["notifications"][0]["triggerType"] == "CHAT_MESSAGE"
+    assert host_notifs["notifications"][0]["targetUrl"] == f"/occasions/{occ_id}?tab=group"
+
+    editor_notifs = client.get("/api/v1/notifications", headers=editor_headers).json()
+    assert editor_notifs["unreadCount"] == 1
+
+    # Sender and pending guest do not receive chat notification
+    assert client.get("/api/v1/notifications", headers=riya_headers).json()["unreadCount"] == 0
+    assert client.get("/api/v1/notifications", headers=kabir_headers).json()["unreadCount"] == 0
+
+    # 2. Arjun mutes notifications for this occasion
+    mute_res = client.put(
+        f"/api/v1/groups/{occ_id}/notifications/preference",
+        headers=arjun_headers,
+        json={"muted": True},
+    )
+    assert mute_res.status_code == 200
+    assert mute_res.json()["muted"] is True
+    assert (
+        client.get(f"/api/v1/groups/{occ_id}/messages", headers=arjun_headers).json()[
+            "notificationsMuted"
+        ]
+        is True
+    )
+
+    # Host posts a message -> Riya receives notification, muted Arjun does NOT
+    assert (
+        client.post(
+            f"/api/v1/groups/{occ_id}/messages",
+            headers=owner_headers,
+            json={"body": "Doors open at 6 PM sharp!"},
+        ).status_code
+        == 201
+    )
+    assert client.get("/api/v1/notifications", headers=riya_headers).json()["unreadCount"] == 1
+    arjun_after_mute = client.get("/api/v1/notifications", headers=arjun_headers).json()
+    assert arjun_after_mute["unreadCount"] == 1
+    assert arjun_after_mute["notifications"][0]["occasionMuted"] is True
+
+    # Arjun unmutes -> future chat messages resume notifying him
+    assert (
+        client.put(
+            f"/api/v1/groups/{occ_id}/notifications/preference",
+            headers=arjun_headers,
+            json={"muted": False},
+        ).json()["muted"]
+        is False
+    )
+    assert (
+        client.post(
+            f"/api/v1/groups/{occ_id}/messages",
+            headers=riya_headers,
+            json={"body": "See you all inside!"},
+        ).status_code
+        == 201
+    )
+    assert client.get("/api/v1/notifications", headers=arjun_headers).json()["unreadCount"] == 2
+
+    # 3. Photo likes -> host receives notifications with recent liker & total people count
+    assert (
+        client.post(
+            f"/api/v1/photos/{p_stage}/reactions",
+            headers=riya_headers,
+            json={"emoji": "❤️"},
+        ).status_code
+        == 200
+    )
+    host_after_like1 = client.get("/api/v1/notifications", headers=owner_headers).json()
+    like_notif_1 = host_after_like1["notifications"][0]
+    assert like_notif_1["triggerType"] == "PHOTO_LIKE"
+    assert "Riya" in like_notif_1["message"]
+    assert "stage.jpg" in like_notif_1["message"]
+    assert "1 person liked this picture" in like_notif_1["message"]
+    assert like_notif_1["targetUrl"] == f"/occasions/{occ_id}?photo={p_stage}"
+
+    assert (
+        client.post(
+            f"/api/v1/photos/{p_stage}/reactions",
+            headers=arjun_headers,
+            json={"emoji": "👍"},
+        ).status_code
+        == 200
+    )
+    host_after_like2 = client.get("/api/v1/notifications", headers=owner_headers).json()
+    like_notif_2 = host_after_like2["notifications"][0]
+    assert "Arjun" in like_notif_2["message"]
+    assert "2 people liked this picture" in like_notif_2["message"]
+
+    # Host liking their own photo updates visible likes without notifying host of self
+    prev_host_unread = host_after_like2["unreadCount"]
+    assert (
+        client.post(
+            f"/api/v1/photos/{p_stage}/reactions",
+            headers=owner_headers,
+            json={"emoji": "❤️"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get("/api/v1/notifications", headers=owner_headers).json()["unreadCount"]
+        == prev_host_unread
+    )
+
+    # Everyone (group member & host) sees peopleCount + all reactor names
+    member_view = client.get(f"/api/v1/groups/{occ_id}/gallery", headers=riya_headers).json()
+    summary_member = member_view["photos"][0]["reactionSummary"]
+    assert summary_member["peopleCount"] == 3
+    assert summary_member["likePeopleCount"] == 3
+    assert {r["name"] for r in summary_member["reactors"]} == {"Host Priya", "Arjun", "Riya"}
+
+    host_view = client.get(f"/api/v1/occasions/{occ_id}/photos", headers=owner_headers).json()
+    summary_host = host_view["photos"][0]["reactionSummary"]
+    assert summary_host["peopleCount"] == 3
+    assert {r["name"] for r in summary_host["reactors"]} == {"Host Priya", "Arjun", "Riya"}
+
+    # Host muting notifications stops new photo-like notifications too
+    assert (
+        client.put(
+            f"/api/v1/groups/{occ_id}/notifications/preference",
+            headers=owner_headers,
+            json={"muted": True},
+        ).json()["muted"]
+        is True
+    )
+    assert (
+        client.post(
+            f"/api/v1/photos/{p_stage}/reactions",
+            headers=editor_headers,
+            json={"emoji": "❤️"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get("/api/v1/notifications", headers=owner_headers).json()["unreadCount"]
+        == prev_host_unread
+    )

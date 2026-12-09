@@ -1,16 +1,23 @@
 import type { PhotoReactionSummary } from '@snapshare/api-client';
 import { PHOTO_REACTION_OPTIONS } from '@snapshare/shared';
-import { Heart, SmilePlus } from 'lucide-react';
+import { Heart, SmilePlus, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 
-const EMPTY_SUMMARY: PhotoReactionSummary = { totalCount: 0, counts: [] };
+const EMPTY_SUMMARY: PhotoReactionSummary = {
+  totalCount: 0,
+  peopleCount: 0,
+  likePeopleCount: 0,
+  counts: [],
+  reactors: [],
+};
 
 function applyOptimisticToggle(
   current: PhotoReactionSummary,
   emoji: string
 ): PhotoReactionSummary {
   const existing = current.counts.find((c) => c.emoji === emoji);
+  const hadAnyBefore = current.counts.some((c) => c.reacted);
   let nextCounts = [...current.counts];
 
   if (existing?.reacted) {
@@ -29,8 +36,19 @@ function applyOptimisticToggle(
     nextCounts.push({ emoji, count: 1, reacted: true });
   }
 
+  const hasAnyAfter = nextCounts.some((c) => c.reacted);
+  const prevPeople = current.peopleCount ?? (current.totalCount > 0 ? 1 : 0);
+  const nextPeople =
+    !hadAnyBefore && hasAnyAfter
+      ? prevPeople + 1
+      : hadAnyBefore && !hasAnyAfter
+      ? Math.max(0, prevPeople - 1)
+      : prevPeople;
+
   return {
+    ...current,
     totalCount: nextCounts.reduce((acc, item) => acc + item.count, 0),
+    peopleCount: nextPeople,
     counts: nextCounts,
   };
 }
@@ -57,6 +75,7 @@ export default function PhotoReactionsBar({
   const containerRef = useRef<HTMLDivElement>(null);
   const [localSummary, setLocalSummary] = useState<PhotoReactionSummary>(summary ?? EMPTY_SUMMARY);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [reactorsOpen, setReactorsOpen] = useState(false);
   const [pendingEmoji, setPendingEmoji] = useState<string | null>(null);
 
   useEffect(() => {
@@ -64,14 +83,18 @@ export default function PhotoReactionsBar({
   }, [summary]);
 
   useEffect(() => {
-    if (!pickerOpen) return;
+    if (!pickerOpen && !reactorsOpen) return;
     const onPointerDown = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setPickerOpen(false);
+        setReactorsOpen(false);
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPickerOpen(false);
+      if (event.key === 'Escape') {
+        setPickerOpen(false);
+        setReactorsOpen(false);
+      }
     };
     window.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -79,11 +102,24 @@ export default function PhotoReactionsBar({
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [pickerOpen]);
+  }, [pickerOpen, reactorsOpen]);
 
   const activeSummary = summary ?? localSummary;
   const heartItem = activeSummary.counts.find((c) => c.emoji === '❤️');
   const otherCounts = activeSummary.counts.filter((c) => c.emoji !== '❤️');
+  const reactors = activeSummary.reactors ?? [];
+  const peopleCount = activeSummary.peopleCount ?? reactors.length;
+
+  const peopleLabel =
+    reactors.length > 0
+      ? reactors.length === 1
+        ? reactors[0].name
+        : reactors.length === 2
+        ? `${reactors[0].name}, ${reactors[1].name}`
+        : `${reactors[0].name}, ${reactors[1].name} +${reactors.length - 2}`
+      : peopleCount > 0
+      ? `${peopleCount} ${peopleCount === 1 ? 'person' : 'people'}`
+      : null;
 
   const handleToggle = async (emoji: string) => {
     if (pendingEmoji) return;
@@ -172,7 +208,10 @@ export default function PhotoReactionsBar({
 
       <button
         type="button"
-        onClick={() => setPickerOpen((open) => !open)}
+        onClick={() => {
+          setReactorsOpen(false);
+          setPickerOpen((open) => !open);
+        }}
         disabled={pendingEmoji !== null}
         aria-label="Add emoji reaction"
         aria-expanded={pickerOpen}
@@ -188,6 +227,62 @@ export default function PhotoReactionsBar({
         <SmilePlus className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
         {!compact && <span>React</span>}
       </button>
+
+      {peopleLabel && (
+        <button
+          type="button"
+          onClick={() => {
+            if (reactors.length === 0) return;
+            setPickerOpen(false);
+            setReactorsOpen((open) => !open);
+          }}
+          aria-label={`View people who reacted (${peopleCount})`}
+          aria-expanded={reactors.length > 0 ? reactorsOpen : undefined}
+          className={`inline-flex items-center gap-1 rounded-full transition-colors tabular-nums ${
+            compact ? 'text-[10px] px-1.5 py-0.5' : 'text-[11px] px-2 py-0.5'
+          } ${
+            reactors.length > 0 ? 'cursor-pointer' : 'cursor-default'
+          } ${
+            isDark
+              ? 'text-neutral-300 hover:text-white'
+              : 'text-neutral-500 hover:text-neutral-900'
+          }`}
+        >
+          <Users className="w-3 h-3 shrink-0" />
+          <span className="truncate max-w-[140px]">{peopleLabel}</span>
+        </button>
+      )}
+
+      {reactorsOpen && reactors.length > 0 && (
+        <div
+          role="dialog"
+          aria-label="People who reacted"
+          className={`absolute bottom-full mb-1.5 left-0 z-40 w-56 rounded-xl border p-2.5 shadow-xl space-y-1.5 ${
+            isDark
+              ? 'bg-neutral-900 border-white/20 text-white'
+              : 'bg-white border-neutral-200 text-neutral-900'
+          }`}
+        >
+          <p
+            className={`text-[10px] font-mono uppercase tracking-wider px-1 ${
+              isDark ? 'text-neutral-400' : 'text-neutral-500'
+            }`}
+          >
+            {peopleCount} {peopleCount === 1 ? 'person' : 'people'} reacted
+          </p>
+          <div className="max-h-40 overflow-y-auto divide-y divide-neutral-200/20">
+            {reactors.map((r, idx) => (
+              <div
+                key={`${r.name}-${idx}`}
+                className="flex items-center justify-between gap-2 py-1 px-1 text-xs"
+              >
+                <span className="truncate font-medium">{r.name}</span>
+                <span className="shrink-0 tracking-wide">{r.emojis.join(' ')}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {pickerOpen && (
         <div

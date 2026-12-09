@@ -376,6 +376,7 @@ def _finalize_match_response(
         db,
         [photo.id for photo, _, _ in scored_matches],
         actor_key=actor_key,
+        include_reactors=(current_user is not None),
     )
     matches = [
         MatchedPhotoItem(

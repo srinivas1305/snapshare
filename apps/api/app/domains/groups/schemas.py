@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.domains.photos.reactions import PhotoReactionSummary
+from app.domains.photos.reaction_schemas import PhotoReactionSummary
 
 
 class GroupJoinRequestCreate(BaseModel):
@@ -59,6 +59,7 @@ class OccasionGroupManageResponse(BaseModel):
     notificationMessage: str | None = None
     notificationSentAt: str | None = None
     sentNotificationsCount: int = 0
+    notificationsMuted: bool = False
     members: list[GroupMemberPublic] = Field(default_factory=list)
 
 
@@ -82,6 +83,7 @@ class GroupNotificationPublic(BaseModel):
     triggerType: str
     emailSent: bool
     targetUrl: str
+    occasionMuted: bool = False
     readAt: str | None = None
     createdAt: str
 
@@ -89,6 +91,15 @@ class GroupNotificationPublic(BaseModel):
 class NotificationListResponse(BaseModel):
     unreadCount: int
     notifications: list[GroupNotificationPublic] = Field(default_factory=list)
+
+
+class GroupNotificationPreferenceUpdate(BaseModel):
+    muted: bool
+
+
+class GroupNotificationPreferenceResponse(BaseModel):
+    occasionId: str
+    muted: bool
 
 
 class GroupInviteRotateResponse(BaseModel):
@@ -145,6 +156,7 @@ class GroupGalleryResponse(BaseModel):
     photoCount: int
     faceProcessedCount: int
     messageCount: int = 0
+    notificationsMuted: bool = False
     mediaToken: str
     isStudioTeam: bool = False
     membership: GroupMemberPublic | None = None
@@ -171,4 +183,5 @@ class GroupChatListResponse(BaseModel):
     occasionId: str
     occasionName: str
     participantCount: int
+    notificationsMuted: bool = False
     messages: list[GroupChatMessagePublic] = Field(default_factory=list)
