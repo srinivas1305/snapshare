@@ -45,6 +45,46 @@ export function toDateInputValue(date: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+export function toTimeInputValue(date: Date = new Date()): string {
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
+
+export function combineDateAndTimeToIso(dateYmd: string, timeHm = '18:00'): string {
+  const [y, m, d] = dateYmd.split('-').map((v) => Number.parseInt(v, 10));
+  const [hh, mm] = (timeHm || '18:00').split(':').map((v) => Number.parseInt(v, 10));
+  if (!y || !m || !d) {
+    return new Date().toISOString();
+  }
+  const safeH = Number.isFinite(hh) ? hh : 18;
+  const safeM = Number.isFinite(mm) ? mm : 0;
+  return new Date(y, m - 1, d, safeH, safeM, 0, 0).toISOString();
+}
+
+export function shiftTimeHm(timeHm: string, deltaMinutes: number): string {
+  const [hh, mm] = (timeHm || '18:00').split(':').map((v) => Number.parseInt(v, 10));
+  const total = Math.max(0, Math.min(23 * 60 + 59, (hh || 0) * 60 + (mm || 0) + deltaMinutes));
+  const nh = String(Math.floor(total / 60)).padStart(2, '0');
+  const nm = String(total % 60).padStart(2, '0');
+  return `${nh}:${nm}`;
+}
+
+export function formatEventDateTime(isoDate: string): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  const datePart = parsed.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+  const timePart = parsed.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return `${datePart} · ${timePart}`;
+}
+
 export function computeExpiryIso(
   occasionDateOrYmd: string,
   durationDays: number | null | undefined

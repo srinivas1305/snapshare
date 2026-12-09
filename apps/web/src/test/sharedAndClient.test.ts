@@ -1,13 +1,16 @@
 import { MemoryTokenStorage, SnapShareApiClient } from '@snapshare/api-client';
 import {
   appendQueryToken,
+  combineDateAndTimeToIso,
   computeExpiryIso,
   distanceToConfidence,
   euclideanDistance,
   formatBytes,
+  formatEventDateTime,
   formatExpiryCountdown,
   isValidFaceNetVector,
   isValidHexColor,
+  shiftTimeHm,
 } from '@snapshare/shared';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -51,6 +54,12 @@ describe('@snapshare/shared utilities', () => {
         new Date('2026-12-07T12:00:00.000Z')
       )
     ).toBe('Expired');
+
+    const combined = combineDateAndTimeToIso('2026-12-15', '18:30');
+    expect(new Date(combined).getHours()).toBe(18);
+    expect(new Date(combined).getMinutes()).toBe(30);
+    expect(shiftTimeHm('18:30', -60)).toBe('17:30');
+    expect(formatEventDateTime(combined)).toContain('2026');
   });
 });
 

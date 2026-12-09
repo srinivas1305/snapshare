@@ -222,3 +222,193 @@ def test_occasion_group_invites_requests_by_name_and_member_scan(client) -> None
     )
     assert client.get(f"/api/v1/groups/{occ_id}/gallery", headers=riya_headers).status_code == 403
     assert client.get(f"/api/v1/photos/{p_scenery}/serve?token={group_token}").status_code == 403
+
+
+def test_occasion_planned_time_and_group_notifications(
+    client, db_session_factory, monkeypatch
+) -> None:
+    from app.core.config import get_settings
+    from app.domains.groups.notifications import dispatch_due_notifications
+
+    owner_headers, _ = register_and_auth_headers(client, "Host Planner", "planner@snap.io")
+    editor_headers, _ = register_and_auth_headers(client, "Helper Shooter", "helper@snap.io")
+    riya_headers, _ = register_and_auth_headers(client, "Riya Kapoor", "riya.k@guest.io")
+    kabir_headers, _ = register_and_auth_headers(client, "Kabir Bose", "kabir.b@guest.io")
+
+    # Planned event at 18:30 on Dec 15 with same-day notification scheduled at 09:00
+    occ_date = datetime(2026, 12, 15, 18, 30, 0, tzinfo=UTC)
+    notify_at = datetime(2026, 12, 15, 9, 0, 0, tzinfo=UTC)
+
+    created = client.post(
+        "/api/v1/occasions",
+        headers=owner_headers,
+        json={
+            "name": "Mehendi Evening",
+            "date": occ_date.isoformat(),
+            "durationDays": 3,
+            "notificationAt": notify_at.isoformat(),
+            "notificationMessage": "Welcome! Today's Mehendi kicks off at 6:30 PM.",
+        },
+    )
+    assert created.status_code == 201, created.text
+    occ = created.json()
+    occ_id = occ["id"]
+    invite_code = occ["groupInviteCode"]
+    assert occ["notificationAt"] == "2026-12-15T09:00:00Z"
+    assert occ["notificationSentAt"] is None
+
+    # Invite editor to verify owner-only schedule/notify permissions
+    collab = client.post(
+        f"/api/v1/occasions/{occ_id}/collaborators",
+        headers=owner_headers,
+        json={"email": "helper@snap.io", "role": "EDITOR"},
+    ).json()
+    assert (
+        client.patch(
+            f"/api/v1/collaborations/{collab['id']}",
+            headers=editor_headers,
+            json={"action": "accept"},
+        ).status_code
+        == 200
+    )
+
+    # Guests send requests: approve Riya, leave Kabir PENDING
+    r_req = client.post(
+        f"/api/v1/groups/invite/{invite_code}/request",
+        headers=riya_headers,
+        json={"name": "Riya Kapoor"},
+    ).json()
+    client.post(
+        f"/api/v1/groups/invite/{invite_code}/request",
+        headers=kabir_headers,
+        json={"name": "Kabir Bose"},
+    )
+    assert (
+        client.patch(
+            f"/api/v1/occasions/{occ_id}/group/requests/{r_req['id']}",
+            headers=owner_headers,
+            json={"action": "approve"},
+        ).status_code
+        == 200
+    )
+
+    # Before trigger time arrives -> scheduler dispatches nothing
+    with db_session_factory() as db:
+        assert (
+            dispatch_due_notifications(
+                db,
+                base_url="https://snapshare-v2-web.vercel.app",
+                now=datetime(2026, 12, 15, 8, 55, 0, tzinfo=UTC),
+            )
+            == 0
+        )
+
+    # At trigger time (09:00 UTC) -> scheduler notifies approved group members once
+    with db_session_factory() as db:
+        assert (
+            dispatch_due_notifications(
+                db,
+                base_url="https://snapshare-v2-web.vercel.app",
+                now=datetime(2026, 12, 15, 9, 0, 0, tzinfo=UTC),
+            )
+            == 1
+        )
+        # Re-running does not double-notify
+        assert (
+            dispatch_due_notifications(
+                db,
+                base_url="https://snapshare-v2-web.vercel.app",
+                now=datetime(2026, 12, 15, 9, 5, 0, tzinfo=UTC),
+            )
+            == 0
+        )
+
+    occ_after = client.get(f"/api/v1/occasions/{occ_id}", headers=owner_headers).json()
+    assert occ_after["notificationSentAt"] is not None
+
+    # Riya receives scheduled reminder; pending guest Kabir does not
+    riya_notifs = client.get("/api/v1/notifications", headers=riya_headers).json()
+    assert riya_notifs["unreadCount"] == 1
+    assert riya_notifs["notifications"][0]["triggerType"] == "SCHEDULED"
+    assert (
+        riya_notifs["notifications"][0]["message"]
+        == "Welcome! Today's Mehendi kicks off at 6:30 PM."
+    )
+    assert riya_notifs["notifications"][0]["targetUrl"] == f"/groups/{occ_id}"
+
+    kabir_notifs = client.get("/api/v1/notifications", headers=kabir_headers).json()
+    assert kabir_notifs["unreadCount"] == 0
+    assert kabir_notifs["notifications"] == []
+
+    # Collaborator (EDITOR) cannot reschedule or manually trigger group notifications
+    assert (
+        client.patch(
+            f"/api/v1/occasions/{occ_id}",
+            headers=editor_headers,
+            json={"notificationAt": "2026-12-15T10:00:00Z"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/occasions/{occ_id}/group/notify",
+            headers=editor_headers,
+            json={"message": "Sneaky"},
+        ).status_code
+        == 403
+    )
+
+    # Owner rescheduling notificationAt clears previous notificationSentAt cleanly
+    resched = client.patch(
+        f"/api/v1/occasions/{occ_id}",
+        headers=owner_headers,
+        json={"notificationAt": "2026-12-15T14:00:00Z"},
+    )
+    assert resched.status_code == 200
+    assert resched.json()["notificationSentAt"] is None
+    assert resched.json()["notificationAt"] == "2026-12-15T14:00:00Z"
+
+    # Owner manually triggers an immediate notification (with Resend mocked)
+    class FakeResp:
+        status_code = 200
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_test_key")
+    get_settings.cache_clear()
+    email_calls: list[dict] = []
+
+    def fake_post(url: str, **kwargs):
+        email_calls.append({"url": url, "json": kwargs.get("json")})
+        return FakeResp()
+
+    monkeypatch.setattr("app.domains.groups.notifications.httpx.post", fake_post)
+    try:
+        manual = client.post(
+            f"/api/v1/occasions/{occ_id}/group/notify",
+            headers=owner_headers,
+            json={"message": "Live photos just dropped — scan your selfie!"},
+        )
+        assert manual.status_code == 200
+        m_body = manual.json()
+        assert m_body["sentCount"] == 1
+        assert m_body["emailSentCount"] == 1
+        assert m_body["notifiedNames"] == ["Riya Kapoor"]
+        assert len(email_calls) == 1
+        assert email_calls[0]["json"]["to"] == ["riya.k@guest.io"]
+    finally:
+        get_settings.cache_clear()
+
+    # Riya marks one notification read, then marks all read
+    notifs_v2 = client.get("/api/v1/notifications", headers=riya_headers).json()
+    assert notifs_v2["unreadCount"] == 2
+    first_id = notifs_v2["notifications"][0]["id"]
+    assert notifs_v2["notifications"][0]["emailSent"] is True
+
+    read_one = client.patch(f"/api/v1/notifications/{first_id}/read", headers=riya_headers)
+    assert read_one.status_code == 200
+    assert read_one.json()["readAt"] is not None
+    assert client.get("/api/v1/notifications", headers=riya_headers).json()["unreadCount"] == 1
+
+    read_all = client.post("/api/v1/notifications/read-all", headers=riya_headers)
+    assert read_all.status_code == 200
+    assert read_all.json()["markedRead"] == 1
+    assert client.get("/api/v1/notifications", headers=riya_headers).json()["unreadCount"] == 0

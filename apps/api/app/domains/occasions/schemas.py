@@ -13,6 +13,8 @@ class OccasionCreateRequest(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     date: datetime
     durationDays: int | None = Field(default=None, ge=1, le=3650)
+    notificationAt: datetime | None = None
+    notificationMessage: str | None = Field(default=None, max_length=500)
     brandName: str | None = Field(default=None, max_length=120)
     accentColor: str = Field(default="#18181b", pattern=HEX_COLOR_PATTERN)
     photographerBio: str | None = Field(default=None, max_length=1000)
@@ -25,6 +27,8 @@ class OccasionUpdateRequest(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     date: datetime | None = None
     durationDays: int | None = Field(default=None, ge=1, le=3650)
+    notificationAt: datetime | None = None
+    notificationMessage: str | None = Field(default=None, max_length=500)
     isActive: bool | None = None
     brandName: str | None = Field(default=None, max_length=120)
     accentColor: str | None = Field(default=None, pattern=HEX_COLOR_PATTERN)
@@ -41,6 +45,9 @@ class OccasionSummary(BaseModel):
     durationDays: int | None = None
     expiresAt: str | None = None
     isExpired: bool = False
+    notificationAt: str | None = None
+    notificationMessage: str | None = None
+    notificationSentAt: str | None = None
     accessCode: str
     groupInviteCode: str | None = None
     isActive: bool

@@ -19,7 +19,10 @@ import type {
   GroupInviteRotateResponse,
   GroupMemberPublic,
   GroupMemberStatus,
+  GroupNotificationPublic,
+  GroupNotifyResponse,
   MyGroupSummary,
+  NotificationListResponse,
   OccasionAnalyticsResponse,
   OccasionCreateInput,
   OccasionGroupManageResponse,
@@ -562,5 +565,30 @@ export class SnapShareApiClient {
       this.request<{ removed: boolean }>(`/occasions/${occasionId}/group/members/${memberId}`, {
         method: 'DELETE',
       }),
+
+    notify: (
+      occasionId: string,
+      input: { message?: string | null } = {},
+      baseUrl?: string
+    ): Promise<GroupNotifyResponse> => {
+      const suffix = baseUrl ? `?baseUrl=${encodeURIComponent(baseUrl)}` : '';
+      return this.request<GroupNotifyResponse>(`/occasions/${occasionId}/group/notify${suffix}`, {
+        method: 'POST',
+        ...this.jsonBody(input),
+      });
+    },
+  };
+
+  readonly notifications = {
+    list: (limit = 30): Promise<NotificationListResponse> =>
+      this.request<NotificationListResponse>(`/notifications?limit=${limit}`),
+
+    markRead: (notificationId: string): Promise<GroupNotificationPublic> =>
+      this.request<GroupNotificationPublic>(`/notifications/${notificationId}/read`, {
+        method: 'PATCH',
+      }),
+
+    markAllRead: (): Promise<{ markedRead: number }> =>
+      this.request<{ markedRead: number }>('/notifications/read-all', { method: 'POST' }),
   };
 }

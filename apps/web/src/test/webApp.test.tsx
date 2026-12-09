@@ -1,10 +1,12 @@
 import { ApiError } from '@snapshare/api-client';
+import { combineDateAndTimeToIso } from '@snapshare/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import PhotoUploader from '@/components/PhotoUploader';
+import Navbar from '@/components/Navbar';
 import OccasionGroupPanel from '@/components/OccasionGroupPanel';
+import PhotoUploader from '@/components/PhotoUploader';
 import { AuthProvider } from '@/contexts/AuthContext';
 import DashboardPage from '@/pages/DashboardPage';
 import GroupGalleryPage from '@/pages/GroupGalleryPage';
@@ -233,6 +235,9 @@ describe('Phase 2 React web UI', () => {
     ]);
     const collabSpy = vi.spyOn(api.collaborations, 'list').mockResolvedValue([]);
     const groupSpy = vi.spyOn(api.groups, 'listMine').mockResolvedValue([]);
+    const notifSpy = vi
+      .spyOn(api.notifications, 'list')
+      .mockResolvedValue({ unreadCount: 0, notifications: [] });
 
     renderWithProviders(<DashboardPage />);
 
@@ -245,17 +250,23 @@ describe('Phase 2 React web UI', () => {
     occSpy.mockRestore();
     collabSpy.mockRestore();
     groupSpy.mockRestore();
+    notifSpy.mockRestore();
   });
 
-  it('lets photographer pick occasion expiry duration on NewOccasionPage counted from event date', async () => {
+  it('lets photographer pick occasion planned time, expiry duration, and notification trigger on NewOccasionPage', async () => {
+    const expectedDateIso = combineDateAndTimeToIso('2026-12-10', '19:30');
+    const expectedNotifyIso = combineDateAndTimeToIso('2026-12-10', '09:30');
     const createSpy = vi.spyOn(api.occasions, 'create').mockResolvedValue({
       id: 'occ-new-1',
       name: 'Winter Gala',
       description: null,
-      date: '2026-12-10T12:00:00Z',
+      date: expectedDateIso,
       durationDays: 3,
-      expiresAt: '2026-12-13T12:00:00Z',
+      expiresAt: '2026-12-13T14:00:00Z',
       isExpired: false,
+      notificationAt: expectedNotifyIso,
+      notificationMessage: 'Doors open at 7:30 PM',
+      notificationSentAt: null,
       accessCode: 'WG2026',
       isActive: true,
       userId: 'user-1',
@@ -288,6 +299,15 @@ describe('Phase 2 React web UI', () => {
     fireEvent.change(screen.getByLabelText(/Event Date/i), {
       target: { value: '2026-12-10' },
     });
+    fireEvent.change(screen.getByLabelText(/Planned Time/i), {
+      target: { value: '19:30' },
+    });
+    fireEvent.change(screen.getByLabelText(/Trigger time on occasion day/i), {
+      target: { value: '09:30' },
+    });
+    fireEvent.change(screen.getByLabelText('Notification reminder message'), {
+      target: { value: 'Doors open at 7:30 PM' },
+    });
 
     fireEvent.click(screen.getByRole('button', { name: '4 days' }));
     expect(screen.getByText('Expires Dec 14, 2026')).toBeInTheDocument();
@@ -303,8 +323,10 @@ describe('Phase 2 React web UI', () => {
     expect(createSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'Winter Gala',
-        date: '2026-12-10T12:00:00.000Z',
+        date: expectedDateIso,
         durationDays: 3,
+        notificationAt: expectedNotifyIso,
+        notificationMessage: 'Doors open at 7:30 PM',
       })
     );
     createSpy.mockRestore();
@@ -552,5 +574,129 @@ describe('Phase 2 React web UI', () => {
     ).toBeInTheDocument();
 
     groupSpy.mockRestore();
+  });
+
+  it('saves notification trigger time and sends manual group notifications from OccasionGroupPanel', async () => {
+    const manageSpy = vi.spyOn(api.groups, 'manage').mockResolvedValue({
+      occasionId: 'occ-nt',
+      inviteCode: 'INV777',
+      inviteUrl: 'https://snapshare-v2-web.vercel.app/join/INV777',
+      pendingCount: 0,
+      approvedCount: 3,
+      declinedCount: 0,
+      notificationAt: null,
+      notificationMessage: null,
+      notificationSentAt: null,
+      sentNotificationsCount: 0,
+      members: [],
+    });
+    const updateSpy = vi.spyOn(api.occasions, 'update').mockResolvedValue({
+      id: 'occ-nt',
+      name: 'Haldi Ceremony',
+      description: null,
+      date: '2026-12-15T10:00:00Z',
+      accessCode: 'HALDI',
+      isActive: true,
+      userId: 'u-1',
+      brandName: null,
+      logoUrl: null,
+      accentColor: '#18181b',
+      photographerBio: null,
+      slideshowEnabled: false,
+      slideshowInterval: 5,
+      createdAt: '2026-12-09T00:00:00Z',
+      updatedAt: '2026-12-09T00:00:00Z',
+      role: 'OWNER',
+      isOwner: true,
+      photoCount: 0,
+      faceProcessedCount: 0,
+      collaboratorCount: 0,
+    });
+    const notifySpy = vi.spyOn(api.groups, 'notify').mockResolvedValue({
+      sentCount: 3,
+      emailSentCount: 0,
+      notifiedNames: ['Riya', 'Kabir', 'Ananya'],
+      triggeredAt: '2026-12-09T18:00:00Z',
+    });
+
+    renderWithProviders(
+      <OccasionGroupPanel
+        occasionId="occ-nt"
+        occasionDate="2026-12-15T10:00:00Z"
+        isOwner={true}
+      />
+    );
+
+    expect(await screen.findByText(/Occasion-Day Group Notification/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Notification trigger date'), {
+      target: { value: '2026-12-15' },
+    });
+    fireEvent.change(screen.getByLabelText('Notification trigger time'), {
+      target: { value: '08:30' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save trigger time/i }));
+
+    await waitFor(() =>
+      expect(updateSpy).toHaveBeenCalledWith(
+        'occ-nt',
+        expect.objectContaining({
+          notificationAt: combineDateAndTimeToIso('2026-12-15', '08:30'),
+        })
+      )
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Notify group now \(3\)/i }));
+    expect(await screen.findByText('Sent notification to 3 group members.')).toBeInTheDocument();
+    expect(notifySpy).toHaveBeenCalled();
+
+    manageSpy.mockRestore();
+    updateSpy.mockRestore();
+    notifySpy.mockRestore();
+  });
+
+  it('displays unread notifications badge and popover list in Navbar', async () => {
+    await tokenStorage.setTokens({ accessToken: 'tok-u1', refreshToken: 'ref-u1' });
+    const meSpy = vi.spyOn(api.auth, 'me').mockResolvedValue({
+      id: 'u-1',
+      email: 'riya@example.com',
+      name: 'Riya',
+      createdAt: '2026-12-01T00:00:00Z',
+    });
+    const listSpy = vi.spyOn(api.notifications, 'list').mockResolvedValue({
+      unreadCount: 1,
+      notifications: [
+        {
+          id: 'n-1',
+          occasionId: 'occ-1',
+          occasionName: 'Sangeet Night',
+          title: 'Sangeet Night · Event Reminder',
+          message: 'Open the group gallery to scan your selfie!',
+          triggerType: 'SCHEDULED',
+          emailSent: false,
+          targetUrl: '/groups/occ-1',
+          readAt: null,
+          createdAt: '2026-12-09T12:00:00Z',
+        },
+      ],
+    });
+    const readAllSpy = vi.spyOn(api.notifications, 'markAllRead').mockResolvedValue({
+      markedRead: 1,
+    });
+
+    renderWithProviders(<Navbar />);
+
+    const bellBtns = await screen.findAllByRole('button', { name: 'Notifications' });
+    expect(bellBtns.length).toBeGreaterThan(0);
+    expect(await screen.findAllByText('1')).not.toHaveLength(0);
+
+    fireEvent.click(bellBtns[0]);
+    expect(await screen.findByText('Sangeet Night · Event Reminder')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Mark all read/i }));
+    await waitFor(() => expect(readAllSpy).toHaveBeenCalled());
+
+    meSpy.mockRestore();
+    listSpy.mockRestore();
+    readAllSpy.mockRestore();
+    await tokenStorage.clearTokens();
   });
 });

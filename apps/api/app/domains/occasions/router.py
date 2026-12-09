@@ -24,6 +24,7 @@ from app.core.database import get_db
 from app.core.deps import (
     compute_expires_at,
     ensure_group_invite_code,
+    ensure_utc,
     generate_unique_group_invite_code,
     get_current_user,
     is_occasion_expired,
@@ -110,6 +111,9 @@ def _serialize_occasion(
         durationDays=occasion.durationDays,
         expiresAt=to_iso(expires_at),
         isExpired=is_occasion_expired(occasion),
+        notificationAt=to_iso(occasion.notificationAt),
+        notificationMessage=occasion.notificationMessage,
+        notificationSentAt=to_iso(occasion.notificationSentAt),
         accessCode=occasion.accessCode,
         groupInviteCode=invite_code,
         isActive=occasion.isActive,
@@ -198,6 +202,10 @@ def create_occasion(
         date=payload.date,
         durationDays=payload.durationDays,
         expiresAt=compute_expires_at(payload.date, payload.durationDays),
+        notificationAt=ensure_utc(payload.notificationAt) if payload.notificationAt else None,
+        notificationMessage=(
+            payload.notificationMessage.strip() if payload.notificationMessage else None
+        ),
         accessCode=_unique_access_code(db),
         groupInviteCode=generate_unique_group_invite_code(db),
         brandName=payload.brandName.strip() if payload.brandName else None,
@@ -236,7 +244,9 @@ def update_occasion(
     occ = access.occasion
     fields_set = payload.model_fields_set
 
-    owner_only_fields_sent = "durationDays" in fields_set or any(
+    owner_only_fields_sent = any(
+        field in fields_set for field in ("durationDays", "notificationAt", "notificationMessage")
+    ) or any(
         val is not None
         for val in (
             payload.brandName,
@@ -251,7 +261,8 @@ def update_occasion(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
-                "Only occasion owners can change branding, status, expiry, or slideshow settings"
+                "Only occasion owners can change branding, status, expiry, "
+                "notifications, or slideshow settings"
             ),
         )
 
@@ -265,6 +276,16 @@ def update_occasion(
         occ.durationDays = payload.durationDays
     if payload.date is not None or "durationDays" in fields_set:
         occ.expiresAt = compute_expires_at(occ.date, occ.durationDays)
+    if "notificationAt" in fields_set:
+        next_notify_at = ensure_utc(payload.notificationAt) if payload.notificationAt else None
+        prev_notify_at = ensure_utc(occ.notificationAt) if occ.notificationAt else None
+        if next_notify_at != prev_notify_at:
+            occ.notificationSentAt = None
+        occ.notificationAt = next_notify_at
+    if "notificationMessage" in fields_set:
+        occ.notificationMessage = (
+            payload.notificationMessage.strip() if payload.notificationMessage else None
+        )
     if payload.isActive is not None:
         occ.isActive = payload.isActive
     if payload.brandName is not None:

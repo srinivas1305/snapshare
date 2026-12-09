@@ -53,7 +53,40 @@ class OccasionGroupManageResponse(BaseModel):
     pendingCount: int
     approvedCount: int
     declinedCount: int
+    notificationAt: str | None = None
+    notificationMessage: str | None = None
+    notificationSentAt: str | None = None
+    sentNotificationsCount: int = 0
     members: list[GroupMemberPublic] = Field(default_factory=list)
+
+
+class GroupNotifyRequest(BaseModel):
+    message: str | None = Field(default=None, max_length=500)
+
+
+class GroupNotifyResponse(BaseModel):
+    sentCount: int
+    emailSentCount: int
+    notifiedNames: list[str] = Field(default_factory=list)
+    triggeredAt: str
+
+
+class GroupNotificationPublic(BaseModel):
+    id: str
+    occasionId: str
+    occasionName: str
+    title: str
+    message: str
+    triggerType: str
+    emailSent: bool
+    targetUrl: str
+    readAt: str | None = None
+    createdAt: str
+
+
+class NotificationListResponse(BaseModel):
+    unreadCount: int
+    notifications: list[GroupNotificationPublic] = Field(default_factory=list)
 
 
 class GroupInviteRotateResponse(BaseModel):

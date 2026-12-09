@@ -52,6 +52,9 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    groupNotifications: Mapped[list["GroupNotification"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class Occasion(Base):
@@ -66,6 +69,15 @@ class Occasion(Base):
     durationDays: Mapped[int | None] = mapped_column("durationDays", Integer, nullable=True)
     expiresAt: Mapped[datetime | None] = mapped_column(
         "expiresAt", DateTime(timezone=True), nullable=True
+    )
+    notificationAt: Mapped[datetime | None] = mapped_column(
+        "notificationAt", DateTime(timezone=True), nullable=True, index=True
+    )
+    notificationMessage: Mapped[str | None] = mapped_column(
+        "notificationMessage", Text, nullable=True
+    )
+    notificationSentAt: Mapped[datetime | None] = mapped_column(
+        "notificationSentAt", DateTime(timezone=True), nullable=True
     )
     accessCode: Mapped[str] = mapped_column(
         "accessCode", String, unique=True, nullable=False, index=True
@@ -117,6 +129,9 @@ class Occasion(Base):
         back_populates="occasion", cascade="all, delete-orphan"
     )
     groupMembers: Mapped[list["OccasionGroupMember"]] = relationship(
+        back_populates="occasion", cascade="all, delete-orphan"
+    )
+    groupNotifications: Mapped[list["GroupNotification"]] = relationship(
         back_populates="occasion", cascade="all, delete-orphan"
     )
 
@@ -379,3 +394,40 @@ class OccasionGroupMember(Base):
     __table_args__ = (
         UniqueConstraint("occasionId", "userId", name="uq_occasion_group_member_user"),
     )
+
+
+class GroupNotification(Base):
+    """Scheduled or manual event reminder sent to approved occasion group members."""
+
+    __tablename__ = "GroupNotification"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    occasionId: Mapped[str] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    userId: Mapped[str] = mapped_column(
+        "userId",
+        String,
+        ForeignKey("User.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column("title", String, nullable=False)
+    message: Mapped[str] = mapped_column("message", Text, nullable=False)
+    triggerType: Mapped[str] = mapped_column(
+        "triggerType", String, nullable=False, default="MANUAL"
+    )
+    emailSent: Mapped[bool] = mapped_column("emailSent", Boolean, nullable=False, default=False)
+    readAt: Mapped[datetime | None] = mapped_column(
+        "readAt", DateTime(timezone=True), nullable=True
+    )
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )
+
+    occasion: Mapped["Occasion"] = relationship(back_populates="groupNotifications")
+    user: Mapped["User"] = relationship(back_populates="groupNotifications")

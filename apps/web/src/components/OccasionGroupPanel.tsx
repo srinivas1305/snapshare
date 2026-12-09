@@ -1,27 +1,41 @@
 import type { GroupMemberStatus } from '@snapshare/api-client';
+import {
+  combineDateAndTimeToIso,
+  formatEventDateTime,
+  shiftTimeHm,
+  toDateInputValue,
+  toTimeInputValue,
+} from '@snapshare/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Bell,
   Check,
   Copy,
   ExternalLink,
   Link2,
   RefreshCw,
   Search,
+  Send,
   Trash2,
   UserCheck,
   UserPlus,
   UserX,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '@/lib/api';
 
 interface OccasionGroupPanelProps {
   occasionId: string;
+  occasionDate?: string;
   isOwner: boolean;
 }
 
-export default function OccasionGroupPanel({ occasionId, isOwner }: OccasionGroupPanelProps) {
+export default function OccasionGroupPanel({
+  occasionId,
+  occasionDate,
+  isOwner,
+}: OccasionGroupPanelProps) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<GroupMemberStatus | 'ALL'>('ALL');
@@ -30,11 +44,36 @@ export default function OccasionGroupPanel({ occasionId, isOwner }: OccasionGrou
   const [rotating, setRotating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [notifyDate, setNotifyDate] = useState('');
+  const [notifyTime, setNotifyTime] = useState('09:00');
+  const [notifyMessage, setNotifyMessage] = useState('');
+  const [savingNotify, setSavingNotify] = useState(false);
+  const [sendingNow, setSendingNow] = useState(false);
+  const [notifyBanner, setNotifyBanner] = useState<string | null>(null);
+
   const groupQuery = useQuery({
     queryKey: ['occasion-group', occasionId, window.location.origin],
     queryFn: () => api.groups.manage(occasionId, { baseUrl: window.location.origin }),
     enabled: Boolean(occasionId) && isOwner,
   });
+
+  useEffect(() => {
+    const info = groupQuery.data;
+    if (!info) return;
+    if (info.notificationAt) {
+      const dt = new Date(info.notificationAt);
+      setNotifyDate(toDateInputValue(dt));
+      setNotifyTime(toTimeInputValue(dt));
+    } else if (occasionDate) {
+      const occDt = new Date(occasionDate);
+      setNotifyDate(toDateInputValue(occDt));
+      setNotifyTime(toTimeInputValue(occDt));
+    } else {
+      setNotifyDate(toDateInputValue());
+      setNotifyTime('09:00');
+    }
+    setNotifyMessage(info.notificationMessage ?? '');
+  }, [groupQuery.data, occasionDate]);
 
   if (!isOwner) {
     return (
@@ -88,6 +127,57 @@ export default function OccasionGroupPanel({ occasionId, isOwner }: OccasionGrou
       setErrorMsg(err instanceof Error ? err.message : 'Unable to reset invite link');
     } finally {
       setRotating(false);
+    }
+  };
+
+  const handleSaveSchedule = async (clear = false) => {
+    setSavingNotify(true);
+    setErrorMsg(null);
+    setNotifyBanner(null);
+    try {
+      const nextAt =
+        clear || !notifyDate ? null : combineDateAndTimeToIso(notifyDate, notifyTime || '09:00');
+      await api.occasions.update(occasionId, {
+        notificationAt: nextAt,
+        notificationMessage: notifyMessage.trim() || null,
+      });
+      await refreshAll();
+      setNotifyBanner(
+        clear
+          ? 'Automatic notification schedule cleared.'
+          : nextAt
+          ? `Notification scheduled for ${formatEventDateTime(nextAt)}.`
+          : 'Notification settings saved.'
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save notification schedule');
+    } finally {
+      setSavingNotify(false);
+    }
+  };
+
+  const handleNotifyNow = async () => {
+    setSendingNow(true);
+    setErrorMsg(null);
+    setNotifyBanner(null);
+    try {
+      const res = await api.groups.notify(
+        occasionId,
+        { message: notifyMessage.trim() || null },
+        window.location.origin
+      );
+      await Promise.all([refreshAll(), queryClient.invalidateQueries({ queryKey: ['notifications'] })]);
+      setNotifyBanner(
+        res.sentCount === 0
+          ? 'No approved group members yet to notify.'
+          : `Sent notification to ${res.sentCount} group member${res.sentCount === 1 ? '' : 's'}${
+              res.emailSentCount > 0 ? ` (${res.emailSentCount} emailed)` : ''
+            }.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to send notification');
+    } finally {
+      setSendingNow(false);
     }
   };
 
@@ -167,6 +257,164 @@ export default function OccasionGroupPanel({ occasionId, isOwner }: OccasionGrou
             </button>
           </div>
         ) : null}
+      </section>
+
+      <section className="surface-card p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-100 pb-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Bell className="w-4 h-4 text-neutral-700" />
+              <h2 className="text-base font-display font-semibold text-neutral-900">
+                Occasion-Day Group Notification &amp; Trigger Time
+              </h2>
+            </div>
+            <p className="text-xs text-neutral-500 max-w-prose">
+              Choose the time on the occasion day to automatically notify everyone approved in this
+              group, or trigger a notification immediately.
+            </p>
+          </div>
+          {data && (
+            <span
+              className={`text-[11px] font-mono px-2.5 py-1 rounded-full border ${
+                data.notificationSentAt
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : data.notificationAt
+                  ? 'bg-stone-100 text-neutral-800 border-neutral-200'
+                  : 'bg-stone-50 text-neutral-500 border-neutral-200/80'
+              }`}
+            >
+              {data.notificationSentAt
+                ? `Auto-sent ${formatEventDateTime(data.notificationSentAt)}`
+                : data.notificationAt
+                ? `Scheduled ${formatEventDateTime(data.notificationAt)}`
+                : 'No schedule set'}
+            </span>
+          )}
+        </div>
+
+        <div className="grid sm:grid-cols-12 gap-3 items-end">
+          <div className="sm:col-span-3">
+            <label htmlFor="grp-notify-date" className="label">
+              Trigger Date
+            </label>
+            <input
+              id="grp-notify-date"
+              type="date"
+              value={notifyDate}
+              onChange={(e) => setNotifyDate(e.target.value)}
+              aria-label="Notification trigger date"
+              className="input-field font-mono text-xs"
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <label htmlFor="grp-notify-time" className="label">
+              Trigger Time
+            </label>
+            <input
+              id="grp-notify-time"
+              type="time"
+              value={notifyTime}
+              onChange={(e) => setNotifyTime(e.target.value)}
+              aria-label="Notification trigger time"
+              className="input-field font-mono text-xs"
+            />
+          </div>
+          <div className="sm:col-span-6">
+            <label htmlFor="grp-notify-msg" className="label">
+              Notification Message (optional)
+            </label>
+            <input
+              id="grp-notify-msg"
+              type="text"
+              maxLength={500}
+              value={notifyMessage}
+              onChange={(e) => setNotifyMessage(e.target.value)}
+              placeholder="Today is the big day! Open the group gallery or scan your selfie."
+              className="input-field text-xs"
+            />
+          </div>
+        </div>
+
+        {occasionDate && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-neutral-500 mr-1">Quick set:</span>
+            <button
+              type="button"
+              onClick={() => {
+                const occDt = new Date(occasionDate);
+                setNotifyDate(toDateInputValue(occDt));
+                setNotifyTime('09:00');
+              }}
+              className="px-2.5 py-1 rounded-md border border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300"
+            >
+              Occasion morning (9:00 AM)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const occDt = new Date(occasionDate);
+                setNotifyDate(toDateInputValue(occDt));
+                setNotifyTime(shiftTimeHm(toTimeInputValue(occDt), -60));
+              }}
+              className="px-2.5 py-1 rounded-md border border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300"
+            >
+              1 hr before event
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const occDt = new Date(occasionDate);
+                setNotifyDate(toDateInputValue(occDt));
+                setNotifyTime(toTimeInputValue(occDt));
+              }}
+              className="px-2.5 py-1 rounded-md border border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300"
+            >
+              At event start time
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={savingNotify || !notifyDate}
+              onClick={() => void handleSaveSchedule(false)}
+              className="btn-secondary text-xs py-2 px-3.5"
+            >
+              <Bell className="w-3.5 h-3.5" />
+              {savingNotify ? 'Saving...' : 'Save trigger time'}
+            </button>
+            {data?.notificationAt && (
+              <button
+                type="button"
+                disabled={savingNotify}
+                onClick={() => void handleSaveSchedule(true)}
+                className="btn-secondary text-xs py-2 px-3 text-neutral-600"
+              >
+                Clear schedule
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={sendingNow}
+            onClick={() => void handleNotifyNow()}
+            className="btn-primary text-xs py-2 px-4 tabular-nums"
+          >
+            <Send className="w-3.5 h-3.5" />
+            {sendingNow
+              ? 'Sending...'
+              : `Notify group now (${data?.approvedCount ?? 0})`}
+          </button>
+        </div>
+
+        {notifyBanner && (
+          <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5">
+            {notifyBanner}
+          </p>
+        )}
       </section>
 
       <section className="surface-card p-6 space-y-4">

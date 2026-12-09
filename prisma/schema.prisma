@@ -14,21 +14,25 @@ model User {
   passwordHash  String
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
-  occasions        Occasion[]
-  photos           Photo[]
-  collaborators    Collaborator[]
-  groupMemberships OccasionGroupMember[]
+  occasions          Occasion[]
+  photos             Photo[]
+  collaborators      Collaborator[]
+  groupMemberships   OccasionGroupMember[]
+  groupNotifications GroupNotification[]
 }
 
 model Occasion {
-  id                String                @id @default(cuid())
-  name              String
-  description       String?
-  date              DateTime
-  durationDays      Int?
-  expiresAt         DateTime?
-  accessCode        String                @unique
-  groupInviteCode   String?               @unique
+  id                  String                @id @default(cuid())
+  name                String
+  description         String?
+  date                DateTime
+  durationDays        Int?
+  expiresAt           DateTime?
+  notificationAt      DateTime?
+  notificationMessage String?
+  notificationSentAt  DateTime?
+  accessCode          String                @unique
+  groupInviteCode     String?               @unique
   coverImage        String?
   isActive          Boolean         @default(true)
   // Custom branding
@@ -46,12 +50,31 @@ model Occasion {
   photos            Photo[]
   collaborators     Collaborator[]
   viewEvents        ViewEvent[]
-  smartAlbums       SmartAlbum[]
-  photoDeliveries   PhotoDelivery[]
-  groupMembers      OccasionGroupMember[]
+  smartAlbums         SmartAlbum[]
+  photoDeliveries     PhotoDelivery[]
+  groupMembers        OccasionGroupMember[]
+  groupNotifications  GroupNotification[]
 
   @@index([accessCode])
   @@index([userId])
+}
+
+model GroupNotification {
+  id          String    @id @default(cuid())
+  occasionId  String
+  occasion    Occasion  @relation(fields: [occasionId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  message     String
+  triggerType String    @default("MANUAL")
+  emailSent   Boolean   @default(false)
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+  @@index([occasionId])
+  @@index([createdAt])
 }
 
 model OccasionGroupMember {

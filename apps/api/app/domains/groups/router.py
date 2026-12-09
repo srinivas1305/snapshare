@@ -23,6 +23,7 @@ from app.core.deps import (
     to_iso,
 )
 from app.core.security import create_group_media_token, create_studio_media_token
+from app.domains.groups.notifications import send_group_notifications_for_occasion
 from app.domains.groups.schemas import (
     GroupGalleryPhotoItem,
     GroupGalleryResponse,
@@ -30,12 +31,17 @@ from app.domains.groups.schemas import (
     GroupInviteRotateResponse,
     GroupJoinRequestCreate,
     GroupMemberPublic,
+    GroupNotificationPublic,
+    GroupNotifyRequest,
+    GroupNotifyResponse,
     GroupRequestReviewAction,
     MyGroupSummary,
+    NotificationListResponse,
     OccasionGroupManageResponse,
 )
 from app.models.db_models import (
     FaceDescriptor,
+    GroupNotification,
     Occasion,
     OccasionGroupMember,
     Photo,
@@ -388,6 +394,13 @@ def manage_occasion_group(
 
     filtered.sort(key=lambda r: priority.get(r.status, 9))
 
+    sent_count = (
+        db.scalar(
+            select(func.count(GroupNotification.id)).where(GroupNotification.occasionId == occ.id)
+        )
+        or 0
+    )
+
     return OccasionGroupManageResponse(
         occasionId=occ.id,
         inviteCode=invite_code,
@@ -395,6 +408,10 @@ def manage_occasion_group(
         pendingCount=pending_count,
         approvedCount=approved_count,
         declinedCount=declined_count,
+        notificationAt=to_iso(occ.notificationAt),
+        notificationMessage=occ.notificationMessage,
+        notificationSentAt=to_iso(occ.notificationSentAt),
+        sentNotificationsCount=int(sent_count),
         members=[_serialize_member(r, users_by_id.get(r.userId)) for r in filtered],
     )
 
@@ -473,3 +490,135 @@ def remove_occasion_group_member(
     db.delete(member)
     db.commit()
     return {"removed": True}
+
+
+@router.post("/occasions/{occasion_id}/group/notify", response_model=GroupNotifyResponse)
+def notify_occasion_group_members(
+    occasion_id: str,
+    request: Request,
+    payload: GroupNotifyRequest | None = None,
+    base_url: str | None = Query(default=None, alias="baseUrl"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> GroupNotifyResponse:
+    """Trigger an immediate notification to all approved members in the occasion group."""
+    access = require_occasion_access(occasion_id, current_user, db, owner_only=True)
+    occ = ensure_public_occasion_active(access.occasion)
+    frontend_base = resolve_frontend_base_url(request, base_url)
+    created, notified_names, email_count = send_group_notifications_for_occasion(
+        db=db,
+        occasion=occ,
+        trigger_type="MANUAL",
+        target_base_url=frontend_base,
+        custom_message=payload.message if payload else None,
+    )
+    return GroupNotifyResponse(
+        sentCount=len(created),
+        emailSentCount=email_count,
+        notifiedNames=notified_names,
+        triggeredAt=to_iso(utcnow()) or "",
+    )
+
+
+@router.get("/notifications", response_model=NotificationListResponse)
+def list_my_notifications(
+    limit: int = Query(default=30, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> NotificationListResponse:
+    """Return latest group reminders and updates for the authenticated user."""
+    unread_count = (
+        db.scalar(
+            select(func.count(GroupNotification.id)).where(
+                GroupNotification.userId == current_user.id,
+                GroupNotification.readAt.is_(None),
+            )
+        )
+        or 0
+    )
+    rows = list(
+        db.scalars(
+            select(GroupNotification)
+            .where(GroupNotification.userId == current_user.id)
+            .order_by(GroupNotification.createdAt.desc())
+            .limit(limit)
+        ).all()
+    )
+    occ_ids = list({r.occasionId for r in rows})
+    occs_by_id = (
+        {o.id: o for o in db.scalars(select(Occasion).where(Occasion.id.in_(occ_ids))).all()}
+        if occ_ids
+        else {}
+    )
+
+    items = [
+        GroupNotificationPublic(
+            id=r.id,
+            occasionId=r.occasionId,
+            occasionName=occs_by_id[r.occasionId].name if r.occasionId in occs_by_id else "",
+            title=r.title,
+            message=r.message,
+            triggerType=r.triggerType,
+            emailSent=r.emailSent,
+            targetUrl=f"/groups/{r.occasionId}",
+            readAt=to_iso(r.readAt),
+            createdAt=to_iso(r.createdAt) or "",
+        )
+        for r in rows
+    ]
+    return NotificationListResponse(unreadCount=int(unread_count), notifications=items)
+
+
+@router.patch("/notifications/{notification_id}/read", response_model=GroupNotificationPublic)
+def mark_notification_read(
+    notification_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> GroupNotificationPublic:
+    """Mark one notification as read by the recipient user."""
+    notif = db.scalar(
+        select(GroupNotification).where(
+            GroupNotification.id == notification_id,
+            GroupNotification.userId == current_user.id,
+        )
+    )
+    if notif is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
+    if notif.readAt is None:
+        notif.readAt = utcnow()
+        db.commit()
+        db.refresh(notif)
+    occ = db.get(Occasion, notif.occasionId)
+    return GroupNotificationPublic(
+        id=notif.id,
+        occasionId=notif.occasionId,
+        occasionName=occ.name if occ else "",
+        title=notif.title,
+        message=notif.message,
+        triggerType=notif.triggerType,
+        emailSent=notif.emailSent,
+        targetUrl=f"/groups/{notif.occasionId}",
+        readAt=to_iso(notif.readAt),
+        createdAt=to_iso(notif.createdAt) or "",
+    )
+
+
+@router.post("/notifications/read-all")
+def mark_all_notifications_read(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, int]:
+    """Mark all unread notifications as read for the authenticated user."""
+    unread = list(
+        db.scalars(
+            select(GroupNotification).where(
+                GroupNotification.userId == current_user.id,
+                GroupNotification.readAt.is_(None),
+            )
+        ).all()
+    )
+    now = utcnow()
+    for row in unread:
+        row.readAt = now
+    db.commit()
+    return {"markedRead": len(unread)}

@@ -1,5 +1,13 @@
 import type { PhotoPublic, ServerIndexJobItem, SmartAlbumPublic } from '@snapshare/api-client';
-import { computeExpiryIso, formatBytes, formatEventDate } from '@snapshare/shared';
+import {
+  combineDateAndTimeToIso,
+  computeExpiryIso,
+  formatBytes,
+  formatEventDate,
+  formatEventDateTime,
+  toDateInputValue,
+  toTimeInputValue,
+} from '@snapshare/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
@@ -63,6 +71,7 @@ export default function OccasionDetailPage() {
 
   // Branding & Settings form state
   const [eventDateInput, setEventDateInput] = useState('');
+  const [eventTimeInput, setEventTimeInput] = useState('18:00');
   const [durationDays, setDurationDays] = useState<number | null>(null);
   const [brandName, setBrandName] = useState('');
   const [accentColor, setAccentColor] = useState('#18181b');
@@ -117,7 +126,9 @@ export default function OccasionDetailPage() {
 
   useEffect(() => {
     if (!occasion) return;
-    setEventDateInput(occasion.date.slice(0, 10));
+    const parsedDate = new Date(occasion.date);
+    setEventDateInput(toDateInputValue(parsedDate));
+    setEventTimeInput(toTimeInputValue(parsedDate));
     setDurationDays(occasion.durationDays ?? null);
     setBrandName(occasion.brandName ?? '');
     setAccentColor(occasion.accentColor || '#18181b');
@@ -329,9 +340,16 @@ export default function OccasionDetailPage() {
     setSavingBrand(true);
     setActionError(null);
     try {
-      const dateChanged = Boolean(eventDateInput && eventDateInput !== occasion.date.slice(0, 10));
+      const parsedOccDate = new Date(occasion.date);
+      const initialDateYmd = toDateInputValue(parsedOccDate);
+      const initialTimeHm = toTimeInputValue(parsedOccDate);
+      const dateChanged = Boolean(
+        eventDateInput && (eventDateInput !== initialDateYmd || eventTimeInput !== initialTimeHm)
+      );
       await api.occasions.update(occasion.id, {
-        ...(dateChanged ? { date: new Date(`${eventDateInput}T12:00:00Z`).toISOString() } : {}),
+        ...(dateChanged
+          ? { date: combineDateAndTimeToIso(eventDateInput, eventTimeInput) }
+          : {}),
         durationDays,
         brandName: brandName.trim() || null,
         accentColor,
@@ -429,9 +447,12 @@ export default function OccasionDetailPage() {
 
   const unindexedCount = photos.filter((p) => !p.faceProcessed).length;
   const indexedTotal = photosQuery.data?.indexedCount ?? occasion.faceProcessedCount;
+  const parsedOccDate = new Date(occasion.date);
+  const initialDateYmd = toDateInputValue(parsedOccDate);
+  const initialTimeHm = toTimeInputValue(parsedOccDate);
   const previewBaseIso =
-    eventDateInput && eventDateInput !== occasion.date.slice(0, 10)
-      ? `${eventDateInput}T12:00:00Z`
+    eventDateInput && (eventDateInput !== initialDateYmd || eventTimeInput !== initialTimeHm)
+      ? combineDateAndTimeToIso(eventDateInput, eventTimeInput)
       : occasion.date;
   const previewExpiresIso = computeExpiryIso(previewBaseIso, durationDays);
 
@@ -460,8 +481,9 @@ export default function OccasionDetailPage() {
                 )}
               </div>
               <p className="text-xs text-neutral-500 tabular-nums">
-                {formatEventDate(occasion.date)} · <span className="font-mono">{occasion.role}</span>{' '}
-                · {indexedTotal} of {photos.length} face-indexed
+                {formatEventDateTime(occasion.date)} ·{' '}
+                <span className="font-mono">{occasion.role}</span> · {indexedTotal} of{' '}
+                {photos.length} face-indexed
                 {occasion.expiresAt && (
                   <span className={occasion.isExpired ? 'text-amber-700 font-medium' : ''}>
                     {' '}
@@ -910,7 +932,11 @@ export default function OccasionDetailPage() {
       )}
 
       {activeTab === 'group' && (
-        <OccasionGroupPanel occasionId={occasion.id} isOwner={occasion.isOwner} />
+        <OccasionGroupPanel
+          occasionId={occasion.id}
+          occasionDate={occasion.date}
+          isOwner={occasion.isOwner}
+        />
       )}
 
       {activeTab === 'branding' && (
@@ -1127,6 +1153,19 @@ export default function OccasionDetailPage() {
                     type="date"
                     value={eventDateInput}
                     onChange={(e) => setEventDateInput(e.target.value)}
+                    disabled={!occasion.isOwner}
+                    className="input-field font-mono"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-occ-time" className="label">
+                    Planned Time
+                  </label>
+                  <input
+                    id="edit-occ-time"
+                    type="time"
+                    value={eventTimeInput}
+                    onChange={(e) => setEventTimeInput(e.target.value)}
                     disabled={!occasion.isOwner}
                     className="input-field font-mono"
                   />

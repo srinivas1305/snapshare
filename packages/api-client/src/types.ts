@@ -23,6 +23,9 @@ export interface OccasionSummary {
   durationDays?: number | null;
   expiresAt?: string | null;
   isExpired?: boolean;
+  notificationAt?: string | null;
+  notificationMessage?: string | null;
+  notificationSentAt?: string | null;
   accessCode: string;
   groupInviteCode?: string | null;
   isActive: boolean;
@@ -50,6 +53,8 @@ export interface OccasionCreateInput {
   description?: string | null;
   date: string;
   durationDays?: number | null;
+  notificationAt?: string | null;
+  notificationMessage?: string | null;
   brandName?: string | null;
   accentColor?: string;
   photographerBio?: string | null;
@@ -62,6 +67,8 @@ export interface OccasionUpdateInput {
   description?: string | null;
   date?: string;
   durationDays?: number | null;
+  notificationAt?: string | null;
+  notificationMessage?: string | null;
   isActive?: boolean;
   brandName?: string | null;
   accentColor?: string;
@@ -402,7 +409,36 @@ export interface OccasionGroupManageResponse {
   pendingCount: number;
   approvedCount: number;
   declinedCount: number;
+  notificationAt?: string | null;
+  notificationMessage?: string | null;
+  notificationSentAt?: string | null;
+  sentNotificationsCount?: number;
   members: GroupMemberPublic[];
+}
+
+export interface GroupNotifyResponse {
+  sentCount: number;
+  emailSentCount: number;
+  notifiedNames: string[];
+  triggeredAt: string;
+}
+
+export interface GroupNotificationPublic {
+  id: string;
+  occasionId: string;
+  occasionName: string;
+  title: string;
+  message: string;
+  triggerType: string;
+  emailSent: boolean;
+  targetUrl: string;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationListResponse {
+  unreadCount: number;
+  notifications: GroupNotificationPublic[];
 }
 
 export interface GroupInviteRotateResponse {

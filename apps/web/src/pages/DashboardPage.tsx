@@ -1,7 +1,8 @@
-import { formatEventDate, formatExpiryCountdown } from '@snapshare/shared';
+import { formatEventDate, formatEventDateTime, formatExpiryCountdown } from '@snapshare/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
+  Bell,
   Check,
   Clock,
   Copy,
@@ -105,6 +106,11 @@ export default function DashboardPage() {
     queryFn: () => api.groups.listMine(),
   });
 
+  const notificationsQuery = useQuery({
+    queryKey: ['notifications'],
+    queryFn: () => api.notifications.list(20),
+  });
+
   const respondMutation = useMutation({
     mutationFn: ({ collabId, action }: { collabId: string; action: 'accept' | 'decline' }) =>
       api.collaborations.respond(collabId, action),
@@ -117,6 +123,9 @@ export default function DashboardPage() {
   const pendingInvites = (invitesQuery.data ?? []).filter((inv) => inv.status === 'PENDING');
   const occasions = occasionsQuery.data ?? [];
   const myGroups = myGroupsQuery.data ?? [];
+  const unreadNotifications = (notificationsQuery.data?.notifications ?? []).filter(
+    (n) => !n.readAt
+  );
 
   const totalPhotos = occasions.reduce((sum, occ) => sum + occ.photoCount, 0);
   const totalIndexed = occasions.reduce((sum, occ) => sum + occ.faceProcessedCount, 0);
@@ -149,6 +158,53 @@ export default function DashboardPage() {
           New occasion
         </Link>
       </div>
+
+      {unreadNotifications.length > 0 && (
+        <section className="surface-card border-l-4 border-l-accent p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-display font-semibold text-neutral-900 inline-flex items-center gap-2">
+              <Bell className="w-4 h-4 text-accent" />
+              Event Notifications ({unreadNotifications.length})
+            </h2>
+            <button
+              type="button"
+              onClick={async () => {
+                await api.notifications.markAllRead();
+                await queryClient.invalidateQueries({ queryKey: ['notifications'] });
+              }}
+              className="text-xs font-medium text-neutral-600 hover:text-neutral-900 underline underline-offset-4"
+            >
+              Mark all read
+            </button>
+          </div>
+          <div className="space-y-2">
+            {unreadNotifications.slice(0, 5).map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-3 bg-stone-50 border border-neutral-200/80 rounded-lg px-4 py-2.5 text-xs"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-medium text-neutral-900">{item.title}</p>
+                  <p className="text-neutral-600">{item.message}</p>
+                </div>
+                <Link
+                  to={item.targetUrl}
+                  onClick={() => {
+                    void api.notifications
+                      .markRead(item.id)
+                      .then(() => queryClient.invalidateQueries({ queryKey: ['notifications'] }))
+                      .catch(() => {});
+                  }}
+                  className="btn-secondary text-xs py-1.5 px-3 shrink-0"
+                >
+                  Open group
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {pendingInvites.length > 0 && (
         <section className="border border-amber-200/90 border-l-4 border-l-accent bg-amber-50/40 rounded-xl p-5 space-y-3">
@@ -310,7 +366,7 @@ export default function DashboardPage() {
                               {occ.name}
                             </Link>
                             <p className="text-xs text-neutral-500 tabular-nums">
-                              {formatEventDate(occ.date)}
+                              {formatEventDateTime(occ.date)}
                               {occ.expiresAt && (
                                 <span className={occ.isExpired ? 'text-amber-700' : 'text-neutral-400'}>
                                   {' '}
@@ -484,7 +540,7 @@ export default function DashboardPage() {
                               {grp.occasionName}
                             </Link>
                             <p className="text-xs text-neutral-500 tabular-nums">
-                              {formatEventDate(grp.occasionDate)} · Host: {grp.ownerName}
+                              {formatEventDateTime(grp.occasionDate)} · Host: {grp.ownerName}
                             </p>
                           </div>
                         </div>

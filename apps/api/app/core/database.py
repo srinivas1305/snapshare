@@ -71,6 +71,20 @@ def ensure_phase3_schema(target_engine) -> bool:
                 text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "expiresAt" TIMESTAMPTZ;')
             )
             conn.execute(
+                text(
+                    'ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "notificationAt" TIMESTAMPTZ;'
+                )
+            )
+            conn.execute(
+                text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "notificationMessage" TEXT;')
+            )
+            conn.execute(
+                text(
+                    'ALTER TABLE "Occasion" '
+                    'ADD COLUMN IF NOT EXISTS "notificationSentAt" TIMESTAMPTZ;'
+                )
+            )
+            conn.execute(
                 text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "groupInviteCode" TEXT;')
             )
             conn.execute(
@@ -112,6 +126,14 @@ def ensure_phase3_schema(target_engine) -> bool:
                 conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "durationDays" INTEGER;'))
             if "expiresAt" not in occ_cols:
                 conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "expiresAt" DATETIME;'))
+            if "notificationAt" not in occ_cols:
+                conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "notificationAt" DATETIME;'))
+            if "notificationMessage" not in occ_cols:
+                conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "notificationMessage" TEXT;'))
+            if "notificationSentAt" not in occ_cols:
+                conn.execute(
+                    text('ALTER TABLE "Occasion" ADD COLUMN "notificationSentAt" DATETIME;')
+                )
             if "groupInviteCode" not in occ_cols:
                 conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "groupInviteCode" TEXT;'))
             conn.execute(

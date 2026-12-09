@@ -16,6 +16,7 @@ from app.domains.faces import router as faces_router
 from app.domains.faces.jobs import face_index_queue
 from app.domains.gallery import router as gallery_router
 from app.domains.groups import router as groups_router
+from app.domains.groups.notifications import notification_scheduler
 from app.domains.occasions import router as occasions_router
 from app.domains.photos import router as photos_router
 from app.models import db_models  # noqa: F401  # Ensure all tables are registered
@@ -25,7 +26,9 @@ from app.models import db_models  # noqa: F401  # Ensure all tables are register
 async def lifespan(application: FastAPI):
     """Initialize schema tables, pgvector extension, and shutdown worker queue."""
     application.state.pgvector_ready = ensure_phase3_schema(engine)
+    notification_scheduler.start()
     yield
+    notification_scheduler.shutdown()
     face_index_queue.shutdown()
 
 
