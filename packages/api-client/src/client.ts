@@ -24,6 +24,9 @@ import type {
   GroupNotificationPreferenceResponse,
   GroupNotificationPublic,
   GroupNotifyResponse,
+  LocationResolveLinkResponse,
+  LocationSuggestion,
+  LocationSuggestOptions,
   LocationSuggestResponse,
   MyGroupSummary,
   NotificationListResponse,
@@ -237,10 +240,43 @@ export class SnapShareApiClient {
   };
 
   readonly locations = {
-    suggest: (query: string, limit = 6): Promise<LocationSuggestResponse> =>
-      this.request<LocationSuggestResponse>(
-        `/locations/suggest?q=${encodeURIComponent(query)}&limit=${limit}`
-      ),
+    suggest: (
+      query: string,
+      limitOrOptions: number | LocationSuggestOptions = 6
+    ): Promise<LocationSuggestResponse> => {
+      const opts: LocationSuggestOptions =
+        typeof limitOrOptions === 'number' ? { limit: limitOrOptions } : limitOrOptions;
+      const params = new URLSearchParams({
+        q: query,
+        limit: String(opts.limit ?? 6),
+      });
+      if (typeof opts.lat === 'number' && typeof opts.lng === 'number') {
+        params.set('lat', opts.lat.toFixed(6));
+        params.set('lng', opts.lng.toFixed(6));
+      }
+      if (opts.countryCode && opts.countryCode.trim().length === 2) {
+        params.set('countryCode', opts.countryCode.trim().toLowerCase());
+      }
+      if (opts.lang && opts.lang.trim()) {
+        params.set('lang', opts.lang.trim());
+      }
+      return this.request<LocationSuggestResponse>(`/locations/suggest?${params.toString()}`);
+    },
+
+    reverse: (lat: number, lng: number, lang = 'en'): Promise<LocationSuggestion> => {
+      const params = new URLSearchParams({
+        lat: lat.toFixed(6),
+        lng: lng.toFixed(6),
+        lang,
+      });
+      return this.request<LocationSuggestion>(`/locations/reverse?${params.toString()}`);
+    },
+
+    resolveLink: (urlOrCoords: string, lang = 'en'): Promise<LocationResolveLinkResponse> =>
+      this.request<LocationResolveLinkResponse>('/locations/resolve-link', {
+        method: 'POST',
+        ...this.jsonBody({ urlOrCoords, lang }),
+      }),
   };
 
   readonly occasions = {

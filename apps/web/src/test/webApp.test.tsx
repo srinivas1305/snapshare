@@ -1089,4 +1089,63 @@ describe('Phase 2 React web UI', () => {
     getSpy.mockRestore();
     eventSpy.mockRestore();
   });
+
+  it('resolves pasted Google Maps share links and lets hosts drop a pin on interactive map picker', async () => {
+    const resolveSpy = vi.spyOn(api.locations, 'resolveLink').mockResolvedValue({
+      resolvedFrom: 'google_maps_url',
+      suggestion: {
+        name: 'Sandhya Convention',
+        address: 'Gachibowli Circle, Hyderabad, Telangana',
+        lat: 17.44229,
+        lng: 78.34887,
+        placeId: null,
+        mapsUrl: 'https://www.google.com/maps/search/?api=1&query=17.442290,78.348870',
+        source: 'openstreetmap',
+      },
+    });
+    const reverseSpy = vi.spyOn(api.locations, 'reverse').mockResolvedValue({
+      name: 'Jubilee Enclave Road',
+      address: 'Jubilee Enclave, Madhapur, Hyderabad, Telangana',
+      lat: 17.45,
+      lng: 78.38,
+      placeId: null,
+      mapsUrl: 'https://www.google.com/maps/search/?api=1&query=17.450000,78.380000',
+      source: 'openstreetmap',
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/occasions/new" element={<NewOccasionPage />} />
+      </Routes>,
+      '/occasions/new'
+    );
+
+    const venueInput = screen.getByLabelText('Venue Location (optional)') as HTMLInputElement;
+    fireEvent.change(venueInput, {
+      target: { value: 'https://maps.app.goo.gl/SandhyaShort123' },
+    });
+
+    await waitFor(() =>
+      expect(resolveSpy).toHaveBeenCalledWith('https://maps.app.goo.gl/SandhyaShort123')
+    );
+    await waitFor(() => expect(venueInput.value).toBe('Sandhya Convention'));
+    expect(screen.getByText('Pinned exact location from link')).toBeInTheDocument();
+
+    // Open interactive "Pick on map" modal, click canvas to drop pin, and confirm
+    fireEvent.click(screen.getByRole('button', { name: /Pick on map/i }));
+    expect(await screen.findByRole('dialog', { name: 'Pin venue location on map' })).toBeInTheDocument();
+
+    const canvas = screen.getByTestId('interactive-map-canvas');
+    fireEvent.mouseDown(canvas, { button: 0, clientX: 120, clientY: 90 });
+    fireEvent.mouseUp(canvas, { button: 0, clientX: 120, clientY: 90 });
+
+    await waitFor(() => expect(reverseSpy).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: /Use this pinned location/i }));
+
+    expect(screen.queryByRole('dialog', { name: 'Pin venue location on map' })).not.toBeInTheDocument();
+    expect(screen.getByText('Venue coordinates pinned from map')).toBeInTheDocument();
+
+    resolveSpy.mockRestore();
+    reverseSpy.mockRestore();
+  });
 });

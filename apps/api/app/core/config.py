@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     resend_api_key: str = ""
     email_from: str = "SnapShare <onboarding@resend.dev>"
     google_maps_api_key: str = ""
+    geoapify_api_key: str = ""
+    locationiq_api_key: str = ""
 
     # Phase 3: Server-Side Face AI & Background Indexing
     model_cache_dir: str = str(API_ROOT / "models_cache")

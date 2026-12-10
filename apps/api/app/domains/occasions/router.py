@@ -38,9 +38,14 @@ from app.core.deps import (
 from app.core.security import create_studio_media_token, generate_access_code
 from app.core.storage import storage
 from app.domains.occasions.locations import (
+    LocationResolveLinkRequest,
+    LocationResolveLinkResponse,
+    LocationSuggestion,
     LocationSuggestResponse,
     build_google_maps_url,
-    search_location_suggestions,
+    resolve_location_link_or_coords,
+    reverse_geocode_location,
+    search_location_suggestions_with_meta,
 )
 from app.domains.occasions.schemas import (
     CollaborationActionRequest,
@@ -165,13 +170,46 @@ def _unique_access_code(db: Session) -> str:
 
 @router.get("/locations/suggest", response_model=LocationSuggestResponse)
 def suggest_venue_locations(
-    q: str = Query(min_length=2, max_length=200),
+    q: str = Query(min_length=2, max_length=500),
     limit: int = Query(default=6, ge=1, le=10),
+    lat: float | None = Query(default=None, ge=-90.0, le=90.0),
+    lng: float | None = Query(default=None, ge=-180.0, le=180.0),
+    countryCode: str | None = Query(default=None, min_length=2, max_length=2),
+    lang: str = Query(default="en", min_length=2, max_length=16),
     current_user: User = Depends(get_current_user),
 ) -> LocationSuggestResponse:
-    """Return venue and address autocomplete suggestions with Google Maps links."""
+    """Return ranked, location-biased venue and address suggestions with Google Maps links."""
     _ = current_user
-    return LocationSuggestResponse(suggestions=search_location_suggestions(q, limit=limit))
+    return search_location_suggestions_with_meta(
+        q,
+        limit=limit,
+        lat=lat,
+        lng=lng,
+        country_code=countryCode,
+        lang=lang,
+    )
+
+
+@router.get("/locations/reverse", response_model=LocationSuggestion)
+def reverse_venue_location(
+    lat: float = Query(ge=-90.0, le=90.0),
+    lng: float = Query(ge=-180.0, le=180.0),
+    lang: str = Query(default="en", min_length=2, max_length=16),
+    current_user: User = Depends(get_current_user),
+) -> LocationSuggestion:
+    """Resolve map pin coordinates into a formatted venue street address."""
+    _ = current_user
+    return reverse_geocode_location(lat, lng, lang=lang)
+
+
+@router.post("/locations/resolve-link", response_model=LocationResolveLinkResponse)
+def resolve_venue_link(
+    payload: LocationResolveLinkRequest,
+    current_user: User = Depends(get_current_user),
+) -> LocationResolveLinkResponse:
+    """Resolve pasted Google/Apple/OSM Maps URLs or coordinates into a pinned venue."""
+    _ = current_user
+    return resolve_location_link_or_coords(payload.urlOrCoords, lang=payload.lang)
 
 
 @router.get("/occasions", response_model=list[OccasionSummary])

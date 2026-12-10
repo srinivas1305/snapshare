@@ -23,10 +23,26 @@ export interface LocationSuggestion {
   placeId: string | null;
   mapsUrl: string;
   source: string;
+  category?: string | null;
+  distanceKm?: number | null;
+}
+
+export interface LocationSuggestOptions {
+  limit?: number;
+  lat?: number | null;
+  lng?: number | null;
+  countryCode?: string | null;
+  lang?: string;
 }
 
 export interface LocationSuggestResponse {
+  provider?: string;
   suggestions: LocationSuggestion[];
+}
+
+export interface LocationResolveLinkResponse {
+  suggestion: LocationSuggestion | null;
+  resolvedFrom: string;
 }
 
 export interface OccasionSummary {

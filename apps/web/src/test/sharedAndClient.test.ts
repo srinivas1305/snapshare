@@ -333,12 +333,45 @@ describe('@snapshare/api-client auth refresh & requests', () => {
     expect(removed.deleted).toBe(true);
   });
 
-  it('queries backend location suggestions endpoint cleanly', async () => {
+  it('queries backend location suggestions, reverse geocode, and link resolver endpoints cleanly', async () => {
     const storage = new MemoryTokenStorage();
     await storage.setTokens({ accessToken: 'tok-loc', refreshToken: 'ref-loc' });
-    const mockFetch = vi.fn(async () =>
-      new Response(
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/locations/reverse')) {
+        return new Response(
+          JSON.stringify({
+            name: 'Gachibowli Road',
+            address: 'Gachibowli Circle, Hyderabad, India',
+            lat: 17.44229,
+            lng: 78.34887,
+            placeId: null,
+            mapsUrl: 'https://www.google.com/maps/search/?api=1&query=17.442290,78.348870',
+            source: 'openstreetmap',
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/locations/resolve-link')) {
+        return new Response(
+          JSON.stringify({
+            resolvedFrom: 'google_maps_url',
+            suggestion: {
+              name: 'Sandhya Convention',
+              address: 'Gachibowli Circle, Hyderabad, India',
+              lat: 17.44229,
+              lng: 78.34887,
+              placeId: null,
+              mapsUrl: 'https://www.google.com/maps/search/?api=1&query=17.442290,78.348870',
+              source: 'openstreetmap',
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(
         JSON.stringify({
+          provider: 'openstreetmap',
           suggestions: [
             {
               name: 'Taj Falaknuma Palace',
@@ -348,22 +381,36 @@ describe('@snapshare/api-client auth refresh & requests', () => {
               placeId: null,
               mapsUrl: 'https://www.google.com/maps/search/?api=1&query=17.331300,78.467500',
               source: 'openstreetmap',
+              category: 'Hotel',
+              distanceKm: 5.2,
             },
           ],
         }),
         { status: 200 }
-      )
-    );
+      );
+    });
     const client = new SnapShareApiClient({
       baseUrl: 'https://api.example.com',
       tokenStorage: storage,
       fetchImpl: mockFetch as typeof fetch,
     });
-    const res = await client.locations.suggest('Taj', 6);
+    const res = await client.locations.suggest('Taj', { limit: 6, lat: 17.385, lng: 78.4867, countryCode: 'IN' });
     expect(res.suggestions[0].name).toBe('Taj Falaknuma Palace');
+    expect(res.suggestions[0].category).toBe('Hotel');
     expect(mockFetch).toHaveBeenCalledWith(
-      'https://api.example.com/api/v1/locations/suggest?q=Taj&limit=6',
+      'https://api.example.com/api/v1/locations/suggest?q=Taj&limit=6&lat=17.385000&lng=78.486700&countryCode=in',
       expect.anything()
     );
+
+    const rev = await client.locations.reverse(17.44229, 78.34887);
+    expect(rev.address).toContain('Gachibowli');
+    expect(mockFetch).toHaveBeenCalledWith(
+      'https://api.example.com/api/v1/locations/reverse?lat=17.442290&lng=78.348870&lang=en',
+      expect.anything()
+    );
+
+    const linkRes = await client.locations.resolveLink('https://maps.app.goo.gl/Test123');
+    expect(linkRes.resolvedFrom).toBe('google_maps_url');
+    expect(linkRes.suggestion?.name).toBe('Sandhya Convention');
   });
 });

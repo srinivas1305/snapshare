@@ -430,48 +430,85 @@ def test_venue_location_suggestions_google_and_osm_maps_links(client, monkeypatc
     assert client.get("/api/v1/locations/suggest", params={"q": "Taj"}).status_code == 401
 
     class FakeHttpResponse:
-        def __init__(self, payload: dict) -> None:
-            self.status_code = 200
+        def __init__(
+            self, payload: dict | list, status_code: int = 200, headers: dict | None = None
+        ) -> None:
+            self.status_code = status_code
             self._payload = payload
+            self.headers = headers or {}
 
-        def json(self) -> dict:
+        def json(self) -> dict | list:
             return self._payload
 
     def fake_osm_get(url: str, **kwargs):
-        assert "photon.komoot.io" in url
-        return FakeHttpResponse(
-            {
-                "features": [
-                    {
-                        "geometry": {"coordinates": [78.4675, 17.3313]},
-                        "properties": {
-                            "name": "Taj Falaknuma Palace",
-                            "street": "Engine Bowli",
-                            "city": "Hyderabad",
-                            "state": "Telangana",
-                            "country": "India",
+        if "photon.komoot.io/api" in url:
+            return FakeHttpResponse(
+                {
+                    "features": [
+                        {
+                            "geometry": {"coordinates": [13.405, 52.52]},
+                            "properties": {
+                                "name": "Taj Street",
+                                "osm_key": "highway",
+                                "osm_value": "residential",
+                                "city": "Berlin",
+                                "country": "Germany",
+                                "countrycode": "DE",
+                            },
                         },
+                        {
+                            "geometry": {"coordinates": [78.4675, 17.3313]},
+                            "properties": {
+                                "name": "Taj Falaknuma Palace",
+                                "osm_key": "tourism",
+                                "osm_value": "hotel",
+                                "street": "Engine Bowli",
+                                "city": "Hyderabad",
+                                "state": "Telangana",
+                                "country": "India",
+                                "countrycode": "IN",
+                            },
+                        },
+                    ]
+                }
+            )
+        if "nominatim.openstreetmap.org/search" in url:
+            return FakeHttpResponse(
+                [
+                    {
+                        "lat": "17.44220",
+                        "lon": "78.34890",
+                        "name": "Sandhya Convention",
+                        "display_name": (
+                            "Sandhya Convention, Gachibowli, Hyderabad, Telangana, India"
+                        ),
+                        "category": "amenity",
+                        "type": "events_venue",
+                        "address": {"country_code": "in"},
                     }
                 ]
-            }
-        )
+            )
+        return FakeHttpResponse({}, status_code=404)
 
     monkeypatch.setattr("app.domains.occasions.locations.httpx.get", fake_osm_get)
     osm_res = client.get(
         "/api/v1/locations/suggest",
-        params={"q": "Taj Falaknuma"},
+        params={"q": "Taj Falaknuma", "lat": 17.385, "lng": 78.4867, "countryCode": "in"},
         headers=owner_headers,
     )
     assert osm_res.status_code == 200
+    assert osm_res.json()["provider"] == "openstreetmap"
     items = osm_res.json()["suggestions"]
-    assert len(items) == 1
+    assert len(items) >= 2
     assert items[0]["name"] == "Taj Falaknuma Palace"
     assert items[0]["source"] == "openstreetmap"
+    assert items[0]["category"] == "Hotel"
+    assert isinstance(items[0]["distanceKm"], float) and items[0]["distanceKm"] < 15.0
     assert (
         items[0]["mapsUrl"] == "https://www.google.com/maps/search/?api=1&query=17.331300,78.467500"
     )
 
-    # Google Places mode when GOOGLE_MAPS_API_KEY is configured
+    # Google Places mode when GOOGLE_MAPS_API_KEY is configured (legacy fallback)
     clear_location_cache()
     monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "test_google_maps_key")
     get_settings.cache_clear()
@@ -492,6 +529,10 @@ def test_venue_location_suggestions_google_and_osm_maps_links(client, monkeypatc
             }
         )
 
+    def fake_google_post_fail(url: str, **kwargs):
+        return FakeHttpResponse({"error": {"code": 403}}, status_code=403)
+
+    monkeypatch.setattr("app.domains.occasions.locations.httpx.post", fake_google_post_fail)
     monkeypatch.setattr("app.domains.occasions.locations.httpx.get", fake_google_get)
     try:
         google_res = client.get(
@@ -501,9 +542,43 @@ def test_venue_location_suggestions_google_and_osm_maps_links(client, monkeypatc
         )
         assert google_res.status_code == 200
         g_items = google_res.json()["suggestions"]
+        assert google_res.json()["provider"] == "google_places"
         assert g_items[0]["source"] == "google_places"
         assert g_items[0]["placeId"] == "ChIJ_test_place_123"
         assert "query_place_id=ChIJ_test_place_123" in g_items[0]["mapsUrl"]
+
+        # Google Places (New) API POST searchText when enabled
+        clear_location_cache()
+
+        def fake_google_post_ok(url: str, **kwargs):
+            assert "places.googleapis.com/v1/places:searchText" in url
+            assert kwargs["headers"]["X-Goog-Api-Key"] == "test_google_maps_key"
+            assert kwargs["json"]["locationBias"]["circle"]["center"]["latitude"] == 17.385
+            return FakeHttpResponse(
+                {
+                    "places": [
+                        {
+                            "id": "ChIJ_new_place_999",
+                            "displayName": {"text": "JRC Conventions & Trade Fairs"},
+                            "formattedAddress": "Jubilee Hills, Hyderabad, Telangana",
+                            "location": {"latitude": 17.4201, "longitude": 78.4125},
+                            "primaryTypeDisplayName": {"text": "Convention Center"},
+                        }
+                    ]
+                }
+            )
+
+        monkeypatch.setattr("app.domains.occasions.locations.httpx.post", fake_google_post_ok)
+        new_google_res = client.get(
+            "/api/v1/locations/suggest",
+            params={"q": "JRC Convention", "lat": 17.385, "lng": 78.4867, "countryCode": "IN"},
+            headers=owner_headers,
+        )
+        assert new_google_res.status_code == 200
+        ng_item = new_google_res.json()["suggestions"][0]
+        assert ng_item["name"] == "JRC Conventions & Trade Fairs"
+        assert ng_item["placeId"] == "ChIJ_new_place_999"
+        assert ng_item["category"] == "Convention Center"
     finally:
         get_settings.cache_clear()
         clear_location_cache()
@@ -573,3 +648,113 @@ def test_venue_location_suggestions_google_and_osm_maps_links(client, monkeypatc
         updated["venueMapUrl"]
         == "https://www.google.com/maps/search/?api=1&query=Banjara+Lawn%2C+Road+No+12%2C+Hyderabad"
     )
+
+
+def test_location_reverse_and_google_maps_link_resolver(client, monkeypatch) -> None:
+    from app.domains.occasions.locations import clear_location_cache
+
+    clear_location_cache()
+    owner_headers, _ = register_and_auth_headers(client, "Pin Host", "pinhost@snap.io")
+
+    # Unauthenticated calls blocked
+    assert (
+        client.get("/api/v1/locations/reverse", params={"lat": 17.44, "lng": 78.34}).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/v1/locations/resolve-link",
+            json={"urlOrCoords": "17.44, 78.34"},
+        ).status_code
+        == 401
+    )
+
+    class FakeHttpResponse:
+        def __init__(
+            self, payload: dict, status_code: int = 200, headers: dict | None = None
+        ) -> None:
+            self.status_code = status_code
+            self._payload = payload
+            self.headers = headers or {}
+
+        def json(self) -> dict:
+            return self._payload
+
+    def fake_reverse_and_redirect(url: str, **kwargs):
+        if "maps.app.goo.gl" in url:
+            return FakeHttpResponse(
+                {},
+                status_code=302,
+                headers={
+                    "location": (
+                        "https://www.google.com/maps/place/Sandhya+Convention/@17.440000,78.340000,17z"
+                        "/data=!3m1!4b1!8m2!3d17.442290!4d78.348870"
+                    )
+                },
+            )
+        if "nominatim.openstreetmap.org/reverse" in url:
+            return FakeHttpResponse(
+                {
+                    "name": "Gachibowli Road",
+                    "display_name": "Gachibowli Circle, Hyderabad, Telangana 500032, India",
+                    "category": "highway",
+                    "type": "primary",
+                    "address": {"country_code": "in"},
+                }
+            )
+        raise AssertionError(f"Unexpected upstream call (SSRF guard check): {url}")
+
+    monkeypatch.setattr("app.domains.occasions.locations.httpx.get", fake_reverse_and_redirect)
+
+    # 1. Reverse geocode coordinates
+    rev = client.get(
+        "/api/v1/locations/reverse",
+        params={"lat": 17.44229, "lng": 78.34887},
+        headers=owner_headers,
+    )
+    assert rev.status_code == 200
+    assert rev.json()["lat"] == 17.44229
+    assert "Gachibowli Circle" in rev.json()["address"]
+
+    # 2. Resolve direct coordinate paste
+    coords_res = client.post(
+        "/api/v1/locations/resolve-link",
+        headers=owner_headers,
+        json={"urlOrCoords": "17.44229, 78.34887"},
+    )
+    assert coords_res.status_code == 200
+    assert coords_res.json()["resolvedFrom"] == "coordinates"
+    assert coords_res.json()["suggestion"]["lat"] == 17.44229
+
+    # 3. Resolve short maps.app.goo.gl link and prefer !3d/!4d pin over @ viewport center
+    short_res = client.post(
+        "/api/v1/locations/resolve-link",
+        headers=owner_headers,
+        json={"urlOrCoords": "https://maps.app.goo.gl/SandhyaShort123"},
+    )
+    assert short_res.status_code == 200
+    body = short_res.json()
+    assert body["resolvedFrom"] == "google_maps_url"
+    assert body["suggestion"]["name"] == "Sandhya Convention"
+    assert body["suggestion"]["lat"] == 17.44229
+    assert body["suggestion"]["lng"] == 78.34887
+    assert "Gachibowli Circle" in body["suggestion"]["address"]
+
+    # 4. Suggest endpoint also auto-resolves pasted Google Maps URLs
+    suggest_link = client.get(
+        "/api/v1/locations/suggest",
+        params={"q": "https://maps.app.goo.gl/SandhyaShort123"},
+        headers=owner_headers,
+    )
+    assert suggest_link.status_code == 200
+    assert suggest_link.json()["suggestions"][0]["name"] == "Sandhya Convention"
+
+    # 5. SSRF protection blocks internal / non-Maps hosts without calling httpx.get
+    ssrf_res = client.post(
+        "/api/v1/locations/resolve-link",
+        headers=owner_headers,
+        json={"urlOrCoords": "http://127.0.0.1:8080/internal-admin"},
+    )
+    assert ssrf_res.status_code == 200
+    assert ssrf_res.json()["resolvedFrom"] == "none"
+    assert ssrf_res.json()["suggestion"] is None
