@@ -21,6 +21,7 @@
 | **Email & WhatsApp Photo Delivery Packs** | Done (Resend + wa.me) | Phase 1 (`/deliver`) | Phase 2 (`DeliveryPanel` + `DeliveryPackPage`) | Native Share Sheet (Phase 4) |
 | **Multi-Photographer Collaboration** | Done (`OWNER` / `EDITOR`) | Phase 1 | Phase 2 | Planned (Phase 4) |
 | **Engagement Analytics Dashboard** | Done | Phase 1 (`/analytics`) | Phase 2 (`AnalyticsPanel`) | Planned (Phase 4) |
+| **Host UPI Money Gifting** | — | Planned ([UPI Gift RFC](./UPI_GIFT_PAYMENTS_RFC.md)) | Planned ([UPI Gift RFC](./UPI_GIFT_PAYMENTS_RFC.md)) | Planned (Future) |
 
 ---
 

@@ -23,6 +23,7 @@ Event photo delivery platform for photographers and guests. Photographers upload
 - [docs/PHASE_3_SERVER_FACE_AI.md](./docs/PHASE_3_SERVER_FACE_AI.md) — Phase 3 server-side InsightFace ONNX engine, `pgvector` HNSW index, background indexing worker queue, and live SSE progress.
 - [docs/DEPLOYMENT_V2.md](./docs/DEPLOYMENT_V2.md) — Deploying `feat/v2-restructure` (`apps/api` + `apps/web`) to Render, Railway, Vercel, Neon, and Cloudflare R2.
 - [docs/FEATURES_SPEC.md](./docs/FEATURES_SPEC.md) — Cross-platform feature matrix and security/privacy invariants.
+- [docs/UPI_GIFT_PAYMENTS_RFC.md](./docs/UPI_GIFT_PAYMENTS_RFC.md) — Planned specification & 7-layer security architecture for host UPI money gifting (deferred for future implementation).
 - [IMPLEMENTATION.md](./IMPLEMENTATION.md) — Legacy Next.js 14 architecture, design system, Prisma models, and API reference.
 - [DEPLOYMENT.md](./DEPLOYMENT.md) — Step-by-step Vercel, Neon PostgreSQL, and Cloudflare R2 setup.
 
