@@ -12,6 +12,7 @@ import {
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
+import VenueLocationCard from '@/components/VenueLocationCard';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
 
@@ -123,6 +124,16 @@ export default function JoinGroupPage() {
           {invite.description && (
             <p className="text-xs text-neutral-600 leading-relaxed">{invite.description}</p>
           )}
+
+          <VenueLocationCard
+            venueName={invite.venueName}
+            venueAddress={invite.venueAddress}
+            venueLat={invite.venueLat}
+            venueLng={invite.venueLng}
+            venuePlaceId={invite.venuePlaceId}
+            venueMapUrl={invite.venueMapUrl}
+            variant="card"
+          />
 
           {invite.isExpired ? (
             <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 flex items-start gap-3 text-xs text-amber-900">

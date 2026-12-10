@@ -49,9 +49,10 @@ class Settings(BaseSettings):
     s3_endpoint: str = ""
     s3_force_path_style: bool = True
 
-    # Delivery (Resend)
+    # Delivery (Resend) & Maps
     resend_api_key: str = ""
     email_from: str = "SnapShare <onboarding@resend.dev>"
+    google_maps_api_key: str = ""
 
     # Phase 3: Server-Side Face AI & Background Indexing
     model_cache_dir: str = str(API_ROOT / "models_cache")

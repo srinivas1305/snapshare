@@ -39,6 +39,7 @@ from app.domains.gallery.schemas import (
     GalleryPhotoItem,
     GalleryResponse,
 )
+from app.domains.occasions.locations import build_google_maps_url
 from app.domains.photos.reactions import (
     PhotoReactionSummary,
     build_reaction_summaries,
@@ -118,6 +119,18 @@ def get_public_gallery(
         id=occ.id,
         name=occ.name,
         description=occ.description,
+        venueName=occ.venueName,
+        venueAddress=occ.venueAddress,
+        venueLat=occ.venueLat,
+        venueLng=occ.venueLng,
+        venuePlaceId=occ.venuePlaceId,
+        venueMapUrl=build_google_maps_url(
+            venue_name=occ.venueName,
+            venue_address=occ.venueAddress,
+            lat=occ.venueLat,
+            lng=occ.venueLng,
+            place_id=occ.venuePlaceId,
+        ),
         date=to_iso(occ.date) or "",
         durationDays=occ.durationDays,
         expiresAt=to_iso(resolved_expires_at(occ)),

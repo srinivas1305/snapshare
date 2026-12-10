@@ -33,6 +33,12 @@ class GroupInvitePreviewResponse(BaseModel):
     occasionId: str
     name: str
     description: str | None
+    venueName: str | None = None
+    venueAddress: str | None = None
+    venueLat: float | None = None
+    venueLng: float | None = None
+    venuePlaceId: str | None = None
+    venueMapUrl: str | None = None
     date: str
     expiresAt: str | None = None
     isExpired: bool = False
@@ -111,6 +117,9 @@ class MyGroupSummary(BaseModel):
     membershipId: str
     occasionId: str
     occasionName: str
+    venueName: str | None = None
+    venueAddress: str | None = None
+    venueMapUrl: str | None = None
     occasionDate: str
     expiresAt: str | None = None
     isExpired: bool = False
@@ -145,6 +154,12 @@ class GroupGalleryResponse(BaseModel):
     id: str
     name: str
     description: str | None
+    venueName: str | None = None
+    venueAddress: str | None = None
+    venueLat: float | None = None
+    venueLng: float | None = None
+    venuePlaceId: str | None = None
+    venueMapUrl: str | None = None
     date: str
     expiresAt: str | None = None
     isExpired: bool = False

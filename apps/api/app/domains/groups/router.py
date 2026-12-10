@@ -51,6 +51,7 @@ from app.domains.groups.schemas import (
     NotificationListResponse,
     OccasionGroupManageResponse,
 )
+from app.domains.occasions.locations import build_google_maps_url
 from app.domains.photos.reaction_schemas import PhotoReactionSummary
 from app.domains.photos.reactions import build_reaction_summaries
 from app.models.db_models import (
@@ -140,6 +141,18 @@ def get_group_invite_preview(
         occasionId=occ.id,
         name=occ.name,
         description=occ.description,
+        venueName=occ.venueName,
+        venueAddress=occ.venueAddress,
+        venueLat=occ.venueLat,
+        venueLng=occ.venueLng,
+        venuePlaceId=occ.venuePlaceId,
+        venueMapUrl=build_google_maps_url(
+            venue_name=occ.venueName,
+            venue_address=occ.venueAddress,
+            lat=occ.venueLat,
+            lng=occ.venueLng,
+            place_id=occ.venuePlaceId,
+        ),
         date=to_iso(occ.date) or "",
         expiresAt=to_iso(resolved_expires_at(occ)),
         isExpired=is_occasion_expired(occ),
@@ -257,6 +270,15 @@ def list_my_groups(
                 membershipId=row.id,
                 occasionId=occ.id,
                 occasionName=occ.name,
+                venueName=occ.venueName,
+                venueAddress=occ.venueAddress,
+                venueMapUrl=build_google_maps_url(
+                    venue_name=occ.venueName,
+                    venue_address=occ.venueAddress,
+                    lat=occ.venueLat,
+                    lng=occ.venueLng,
+                    place_id=occ.venuePlaceId,
+                ),
                 occasionDate=to_iso(occ.date) or "",
                 expiresAt=to_iso(resolved_expires_at(occ)),
                 isExpired=expired,
@@ -418,6 +440,18 @@ def get_group_gallery(
         id=occ.id,
         name=occ.name,
         description=occ.description,
+        venueName=occ.venueName,
+        venueAddress=occ.venueAddress,
+        venueLat=occ.venueLat,
+        venueLng=occ.venueLng,
+        venuePlaceId=occ.venuePlaceId,
+        venueMapUrl=build_google_maps_url(
+            venue_name=occ.venueName,
+            venue_address=occ.venueAddress,
+            lat=occ.venueLat,
+            lng=occ.venueLng,
+            place_id=occ.venuePlaceId,
+        ),
         date=to_iso(occ.date) or "",
         expiresAt=to_iso(resolved_expires_at(occ)),
         isExpired=is_occasion_expired(occ),

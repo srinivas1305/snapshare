@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
 import FaceScanSection from '@/components/FaceScanSection';
+import VenueLocationCard from '@/components/VenueLocationCard';
 import { api } from '@/lib/api';
 
 export default function GuestGalleryPage() {
@@ -134,6 +135,19 @@ export default function GuestGalleryPage() {
             )}
           </div>
         </div>
+        {(gallery.venueName || gallery.venueAddress) && (
+          <div className="px-5 sm:px-6 pb-5">
+            <VenueLocationCard
+              venueName={gallery.venueName}
+              venueAddress={gallery.venueAddress}
+              venueLat={gallery.venueLat}
+              venueLng={gallery.venueLng}
+              venuePlaceId={gallery.venuePlaceId}
+              venueMapUrl={gallery.venueMapUrl}
+              variant="card"
+            />
+          </div>
+        )}
       </header>
 
       {shareToast && (

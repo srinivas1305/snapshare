@@ -149,12 +149,13 @@ def send_group_notifications_for_occasion(
         if trigger_type == "SCHEDULED"
         else f"{occasion.name} · Group Update"
     )
+    venue_suffix = f" at {occasion.venueName.strip()}" if occasion.venueName else ""
     body_message = (
         (custom_message or "").strip()
         or (occasion.notificationMessage or "").strip()
         or (
-            f"{occasion.name} is happening today! Open the group gallery to browse "
-            "all event photos or scan a selfie to find yours."
+            f"{occasion.name} is happening today{venue_suffix}! Open the group gallery to "
+            "browse all event photos or scan a selfie to find yours."
         )
     )
     target_url = f"{target_base_url.rstrip('/')}/groups/{occasion.id}"

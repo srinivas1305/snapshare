@@ -959,4 +959,134 @@ describe('Phase 2 React web UI', () => {
     matchSpy.mockRestore();
     reactionSpy.mockRestore();
   });
+
+  it('suggests venue locations during occasion creation and shows Google Maps link on GuestGalleryPage', async () => {
+    const suggestSpy = vi.spyOn(api.locations, 'suggest').mockResolvedValue({
+      suggestions: [
+        {
+          name: 'Taj Falaknuma Palace',
+          address: 'Engine Bowli, Hyderabad, Telangana',
+          lat: 17.3313,
+          lng: 78.4675,
+          placeId: 'place_taj_1',
+          mapsUrl:
+            'https://www.google.com/maps/search/?api=1&query=17.331300,78.467500&query_place_id=place_taj_1',
+          source: 'google_places',
+        },
+      ],
+    });
+    const createSpy = vi.spyOn(api.occasions, 'create').mockResolvedValue({
+      id: 'occ-loc-1',
+      name: 'Royal Reception',
+      description: null,
+      venueName: 'Taj Falaknuma Palace',
+      venueAddress: 'Engine Bowli, Hyderabad, Telangana',
+      venueLat: 17.3313,
+      venueLng: 78.4675,
+      venuePlaceId: 'place_taj_1',
+      venueMapUrl:
+        'https://www.google.com/maps/search/?api=1&query=17.331300,78.467500&query_place_id=place_taj_1',
+      date: '2026-12-20T18:30:00Z',
+      accessCode: 'ROY2026',
+      isActive: true,
+      brandName: null,
+      accentColor: '#18181b',
+      logoUrl: null,
+      photographerBio: null,
+      slideshowEnabled: false,
+      slideshowInterval: 5,
+      userId: 'u1',
+      role: 'OWNER',
+      isOwner: true,
+      photoCount: 0,
+      faceProcessedCount: 0,
+      collaboratorCount: 0,
+      createdAt: '2026-12-11T00:00:00Z',
+      updatedAt: '2026-12-11T00:00:00Z',
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/occasions/new" element={<NewOccasionPage />} />
+        <Route path="/occasions/:id" element={<div>Studio Target</div>} />
+      </Routes>,
+      '/occasions/new'
+    );
+
+    fireEvent.change(screen.getByLabelText('Event Name'), {
+      target: { value: 'Royal Reception' },
+    });
+    fireEvent.change(screen.getByLabelText('Venue Location (optional)'), {
+      target: { value: 'Taj Falaknuma' },
+    });
+
+    const option = await screen.findByRole('option', { name: /Taj Falaknuma Palace/i });
+    fireEvent.click(option);
+
+    expect(screen.getByRole('button', { name: /Pinned on map/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Create Occasion/i }));
+
+    await waitFor(() =>
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Royal Reception',
+          venueName: 'Taj Falaknuma Palace',
+          venueAddress: 'Engine Bowli, Hyderabad, Telangana',
+          venueLat: 17.3313,
+          venueLng: 78.4675,
+          venuePlaceId: 'place_taj_1',
+        })
+      )
+    );
+
+    // GuestGalleryPage renders venue location & Google Maps redirect link
+    const getSpy = vi.spyOn(api.gallery, 'get').mockResolvedValue({
+      id: 'occ-loc-1',
+      name: 'Royal Reception',
+      description: null,
+      venueName: 'Taj Falaknuma Palace',
+      venueAddress: 'Engine Bowli, Hyderabad, Telangana',
+      venueLat: 17.3313,
+      venueLng: 78.4675,
+      venuePlaceId: 'place_taj_1',
+      venueMapUrl:
+        'https://www.google.com/maps/search/?api=1&query=17.331300,78.467500&query_place_id=place_taj_1',
+      date: '2026-12-20T18:30:00Z',
+      accessCode: 'ROY2026',
+      isActive: true,
+      brandName: null,
+      accentColor: '#18181b',
+      logoUrl: null,
+      photographerBio: null,
+      slideshowEnabled: false,
+      slideshowInterval: 5,
+      photoCount: 10,
+      faceProcessedCount: 10,
+      slideshowToken: null,
+      photos: [],
+    });
+    const eventSpy = vi
+      .spyOn(api.gallery, 'recordEvent')
+      .mockResolvedValue({ recorded: true, id: 'ev-loc' });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/gallery/:code" element={<GuestGalleryPage />} />
+      </Routes>,
+      '/gallery/ROY2026'
+    );
+
+    const mapsLink = await screen.findByRole('link', { name: /Open in Google Maps/i });
+    expect(mapsLink).toHaveAttribute(
+      'href',
+      'https://www.google.com/maps/search/?api=1&query=17.331300,78.467500&query_place_id=place_taj_1'
+    );
+    expect(mapsLink).toHaveAttribute('target', '_blank');
+    expect(screen.getByText('Taj Falaknuma Palace')).toBeInTheDocument();
+
+    suggestSpy.mockRestore();
+    createSpy.mockRestore();
+    getSpy.mockRestore();
+    eventSpy.mockRestore();
+  });
 });

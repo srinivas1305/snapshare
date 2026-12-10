@@ -11,6 +11,11 @@ HEX_COLOR_PATTERN = r"^#[0-9a-fA-F]{6}$"
 class OccasionCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     description: str | None = Field(default=None, max_length=2000)
+    venueName: str | None = Field(default=None, max_length=200)
+    venueAddress: str | None = Field(default=None, max_length=500)
+    venueLat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    venueLng: float | None = Field(default=None, ge=-180.0, le=180.0)
+    venuePlaceId: str | None = Field(default=None, max_length=200)
     date: datetime
     durationDays: int | None = Field(default=None, ge=1, le=3650)
     notificationAt: datetime | None = None
@@ -25,6 +30,11 @@ class OccasionCreateRequest(BaseModel):
 class OccasionUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     description: str | None = Field(default=None, max_length=2000)
+    venueName: str | None = Field(default=None, max_length=200)
+    venueAddress: str | None = Field(default=None, max_length=500)
+    venueLat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    venueLng: float | None = Field(default=None, ge=-180.0, le=180.0)
+    venuePlaceId: str | None = Field(default=None, max_length=200)
     date: datetime | None = None
     durationDays: int | None = Field(default=None, ge=1, le=3650)
     notificationAt: datetime | None = None
@@ -41,6 +51,12 @@ class OccasionSummary(BaseModel):
     id: str
     name: str
     description: str | None
+    venueName: str | None = None
+    venueAddress: str | None = None
+    venueLat: float | None = None
+    venueLng: float | None = None
+    venuePlaceId: str | None = None
+    venueMapUrl: str | None = None
     date: str
     durationDays: int | None = None
     expiresAt: str | None = None

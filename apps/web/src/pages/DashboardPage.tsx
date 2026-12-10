@@ -16,6 +16,7 @@ import {
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
+import VenueLocationCard from '@/components/VenueLocationCard';
 import { api, resolveMediaUrl } from '@/lib/api';
 
 function PhotoCollageStrip({
@@ -417,6 +418,15 @@ export default function DashboardPage() {
                                 </span>
                               )}
                             </p>
+                            <VenueLocationCard
+                              venueName={occ.venueName}
+                              venueAddress={occ.venueAddress}
+                              venueLat={occ.venueLat}
+                              venueLng={occ.venueLng}
+                              venuePlaceId={occ.venuePlaceId}
+                              venueMapUrl={occ.venueMapUrl}
+                              variant="inline"
+                            />
                           </div>
                         </div>
 
@@ -579,6 +589,12 @@ export default function DashboardPage() {
                             <p className="text-xs text-neutral-500 tabular-nums">
                               {formatEventDateTime(grp.occasionDate)} · Host: {grp.ownerName}
                             </p>
+                            <VenueLocationCard
+                              venueName={grp.venueName}
+                              venueAddress={grp.venueAddress}
+                              venueMapUrl={grp.venueMapUrl}
+                              variant="inline"
+                            />
                           </div>
                         </div>
 

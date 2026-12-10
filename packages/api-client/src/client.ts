@@ -24,6 +24,7 @@ import type {
   GroupNotificationPreferenceResponse,
   GroupNotificationPublic,
   GroupNotifyResponse,
+  LocationSuggestResponse,
   MyGroupSummary,
   NotificationListResponse,
   OccasionAnalyticsResponse,
@@ -233,6 +234,13 @@ export class SnapShareApiClient {
     logout: async (): Promise<void> => {
       await this.tokenStorage.clearTokens();
     },
+  };
+
+  readonly locations = {
+    suggest: (query: string, limit = 6): Promise<LocationSuggestResponse> =>
+      this.request<LocationSuggestResponse>(
+        `/locations/suggest?q=${encodeURIComponent(query)}&limit=${limit}`
+      ),
   };
 
   readonly occasions = {

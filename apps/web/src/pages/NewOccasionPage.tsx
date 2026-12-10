@@ -10,6 +10,7 @@ import { ArrowLeft, Bell } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import DurationPicker from '@/components/DurationPicker';
+import LocationAutocompleteInput, { type VenueLocationValue } from '@/components/LocationAutocompleteInput';
 import { api } from '@/lib/api';
 
 export default function NewOccasionPage() {
@@ -18,6 +19,13 @@ export default function NewOccasionPage() {
   const [name, setName] = useState('');
   const [date, setDate] = useState(() => toDateInputValue());
   const [eventTime, setEventTime] = useState('18:00');
+  const [venue, setVenue] = useState<VenueLocationValue>({
+    venueName: '',
+    venueAddress: '',
+    venueLat: null,
+    venueLng: null,
+    venuePlaceId: null,
+  });
   const [durationDays, setDurationDays] = useState<number | null>(DEFAULT_DURATION_DAYS);
   const [notifyEnabled, setNotifyEnabled] = useState(true);
   const [notifyTime, setNotifyTime] = useState('09:00');
@@ -45,6 +53,11 @@ export default function NewOccasionPage() {
       const created = await api.occasions.create({
         name: name.trim(),
         date: plannedIso,
+        venueName: venue.venueName.trim() || null,
+        venueAddress: venue.venueAddress.trim() || null,
+        venueLat: venue.venueLat,
+        venueLng: venue.venueLng,
+        venuePlaceId: venue.venuePlaceId,
         durationDays,
         notificationAt: scheduledNotificationIso,
         notificationMessage: notifyEnabled ? notificationMessage.trim() || null : null,
@@ -125,6 +138,8 @@ export default function NewOccasionPage() {
               />
             </div>
           </div>
+
+          <LocationAutocompleteInput id="occ-venue" value={venue} onChange={setVenue} />
 
           <DurationPicker
             eventDate={plannedIso}

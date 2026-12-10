@@ -137,3 +137,51 @@ export function formatChatTime(isoDate: string, now: Date = new Date()): string 
   });
   return `${dayPart} · ${timePart}`;
 }
+
+export function buildGoogleMapsUrl(venue: {
+  venueName?: string | null;
+  venueAddress?: string | null;
+  venueLat?: number | null;
+  venueLng?: number | null;
+  venuePlaceId?: string | null;
+}): string | null {
+  const { venueName, venueAddress, venueLat, venueLng, venuePlaceId } = venue;
+  if (
+    typeof venueLat === 'number' &&
+    Number.isFinite(venueLat) &&
+    typeof venueLng === 'number' &&
+    Number.isFinite(venueLng)
+  ) {
+    let url = `https://www.google.com/maps/search/?api=1&query=${venueLat.toFixed(6)},${venueLng.toFixed(6)}`;
+    if (venuePlaceId?.trim()) {
+      url += `&query_place_id=${encodeURIComponent(venuePlaceId.trim())}`;
+    }
+    return url;
+  }
+
+  const cleanName = (venueName ?? '').trim();
+  const cleanAddr = (venueAddress ?? '').trim();
+  let queryText = '';
+  if (cleanName && cleanAddr) {
+    if (cleanAddr.toLowerCase().includes(cleanName.toLowerCase())) {
+      queryText = cleanAddr;
+    } else if (cleanName.toLowerCase().includes(cleanAddr.toLowerCase())) {
+      queryText = cleanName;
+    } else {
+      queryText = `${cleanName}, ${cleanAddr}`;
+    }
+  } else {
+    queryText = cleanName || cleanAddr;
+  }
+
+  if (!queryText) return null;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(queryText)}`;
+}
+
+export function buildOsmEmbedUrl(lat: number, lng: number, delta = 0.008): string {
+  const left = (lng - delta).toFixed(6);
+  const bottom = (lat - delta).toFixed(6);
+  const right = (lng + delta).toFixed(6);
+  const top = (lat + delta).toFixed(6);
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${left}%2C${bottom}%2C${right}%2C${top}&layer=mapnik&marker=${lat.toFixed(6)}%2C${lng.toFixed(6)}`;
+}

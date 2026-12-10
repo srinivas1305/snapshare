@@ -416,3 +416,160 @@ def test_occasion_duration_expiry_lifecycle(client) -> None:
     assert no_exp.json()["durationDays"] is None
     assert no_exp.json()["expiresAt"] is None
     assert no_exp.json()["isExpired"] is False
+
+
+def test_venue_location_suggestions_google_and_osm_maps_links(client, monkeypatch) -> None:
+    from app.core.config import get_settings
+    from app.domains.occasions.locations import clear_location_cache
+
+    clear_location_cache()
+    owner_headers, _ = register_and_auth_headers(client, "Venue Host", "venue@snap.io")
+    editor_headers, _ = register_and_auth_headers(client, "Venue Editor", "vedit@snap.io")
+
+    # Unauthenticated calls cannot query location proxy
+    assert client.get("/api/v1/locations/suggest", params={"q": "Taj"}).status_code == 401
+
+    class FakeHttpResponse:
+        def __init__(self, payload: dict) -> None:
+            self.status_code = 200
+            self._payload = payload
+
+        def json(self) -> dict:
+            return self._payload
+
+    def fake_osm_get(url: str, **kwargs):
+        assert "photon.komoot.io" in url
+        return FakeHttpResponse(
+            {
+                "features": [
+                    {
+                        "geometry": {"coordinates": [78.4675, 17.3313]},
+                        "properties": {
+                            "name": "Taj Falaknuma Palace",
+                            "street": "Engine Bowli",
+                            "city": "Hyderabad",
+                            "state": "Telangana",
+                            "country": "India",
+                        },
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr("app.domains.occasions.locations.httpx.get", fake_osm_get)
+    osm_res = client.get(
+        "/api/v1/locations/suggest",
+        params={"q": "Taj Falaknuma"},
+        headers=owner_headers,
+    )
+    assert osm_res.status_code == 200
+    items = osm_res.json()["suggestions"]
+    assert len(items) == 1
+    assert items[0]["name"] == "Taj Falaknuma Palace"
+    assert items[0]["source"] == "openstreetmap"
+    assert (
+        items[0]["mapsUrl"] == "https://www.google.com/maps/search/?api=1&query=17.331300,78.467500"
+    )
+
+    # Google Places mode when GOOGLE_MAPS_API_KEY is configured
+    clear_location_cache()
+    monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "test_google_maps_key")
+    get_settings.cache_clear()
+
+    def fake_google_get(url: str, **kwargs):
+        assert "maps.googleapis.com" in url
+        assert kwargs["params"]["key"] == "test_google_maps_key"
+        return FakeHttpResponse(
+            {
+                "results": [
+                    {
+                        "name": "Taj Falaknuma Palace",
+                        "formatted_address": "Engine Bowli, Falaknuma, Hyderabad",
+                        "place_id": "ChIJ_test_place_123",
+                        "geometry": {"location": {"lat": 17.3313, "lng": 78.4675}},
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr("app.domains.occasions.locations.httpx.get", fake_google_get)
+    try:
+        google_res = client.get(
+            "/api/v1/locations/suggest",
+            params={"q": "Taj Falaknuma"},
+            headers=owner_headers,
+        )
+        assert google_res.status_code == 200
+        g_items = google_res.json()["suggestions"]
+        assert g_items[0]["source"] == "google_places"
+        assert g_items[0]["placeId"] == "ChIJ_test_place_123"
+        assert "query_place_id=ChIJ_test_place_123" in g_items[0]["mapsUrl"]
+    finally:
+        get_settings.cache_clear()
+        clear_location_cache()
+
+    # Creating an occasion with picked venue exposes venueMapUrl across studio, guest & invite APIs
+    created = client.post(
+        "/api/v1/occasions",
+        headers=owner_headers,
+        json={
+            "name": "Falaknuma Reception",
+            "date": "2026-12-20T18:30:00Z",
+            "venueName": "Taj Falaknuma Palace",
+            "venueAddress": "Engine Bowli, Falaknuma, Hyderabad",
+            "venueLat": 17.3313,
+            "venueLng": 78.4675,
+            "venuePlaceId": "ChIJ_test_place_123",
+        },
+    )
+    assert created.status_code == 201, created.text
+    occ = created.json()
+    occ_id = occ["id"]
+    assert occ["venueName"] == "Taj Falaknuma Palace"
+    assert "google.com/maps/search/" in (occ["venueMapUrl"] or "")
+    assert "query_place_id=ChIJ_test_place_123" in (occ["venueMapUrl"] or "")
+
+    guest_gallery = client.get(f"/api/v1/gallery/{occ['accessCode']}").json()
+    assert guest_gallery["venueName"] == "Taj Falaknuma Palace"
+    assert guest_gallery["venueMapUrl"] == occ["venueMapUrl"]
+
+    invite_preview = client.get(f"/api/v1/groups/invite/{occ['groupInviteCode']}").json()
+    assert invite_preview["venueName"] == "Taj Falaknuma Palace"
+    assert invite_preview["venueMapUrl"] == occ["venueMapUrl"]
+
+    # Collaborator cannot alter venue; owner can switch to text-only venue cleanly
+    collab = client.post(
+        f"/api/v1/occasions/{occ_id}/collaborators",
+        headers=owner_headers,
+        json={"email": "vedit@snap.io", "role": "EDITOR"},
+    ).json()
+    client.patch(
+        f"/api/v1/collaborations/{collab['id']}",
+        headers=editor_headers,
+        json={"action": "accept"},
+    )
+    assert (
+        client.patch(
+            f"/api/v1/occasions/{occ_id}",
+            headers=editor_headers,
+            json={"venueName": "Tampered Hall"},
+        ).status_code
+        == 403
+    )
+
+    updated = client.patch(
+        f"/api/v1/occasions/{occ_id}",
+        headers=owner_headers,
+        json={
+            "venueName": "Banjara Lawn",
+            "venueAddress": "Road No 12, Hyderabad",
+            "venueLat": None,
+            "venueLng": None,
+            "venuePlaceId": None,
+        },
+    ).json()
+    assert updated["venueName"] == "Banjara Lawn"
+    assert (
+        updated["venueMapUrl"]
+        == "https://www.google.com/maps/search/?api=1&query=Banjara+Lawn%2C+Road+No+12%2C+Hyderabad"
+    )

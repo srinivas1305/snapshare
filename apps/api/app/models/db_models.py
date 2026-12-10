@@ -74,6 +74,11 @@ class Occasion(Base):
     id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
     name: Mapped[str] = mapped_column("name", String, nullable=False)
     description: Mapped[str | None] = mapped_column("description", Text, nullable=True)
+    venueName: Mapped[str | None] = mapped_column("venueName", String, nullable=True)
+    venueAddress: Mapped[str | None] = mapped_column("venueAddress", Text, nullable=True)
+    venueLat: Mapped[float | None] = mapped_column("venueLat", Float, nullable=True)
+    venueLng: Mapped[float | None] = mapped_column("venueLng", Float, nullable=True)
+    venuePlaceId: Mapped[str | None] = mapped_column("venuePlaceId", String, nullable=True)
     date: Mapped[datetime] = mapped_column("date", DateTime(timezone=True), nullable=False)
     durationDays: Mapped[int | None] = mapped_column("durationDays", Integer, nullable=True)
     expiresAt: Mapped[datetime | None] = mapped_column(

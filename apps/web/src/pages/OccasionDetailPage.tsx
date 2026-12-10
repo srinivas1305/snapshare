@@ -45,10 +45,12 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import AnalyticsPanel from '@/components/AnalyticsPanel';
 import BrandMark from '@/components/BrandMark';
 import DurationPicker from '@/components/DurationPicker';
+import LocationAutocompleteInput, { type VenueLocationValue } from '@/components/LocationAutocompleteInput';
 import OccasionGroupPanel from '@/components/OccasionGroupPanel';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import PhotoUploader from '@/components/PhotoUploader';
 import SmartAlbumsSection from '@/components/SmartAlbumsSection';
+import VenueLocationCard from '@/components/VenueLocationCard';
 import { useServerIndexProgress } from '@/hooks/useServerIndexProgress';
 import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
 
@@ -95,6 +97,13 @@ export default function OccasionDetailPage() {
   const [eventDateInput, setEventDateInput] = useState('');
   const [eventTimeInput, setEventTimeInput] = useState('18:00');
   const [durationDays, setDurationDays] = useState<number | null>(null);
+  const [venue, setVenue] = useState<VenueLocationValue>({
+    venueName: '',
+    venueAddress: '',
+    venueLat: null,
+    venueLng: null,
+    venuePlaceId: null,
+  });
   const [brandName, setBrandName] = useState('');
   const [accentColor, setAccentColor] = useState('#18181b');
   const [photographerBio, setPhotographerBio] = useState('');
@@ -176,6 +185,13 @@ export default function OccasionDetailPage() {
     setEventDateInput(toDateInputValue(parsedDate));
     setEventTimeInput(toTimeInputValue(parsedDate));
     setDurationDays(occasion.durationDays ?? null);
+    setVenue({
+      venueName: occasion.venueName ?? '',
+      venueAddress: occasion.venueAddress ?? '',
+      venueLat: occasion.venueLat ?? null,
+      venueLng: occasion.venueLng ?? null,
+      venuePlaceId: occasion.venuePlaceId ?? null,
+    });
     setBrandName(occasion.brandName ?? '');
     setAccentColor(occasion.accentColor || '#18181b');
     setPhotographerBio(occasion.photographerBio ?? '');
@@ -397,6 +413,11 @@ export default function OccasionDetailPage() {
           ? { date: combineDateAndTimeToIso(eventDateInput, eventTimeInput) }
           : {}),
         durationDays,
+        venueName: venue.venueName.trim() || null,
+        venueAddress: venue.venueAddress.trim() || null,
+        venueLat: venue.venueLat,
+        venueLng: venue.venueLng,
+        venuePlaceId: venue.venuePlaceId,
         brandName: brandName.trim() || null,
         accentColor,
         photographerBio: photographerBio.trim() || null,
@@ -539,6 +560,15 @@ export default function OccasionDetailPage() {
                   </span>
                 )}
               </p>
+              <VenueLocationCard
+                venueName={occasion.venueName}
+                venueAddress={occasion.venueAddress}
+                venueLat={occasion.venueLat}
+                venueLng={occasion.venueLng}
+                venuePlaceId={occasion.venuePlaceId}
+                venueMapUrl={occasion.venueMapUrl}
+                variant="inline"
+              />
             </div>
           </div>
 
@@ -1235,6 +1265,12 @@ export default function OccasionDetailPage() {
                 onChange={setDurationDays}
                 disabled={!occasion.isOwner}
                 idPrefix="edit-occ-duration"
+              />
+              <LocationAutocompleteInput
+                id="edit-occ-venue"
+                value={venue}
+                onChange={setVenue}
+                disabled={!occasion.isOwner}
               />
             </div>
 

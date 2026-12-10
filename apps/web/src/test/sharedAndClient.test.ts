@@ -1,6 +1,8 @@
 import { MemoryTokenStorage, SnapShareApiClient } from '@snapshare/api-client';
 import {
   appendQueryToken,
+  buildGoogleMapsUrl,
+  buildOsmEmbedUrl,
   combineDateAndTimeToIso,
   computeExpiryIso,
   distanceToConfidence,
@@ -60,8 +62,24 @@ describe('@snapshare/shared utilities', () => {
     const combined = combineDateAndTimeToIso('2026-12-15', '18:30');
     expect(new Date(combined).getHours()).toBe(18);
     expect(new Date(combined).getMinutes()).toBe(30);
+    expect(combined).toBeTruthy();
     expect(shiftTimeHm('18:30', -60)).toBe('17:30');
     expect(formatEventDateTime(combined)).toContain('2026');
+
+    expect(
+      buildGoogleMapsUrl({
+        venueName: 'Taj Palace',
+        venueLat: 17.3313,
+        venueLng: 78.4675,
+        venuePlaceId: 'place_1',
+      })
+    ).toBe(
+      'https://www.google.com/maps/search/?api=1&query=17.331300,78.467500&query_place_id=place_1'
+    );
+    expect(
+      buildGoogleMapsUrl({ venueName: 'Grand Hall', venueAddress: 'Hyderabad' })
+    ).toBe('https://www.google.com/maps/search/?api=1&query=Grand%20Hall%2C%20Hyderabad');
+    expect(buildOsmEmbedUrl(17.3313, 78.4675)).toContain('openstreetmap.org/export/embed.html');
   });
 });
 
@@ -313,5 +331,39 @@ describe('@snapshare/api-client auth refresh & requests', () => {
 
     const removed = await client.groups.deleteMessage('occ-1', 'msg-1');
     expect(removed.deleted).toBe(true);
+  });
+
+  it('queries backend location suggestions endpoint cleanly', async () => {
+    const storage = new MemoryTokenStorage();
+    await storage.setTokens({ accessToken: 'tok-loc', refreshToken: 'ref-loc' });
+    const mockFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          suggestions: [
+            {
+              name: 'Taj Falaknuma Palace',
+              address: 'Hyderabad, India',
+              lat: 17.3313,
+              lng: 78.4675,
+              placeId: null,
+              mapsUrl: 'https://www.google.com/maps/search/?api=1&query=17.331300,78.467500',
+              source: 'openstreetmap',
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    );
+    const client = new SnapShareApiClient({
+      baseUrl: 'https://api.example.com',
+      tokenStorage: storage,
+      fetchImpl: mockFetch as typeof fetch,
+    });
+    const res = await client.locations.suggest('Taj', 6);
+    expect(res.suggestions[0].name).toBe('Taj Falaknuma Palace');
+    expect(mockFetch).toHaveBeenCalledWith(
+      'https://api.example.com/api/v1/locations/suggest?q=Taj&limit=6',
+      expect.anything()
+    );
   });
 });

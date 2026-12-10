@@ -84,6 +84,19 @@ def ensure_phase3_schema(target_engine) -> bool:
                     'ADD COLUMN IF NOT EXISTS "notificationSentAt" TIMESTAMPTZ;'
                 )
             )
+            conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "venueName" TEXT;'))
+            conn.execute(
+                text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "venueAddress" TEXT;')
+            )
+            conn.execute(
+                text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "venueLat" DOUBLE PRECISION;')
+            )
+            conn.execute(
+                text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "venueLng" DOUBLE PRECISION;')
+            )
+            conn.execute(
+                text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "venuePlaceId" TEXT;')
+            )
             conn.execute(
                 text('ALTER TABLE "Occasion" ADD COLUMN IF NOT EXISTS "groupInviteCode" TEXT;')
             )
@@ -140,6 +153,16 @@ def ensure_phase3_schema(target_engine) -> bool:
                 conn.execute(
                     text('ALTER TABLE "Occasion" ADD COLUMN "notificationSentAt" DATETIME;')
                 )
+            if "venueName" not in occ_cols:
+                conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "venueName" TEXT;'))
+            if "venueAddress" not in occ_cols:
+                conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "venueAddress" TEXT;'))
+            if "venueLat" not in occ_cols:
+                conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "venueLat" FLOAT;'))
+            if "venueLng" not in occ_cols:
+                conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "venueLng" FLOAT;'))
+            if "venuePlaceId" not in occ_cols:
+                conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "venuePlaceId" TEXT;'))
             if "groupInviteCode" not in occ_cols:
                 conn.execute(text('ALTER TABLE "Occasion" ADD COLUMN "groupInviteCode" TEXT;'))
             conn.execute(

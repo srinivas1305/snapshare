@@ -15,10 +15,30 @@ export interface AuthTokenResponse {
   expiresIn: number;
 }
 
+export interface LocationSuggestion {
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+  placeId: string | null;
+  mapsUrl: string;
+  source: string;
+}
+
+export interface LocationSuggestResponse {
+  suggestions: LocationSuggestion[];
+}
+
 export interface OccasionSummary {
   id: string;
   name: string;
   description: string | null;
+  venueName?: string | null;
+  venueAddress?: string | null;
+  venueLat?: number | null;
+  venueLng?: number | null;
+  venuePlaceId?: string | null;
+  venueMapUrl?: string | null;
   date: string;
   durationDays?: number | null;
   expiresAt?: string | null;
@@ -51,6 +71,11 @@ export interface OccasionSummary {
 export interface OccasionCreateInput {
   name: string;
   description?: string | null;
+  venueName?: string | null;
+  venueAddress?: string | null;
+  venueLat?: number | null;
+  venueLng?: number | null;
+  venuePlaceId?: string | null;
   date: string;
   durationDays?: number | null;
   notificationAt?: string | null;
@@ -65,6 +90,11 @@ export interface OccasionCreateInput {
 export interface OccasionUpdateInput {
   name?: string;
   description?: string | null;
+  venueName?: string | null;
+  venueAddress?: string | null;
+  venueLat?: number | null;
+  venueLng?: number | null;
+  venuePlaceId?: string | null;
   date?: string;
   durationDays?: number | null;
   notificationAt?: string | null;
@@ -261,6 +291,12 @@ export interface GalleryResponse {
   id: string;
   name: string;
   description: string | null;
+  venueName?: string | null;
+  venueAddress?: string | null;
+  venueLat?: number | null;
+  venueLng?: number | null;
+  venuePlaceId?: string | null;
+  venueMapUrl?: string | null;
   date: string;
   durationDays?: number | null;
   expiresAt?: string | null;
@@ -418,6 +454,12 @@ export interface GroupInvitePreviewResponse {
   occasionId: string;
   name: string;
   description: string | null;
+  venueName?: string | null;
+  venueAddress?: string | null;
+  venueLat?: number | null;
+  venueLng?: number | null;
+  venuePlaceId?: string | null;
+  venueMapUrl?: string | null;
   date: string;
   expiresAt: string | null;
   isExpired: boolean;
@@ -488,6 +530,9 @@ export interface MyGroupSummary {
   membershipId: string;
   occasionId: string;
   occasionName: string;
+  venueName?: string | null;
+  venueAddress?: string | null;
+  venueMapUrl?: string | null;
   occasionDate: string;
   expiresAt: string | null;
   isExpired: boolean;
@@ -522,6 +567,12 @@ export interface GroupGalleryResponse {
   id: string;
   name: string;
   description: string | null;
+  venueName?: string | null;
+  venueAddress?: string | null;
+  venueLat?: number | null;
+  venueLng?: number | null;
+  venuePlaceId?: string | null;
+  venueMapUrl?: string | null;
   date: string;
   expiresAt: string | null;
   isExpired: boolean;

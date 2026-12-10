@@ -28,6 +28,11 @@ model Occasion {
   id                  String                @id @default(cuid())
   name                String
   description         String?
+  venueName           String?
+  venueAddress        String?
+  venueLat            Float?
+  venueLng            Float?
+  venuePlaceId        String?
   date                DateTime
   durationDays        Int?
   expiresAt           DateTime?

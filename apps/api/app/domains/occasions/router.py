@@ -37,6 +37,11 @@ from app.core.deps import (
 )
 from app.core.security import create_studio_media_token, generate_access_code
 from app.core.storage import storage
+from app.domains.occasions.locations import (
+    LocationSuggestResponse,
+    build_google_maps_url,
+    search_location_suggestions,
+)
 from app.domains.occasions.schemas import (
     CollaborationActionRequest,
     CollaborationInviteItem,
@@ -107,6 +112,18 @@ def _serialize_occasion(
         id=occasion.id,
         name=occasion.name,
         description=occasion.description,
+        venueName=occasion.venueName,
+        venueAddress=occasion.venueAddress,
+        venueLat=occasion.venueLat,
+        venueLng=occasion.venueLng,
+        venuePlaceId=occasion.venuePlaceId,
+        venueMapUrl=build_google_maps_url(
+            venue_name=occasion.venueName,
+            venue_address=occasion.venueAddress,
+            lat=occasion.venueLat,
+            lng=occasion.venueLng,
+            place_id=occasion.venuePlaceId,
+        ),
         date=to_iso(occasion.date) or "",
         durationDays=occasion.durationDays,
         expiresAt=to_iso(expires_at),
@@ -144,6 +161,17 @@ def _unique_access_code(db: Session) -> str:
         if exists is None:
             return code
     raise HTTPException(status_code=500, detail="Unable to allocate unique access code")
+
+
+@router.get("/locations/suggest", response_model=LocationSuggestResponse)
+def suggest_venue_locations(
+    q: str = Query(min_length=2, max_length=200),
+    limit: int = Query(default=6, ge=1, le=10),
+    current_user: User = Depends(get_current_user),
+) -> LocationSuggestResponse:
+    """Return venue and address autocomplete suggestions with Google Maps links."""
+    _ = current_user
+    return LocationSuggestResponse(suggestions=search_location_suggestions(q, limit=limit))
 
 
 @router.get("/occasions", response_model=list[OccasionSummary])
@@ -199,6 +227,11 @@ def create_occasion(
     occasion = Occasion(
         name=payload.name.strip(),
         description=payload.description.strip() if payload.description else None,
+        venueName=payload.venueName.strip() if payload.venueName else None,
+        venueAddress=payload.venueAddress.strip() if payload.venueAddress else None,
+        venueLat=payload.venueLat,
+        venueLng=payload.venueLng,
+        venuePlaceId=payload.venuePlaceId.strip() if payload.venuePlaceId else None,
         date=payload.date,
         durationDays=payload.durationDays,
         expiresAt=compute_expires_at(payload.date, payload.durationDays),
@@ -245,7 +278,17 @@ def update_occasion(
     fields_set = payload.model_fields_set
 
     owner_only_fields_sent = any(
-        field in fields_set for field in ("durationDays", "notificationAt", "notificationMessage")
+        field in fields_set
+        for field in (
+            "durationDays",
+            "notificationAt",
+            "notificationMessage",
+            "venueName",
+            "venueAddress",
+            "venueLat",
+            "venueLng",
+            "venuePlaceId",
+        )
     ) or any(
         val is not None
         for val in (
@@ -262,7 +305,7 @@ def update_occasion(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
                 "Only occasion owners can change branding, status, expiry, "
-                "notifications, or slideshow settings"
+                "venue location, notifications, or slideshow settings"
             ),
         )
 
@@ -270,6 +313,16 @@ def update_occasion(
         occ.name = payload.name.strip()
     if payload.description is not None:
         occ.description = payload.description.strip() or None
+    if "venueName" in fields_set:
+        occ.venueName = payload.venueName.strip() if payload.venueName else None
+    if "venueAddress" in fields_set:
+        occ.venueAddress = payload.venueAddress.strip() if payload.venueAddress else None
+    if "venueLat" in fields_set:
+        occ.venueLat = payload.venueLat
+    if "venueLng" in fields_set:
+        occ.venueLng = payload.venueLng
+    if "venuePlaceId" in fields_set:
+        occ.venuePlaceId = payload.venuePlaceId.strip() if payload.venuePlaceId else None
     if payload.date is not None:
         occ.date = payload.date
     if "durationDays" in fields_set:

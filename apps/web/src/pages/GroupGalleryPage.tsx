@@ -29,6 +29,7 @@ import DeliveryPanel from '@/components/DeliveryPanel';
 import FaceScanSection from '@/components/FaceScanSection';
 import GroupChatPanel from '@/components/GroupChatPanel';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
+import VenueLocationCard from '@/components/VenueLocationCard';
 import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
 
 type GroupTab = 'all' | 'scan' | 'chat';
@@ -293,6 +294,19 @@ export default function GroupGalleryPage() {
             </button>
           </div>
         </div>
+        {(group.venueName || group.venueAddress) && (
+          <div className="px-5 sm:px-6 pb-4">
+            <VenueLocationCard
+              venueName={group.venueName}
+              venueAddress={group.venueAddress}
+              venueLat={group.venueLat}
+              venueLng={group.venueLng}
+              venuePlaceId={group.venuePlaceId}
+              venueMapUrl={group.venueMapUrl}
+              variant="card"
+            />
+          </div>
+        )}
         <div className="px-5 sm:px-6 py-2.5 bg-stone-50/70 border-t border-neutral-100 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-neutral-500">
             {muted
