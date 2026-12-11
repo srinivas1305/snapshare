@@ -40,7 +40,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <StatusBar style="dark" backgroundColor={colors.surface} />
+          <StatusBar style="dark" />
           <DeepLinkBridge />
           <Stack
             screenOptions={{
