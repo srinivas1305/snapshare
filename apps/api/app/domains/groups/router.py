@@ -54,6 +54,7 @@ from app.domains.groups.schemas import (
     NotificationListResponse,
     OccasionGroupManageResponse,
 )
+from app.domains.occasions.invitations import build_occasion_rsvp_summary
 from app.domains.occasions.locations import build_google_maps_url
 from app.domains.photos.reaction_schemas import PhotoReactionSummary
 from app.domains.photos.reactions import build_reaction_summaries
@@ -506,6 +507,7 @@ def get_group_gallery(
         mediaToken=media_token,
         isStudioTeam=is_team,
         membership=_serialize_member(membership_row, current_user) if membership_row else None,
+        rsvp=build_occasion_rsvp_summary(db, occ, current_user.id) if occ.circleId else None,
         photos=[
             GroupGalleryPhotoItem(
                 id=p.id,

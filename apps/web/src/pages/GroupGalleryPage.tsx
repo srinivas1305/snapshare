@@ -28,6 +28,7 @@ import BrandMark from '@/components/BrandMark';
 import DeliveryPanel from '@/components/DeliveryPanel';
 import FaceScanSection from '@/components/FaceScanSection';
 import GroupChatPanel from '@/components/GroupChatPanel';
+import OccasionRsvpWidget from '@/components/OccasionRsvpWidget';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import VenueLocationCard from '@/components/VenueLocationCard';
 import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
@@ -337,6 +338,8 @@ export default function GroupGalleryPage() {
           </button>
         </div>
       </header>
+
+      {group.rsvp && <OccasionRsvpWidget occasionId={group.id} rsvp={group.rsvp} />}
 
       {tab === 'all' ? (
         <section className="space-y-5">

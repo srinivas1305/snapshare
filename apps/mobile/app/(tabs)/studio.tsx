@@ -139,8 +139,36 @@ export default function StudioScreen() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['circles'] }),
   });
 
+  const [decliningOccId, setDecliningOccId] = useState<string | null>(null);
+  const [declineOccNote, setDeclineOccNote] = useState('');
+
+  const respondOccasionMutation = useMutation({
+    mutationFn: ({
+      occasionId,
+      status,
+      note,
+    }: {
+      occasionId: string;
+      status: 'ACCEPTED' | 'DECLINED';
+      note?: string | null;
+    }) => api.occasions.respondRsvp(occasionId, status, note),
+    onSuccess: () => {
+      setDecliningOccId(null);
+      setDeclineOccNote('');
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['circles'] }),
+        queryClient.invalidateQueries({ queryKey: ['circle-detail'] }),
+        queryClient.invalidateQueries({ queryKey: ['occasion-rsvps'] }),
+      ]);
+    },
+    onError: (err) => {
+      Alert.alert('RSVP failed', err instanceof Error ? err.message : 'Unable to respond');
+    },
+  });
+
   const myCircles = circlesQuery.data?.circles ?? [];
   const circleInvites = circlesQuery.data?.invitations ?? [];
+  const occasionInvites = circlesQuery.data?.occasionInvitations ?? [];
   const pendingInvites = (invitesQuery.data ?? []).filter((inv) => inv.status === 'PENDING');
   const myGroups = myGroupsQuery.data ?? [];
   const refreshing =
@@ -212,6 +240,100 @@ export default function StudioScreen() {
                 </Pressable>
               </View>
             ))}
+          </View>
+        )}
+
+        {occasionInvites.length > 0 && (
+          <View style={[ui.card, { padding: 14, gap: 10, borderLeftWidth: 3, borderLeftColor: colors.accent }]}>
+            <Text style={ui.kicker}>Occasion Invites ({occasionInvites.length})</Text>
+            {occasionInvites.map((inv) => {
+              const isDecliningThis = decliningOccId === inv.occasionId;
+              const attendeeNames = inv.attendees.slice(0, 3).map((a) => a.name);
+              const extraCount = Math.max(0, inv.attendees.length - attendeeNames.length);
+              return (
+                <View
+                  key={inv.occasionId}
+                  style={{
+                    gap: 8,
+                    paddingTop: 8,
+                    borderTopWidth: 1,
+                    borderTopColor: colors.border,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Pressable
+                      onPress={() => router.push(`/circles/${inv.circleId}` as never)}
+                      style={{ flex: 1, gap: 2 }}
+                    >
+                      <Text style={{ fontSize: 14, fontWeight: '700', color: colors.ink }}>
+                        {inv.occasionName}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: colors.muted }}>
+                        {inv.circleName} · Host: {inv.hostName}
+                        {inv.venueName ? ` · ${inv.venueName}` : ''}
+                      </Text>
+                      {inv.acceptedCount > 0 && (
+                        <Text style={{ fontSize: 11, color: colors.inkSoft }}>
+                          Going ({inv.acceptedCount}): {attendeeNames.join(', ')}
+                          {extraCount > 0 ? ` +${extraCount}` : ''}
+                        </Text>
+                      )}
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        respondOccasionMutation.mutate({
+                          occasionId: inv.occasionId,
+                          status: 'ACCEPTED',
+                        })
+                      }
+                      disabled={respondOccasionMutation.isPending}
+                      style={ui.btnPrimary}
+                    >
+                      <Check size={14} color="#fff" />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        if (isDecliningThis) {
+                          setDecliningOccId(null);
+                        } else {
+                          setDecliningOccId(inv.occasionId);
+                          setDeclineOccNote('');
+                        }
+                      }}
+                      disabled={respondOccasionMutation.isPending}
+                      style={ui.btnSecondary}
+                    >
+                      <X size={14} color={colors.ink} />
+                    </Pressable>
+                  </View>
+
+                  {isDecliningThis && (
+                    <View style={{ gap: 8 }}>
+                      <TextInput
+                        value={declineOccNote}
+                        onChangeText={setDeclineOccNote}
+                        placeholder="Optional note (e.g. Out of town this weekend)"
+                        style={ui.input}
+                        placeholderTextColor={colors.subtle}
+                      />
+                      <Pressable
+                        onPress={() =>
+                          respondOccasionMutation.mutate({
+                            occasionId: inv.occasionId,
+                            status: 'DECLINED',
+                            note: declineOccNote.trim() || null,
+                          })
+                        }
+                        disabled={respondOccasionMutation.isPending}
+                        style={ui.btnPrimary}
+                      >
+                        <Text style={ui.btnPrimaryText}>Confirm Decline</Text>
+                      </Pressable>
+                    </View>
+                  )}
+                </View>
+              );
+            })}
           </View>
         )}
 

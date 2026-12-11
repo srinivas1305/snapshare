@@ -29,6 +29,7 @@ import {
 } from 'react-native';
 import BrandMark from '@/components/BrandMark';
 import FaceScanPanel from '@/components/FaceScanPanel';
+import OccasionRsvpCard from '@/components/OccasionRsvpCard';
 import PhotoLightboxModal from '@/components/PhotoLightboxModal';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import VenueLocationCard from '@/components/VenueLocationCard';
@@ -194,6 +195,8 @@ export default function GroupGalleryScreen() {
             />
           </View>
         </View>
+
+        {gallery.rsvp ? <OccasionRsvpCard occasionId={gallery.id} rsvp={gallery.rsvp} /> : null}
 
         <View style={styles.tabRow}>
           <Pressable

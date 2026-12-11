@@ -45,6 +45,7 @@ import type {
   OccasionGroupManageResponse,
   OccasionPhotoListResponse,
   OccasionQrResponse,
+  OccasionRsvpSummary,
   OccasionSummary,
   OccasionUpdateInput,
   UploadableFile,
@@ -336,6 +337,19 @@ export class SnapShareApiClient {
 
     remove: (occasionId: string): Promise<{ deleted: boolean }> =>
       this.request<{ deleted: boolean }>(`/occasions/${occasionId}`, { method: 'DELETE' }),
+
+    getRsvps: (occasionId: string): Promise<OccasionRsvpSummary> =>
+      this.request<OccasionRsvpSummary>(`/occasions/${occasionId}/rsvps`),
+
+    respondRsvp: (
+      occasionId: string,
+      status: 'ACCEPTED' | 'DECLINED',
+      note?: string | null
+    ): Promise<OccasionRsvpSummary> =>
+      this.request<OccasionRsvpSummary>(`/occasions/${occasionId}/rsvp`, {
+        method: 'POST',
+        ...this.jsonBody({ status, note: note ?? null }),
+      }),
 
     qr: (occasionId: string, baseUrl?: string): Promise<OccasionQrResponse> => {
       const suffix = baseUrl ? `?baseUrl=${encodeURIComponent(baseUrl)}` : '';

@@ -10,6 +10,7 @@ import PhotoUploader from '@/components/PhotoUploader';
 import { AuthProvider } from '@/contexts/AuthContext';
 import CircleDetailPage from '@/pages/CircleDetailPage';
 import JoinCirclePage from '@/pages/JoinCirclePage';
+import OccasionRsvpWidget from '@/components/OccasionRsvpWidget';
 import DashboardPage from '@/pages/DashboardPage';
 import GroupGalleryPage from '@/pages/GroupGalleryPage';
 import GuestGalleryPage from '@/pages/GuestGalleryPage';
@@ -1290,5 +1291,149 @@ describe('Phase 2 React web UI', () => {
 
     previewSpy.mockRestore();
     gallerySpy.mockRestore();
+  });
+
+  it('lets group members accept or decline with optional note and view who is attending', async () => {
+    const respondSpy = vi
+      .spyOn(api.occasions, 'respondRsvp')
+      .mockResolvedValueOnce({
+        occasionId: 'occ-rsvp-1',
+        myStatus: 'DECLINED',
+        myNote: 'Out of town this weekend',
+        acceptedCount: 1,
+        pendingCount: 0,
+        declinedCount: 1,
+        attendees: [
+          {
+            userId: 'u1',
+            name: 'Rohan Kapoor',
+            email: 'rohan@snap.io',
+            isHost: true,
+            status: 'ACCEPTED',
+          },
+        ],
+        invitations: [
+          {
+            userId: 'u1',
+            name: 'Rohan Kapoor',
+            email: 'rohan@snap.io',
+            isHost: true,
+            status: 'ACCEPTED',
+          },
+          {
+            userId: 'u2',
+            name: 'Ananya Verma',
+            email: 'ananya@snap.io',
+            isHost: false,
+            status: 'DECLINED',
+            note: 'Out of town this weekend',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        occasionId: 'occ-rsvp-1',
+        myStatus: 'ACCEPTED',
+        myNote: null,
+        acceptedCount: 2,
+        pendingCount: 0,
+        declinedCount: 0,
+        attendees: [
+          {
+            userId: 'u1',
+            name: 'Rohan Kapoor',
+            email: 'rohan@snap.io',
+            isHost: true,
+            status: 'ACCEPTED',
+          },
+          {
+            userId: 'u2',
+            name: 'Ananya Verma',
+            email: 'ananya@snap.io',
+            isHost: false,
+            status: 'ACCEPTED',
+          },
+        ],
+        invitations: [
+          {
+            userId: 'u1',
+            name: 'Rohan Kapoor',
+            email: 'rohan@snap.io',
+            isHost: true,
+            status: 'ACCEPTED',
+          },
+          {
+            userId: 'u2',
+            name: 'Ananya Verma',
+            email: 'ananya@snap.io',
+            isHost: false,
+            status: 'ACCEPTED',
+          },
+        ],
+      });
+
+    renderWithProviders(
+      <OccasionRsvpWidget
+        occasionId="occ-rsvp-1"
+        rsvp={{
+          occasionId: 'occ-rsvp-1',
+          myStatus: 'PENDING',
+          acceptedCount: 1,
+          pendingCount: 1,
+          declinedCount: 0,
+          attendees: [
+            {
+              userId: 'u1',
+              name: 'Rohan Kapoor',
+              email: 'rohan@snap.io',
+              isHost: true,
+              status: 'ACCEPTED',
+            },
+          ],
+          invitations: [
+            {
+              userId: 'u1',
+              name: 'Rohan Kapoor',
+              email: 'rohan@snap.io',
+              isHost: true,
+              status: 'ACCEPTED',
+            },
+            {
+              userId: 'u2',
+              name: 'Ananya Verma',
+              email: 'ananya@snap.io',
+              isHost: false,
+              status: 'PENDING',
+            },
+          ],
+        }}
+      />
+    );
+
+    expect(screen.getByText('Attending (1)')).toBeInTheDocument();
+    expect(screen.getByText('Rohan Kapoor')).toBeInTheDocument();
+
+    // Decline with optional note
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    fireEvent.change(screen.getByLabelText('Optional decline note'), {
+      target: { value: 'Out of town this weekend' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm decline' }));
+
+    await waitFor(() =>
+      expect(respondSpy).toHaveBeenCalledWith(
+        'occ-rsvp-1',
+        'DECLINED',
+        'Out of town this weekend'
+      )
+    );
+    expect(await screen.findByText(/Your note: “Out of town this weekend”/i)).toBeInTheDocument();
+
+    // Switch back to Accept
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(respondSpy).toHaveBeenCalledWith('occ-rsvp-1', 'ACCEPTED', null));
+    expect(await screen.findByText('Attending (2)')).toBeInTheDocument();
+    expect(screen.getByText('Ananya Verma')).toBeInTheDocument();
+
+    respondSpy.mockRestore();
   });
 });

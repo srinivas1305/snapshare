@@ -47,6 +47,7 @@ import BrandMark from '@/components/BrandMark';
 import DurationPicker from '@/components/DurationPicker';
 import LocationAutocompleteInput, { type VenueLocationValue } from '@/components/LocationAutocompleteInput';
 import OccasionGroupPanel from '@/components/OccasionGroupPanel';
+import OccasionRsvpWidget from '@/components/OccasionRsvpWidget';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import PhotoUploader from '@/components/PhotoUploader';
 import SmartAlbumsSection from '@/components/SmartAlbumsSection';
@@ -152,6 +153,12 @@ export default function OccasionDetailPage() {
   });
 
   const occasion = occasionQuery.data;
+
+  const rsvpsQuery = useQuery({
+    queryKey: ['occasion-rsvps', occasionId],
+    queryFn: () => api.occasions.getRsvps(occasionId),
+    enabled: Boolean(occasionId) && Boolean(occasion?.circleId) && activeTab === 'group',
+  });
   const photos = photosQuery.data?.photos ?? [];
   const mediaToken = photosQuery.data?.mediaToken ?? occasion?.mediaToken ?? null;
 
@@ -1027,12 +1034,28 @@ export default function OccasionDetailPage() {
       )}
 
       {activeTab === 'group' && (
-        <OccasionGroupPanel
-          occasionId={occasion.id}
-          occasionDate={occasion.date}
-          accentColor={occasion.accentColor}
-          isOwner={occasion.isOwner}
-        />
+        <div className="space-y-6">
+          {occasion.circleId && rsvpsQuery.data && (
+            <section className="surface-card p-5 space-y-3">
+              <div>
+                <h2 className="text-sm font-display font-semibold text-neutral-900">
+                  Group Invitations & Attending Guests
+                </h2>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  Everyone in {occasion.circleName || 'this group'} was invited automatically when
+                  this occasion was created.
+                </p>
+              </div>
+              <OccasionRsvpWidget occasionId={occasion.id} rsvp={rsvpsQuery.data} />
+            </section>
+          )}
+          <OccasionGroupPanel
+            occasionId={occasion.id}
+            occasionDate={occasion.date}
+            accentColor={occasion.accentColor}
+            isOwner={occasion.isOwner}
+          />
+        </div>
       )}
 
       {activeTab === 'branding' && (

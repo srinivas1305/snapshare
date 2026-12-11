@@ -348,3 +348,156 @@ def test_circle_email_invites_member_creation_policy_and_public_regression(clien
     assert public_occ["groupRestricted"] is False
     assert public_occ["circleId"] is None
     assert client.get(f"/api/v1/gallery/{public_occ['accessCode']}").status_code == 200
+
+
+def test_group_occasion_invitations_rsvp_with_optional_note_and_attendees(client) -> None:
+    host_headers, _ = register_and_auth_headers(client, "Rohan Kapoor", "rohan@rsvp.io")
+    ananya_headers, _ = register_and_auth_headers(client, "Ananya Verma", "ananya@rsvp.io")
+    kabir_headers, _ = register_and_auth_headers(client, "Kabir Mehta", "kabir@rsvp.io")
+    late_headers, _ = register_and_auth_headers(client, "Maya Singh", "maya@rsvp.io")
+    outsider_headers, _ = register_and_auth_headers(client, "Outsider Guest", "out@rsvp.io")
+
+    # Host creates group and admits Ananya & Kabir before occasion creation
+    c_res = client.post(
+        "/api/v1/circles",
+        headers=host_headers,
+        json={"name": "Weekend House Crew", "allowMemberOccasions": True},
+    ).json()
+    circle_id = c_res["circle"]["id"]
+    invite_code = c_res["circle"]["inviteCode"]
+
+    for hdrs, name in [(ananya_headers, "Ananya V."), (kabir_headers, "Kabir M.")]:
+        req = client.post(
+            f"/api/v1/circles/invite/{invite_code}/request",
+            headers=hdrs,
+            json={"name": name},
+        ).json()
+        assert (
+            client.post(
+                f"/api/v1/circles/{circle_id}/requests/{req['id']}",
+                headers=host_headers,
+                json={"action": "approve"},
+            ).status_code
+            == 200
+        )
+
+    # Host creates an occasion inside the Group -> automatically invites approved members
+    occ = client.post(
+        "/api/v1/occasions",
+        headers=host_headers,
+        json={
+            "name": "Rooftop Birthday Bash",
+            "date": (datetime.now(UTC) + timedelta(days=4)).isoformat(),
+            "venueName": "Skyline Lounge",
+            "circleId": circle_id,
+        },
+    ).json()
+    occ_id = occ["id"]
+
+    # Ananya and Kabir immediately see the pending occasion invite in GET /circles & /circles/{id}
+    ananya_circles = client.get("/api/v1/circles", headers=ananya_headers).json()
+    assert len(ananya_circles["occasionInvitations"]) == 1
+    assert ananya_circles["occasionInvitations"][0]["occasionId"] == occ_id
+    assert ananya_circles["occasionInvitations"][0]["acceptedCount"] == 1
+
+    # Host receives notification too; Ananya has Occasion Invite notification
+    ananya_notifs = client.get("/api/v1/notifications", headers=ananya_headers).json()[
+        "notifications"
+    ]
+    assert any("invited you to Rooftop Birthday Bash" in n["message"] for n in ananya_notifs)
+
+    # Maya joins the group AFTER occasion creation -> also gets pending invite on approval
+    maya_req = client.post(
+        f"/api/v1/circles/invite/{invite_code}/request",
+        headers=late_headers,
+        json={"name": "Maya S."},
+    ).json()
+    client.post(
+        f"/api/v1/circles/{circle_id}/requests/{maya_req['id']}",
+        headers=host_headers,
+        json={"action": "approve"},
+    )
+    maya_circles = client.get("/api/v1/circles", headers=late_headers).json()
+    assert len(maya_circles["occasionInvitations"]) == 1
+
+    # Outsider cannot inspect or RSVP to the occasion
+    assert (
+        client.get(f"/api/v1/occasions/{occ_id}/rsvps", headers=outsider_headers).status_code == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/occasions/{occ_id}/rsvp",
+            headers=outsider_headers,
+            json={"status": "ACCEPTED"},
+        ).status_code
+        == 403
+    )
+
+    # Ananya accepts the invite (with optional note)
+    acc = client.post(
+        f"/api/v1/occasions/{occ_id}/rsvp",
+        headers=ananya_headers,
+        json={"status": "ACCEPTED", "note": "Bringing cupcakes!"},
+    )
+    assert acc.status_code == 200
+    acc_json = acc.json()
+    assert acc_json["myStatus"] == "ACCEPTED"
+    assert acc_json["acceptedCount"] == 2
+    assert acc_json["pendingCount"] == 2
+    assert {a["name"] for a in acc_json["attendees"]} == {"Rohan Kapoor", "Ananya V."}
+    ananya_row = next(a for a in acc_json["attendees"] if a["name"] == "Ananya V.")
+    assert ananya_row["note"] == "Bringing cupcakes!"
+
+    # Pending list clears for Ananya once accepted
+    assert client.get("/api/v1/circles", headers=ananya_headers).json()["occasionInvitations"] == []
+
+    # Kabir declines WITH optional reason note; Maya declines WITHOUT any note
+    dec_kabir = client.post(
+        f"/api/v1/occasions/{occ_id}/rsvp",
+        headers=kabir_headers,
+        json={"status": "DECLINED", "note": "Out of town for work"},
+    )
+    assert dec_kabir.status_code == 200
+    dec_maya = client.post(
+        f"/api/v1/occasions/{occ_id}/rsvp",
+        headers=late_headers,
+        json={"status": "DECLINED"},
+    )
+    assert dec_maya.status_code == 200
+    summary = dec_maya.json()
+    assert summary["acceptedCount"] == 2
+    assert summary["pendingCount"] == 0
+    assert summary["declinedCount"] == 2
+    kabir_entry = next(i for i in summary["invitations"] if i["name"] == "Kabir M.")
+    assert kabir_entry["status"] == "DECLINED"
+    assert kabir_entry["note"] == "Out of town for work"
+    maya_entry = next(i for i in summary["invitations"] if i["name"] == "Maya S.")
+    assert maya_entry["status"] == "DECLINED"
+    assert maya_entry["note"] is None
+
+    # Circle detail & Group gallery expose live attending roster and current user status
+    detail = client.get(f"/api/v1/circles/{circle_id}", headers=kabir_headers).json()
+    occ_rsvp = detail["occasions"][0]["rsvp"]
+    assert occ_rsvp["myStatus"] == "DECLINED"
+    assert occ_rsvp["myNote"] == "Out of town for work"
+    assert occ_rsvp["acceptedCount"] == 2
+    assert {a["name"] for a in occ_rsvp["attendees"]} == {"Rohan Kapoor", "Ananya V."}
+
+    gal_rsvp = client.get(f"/api/v1/groups/{occ_id}/gallery", headers=ananya_headers).json()["rsvp"]
+    assert gal_rsvp["acceptedCount"] == 2
+    assert gal_rsvp["myStatus"] == "ACCEPTED"
+
+    # Host received RSVP notifications for accept & decline with note
+    host_notifs = client.get("/api/v1/notifications", headers=host_headers).json()["notifications"]
+    assert any("accepted your invite to Rooftop Birthday Bash" in n["message"] for n in host_notifs)
+    assert any("Out of town for work" in n["message"] for n in host_notifs)
+
+    # Kabir changes his mind later and accepts -> moves cleanly into attending list!
+    upd = client.post(
+        f"/api/v1/occasions/{occ_id}/rsvp",
+        headers=kabir_headers,
+        json={"status": "ACCEPTED"},
+    ).json()
+    assert upd["acceptedCount"] == 3
+    assert upd["declinedCount"] == 1
+    assert {a["name"] for a in upd["attendees"]} == {"Rohan Kapoor", "Ananya V.", "Kabir M."}

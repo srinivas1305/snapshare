@@ -37,12 +37,18 @@ from app.domains.circles.schemas import (
     CircleSummary,
     CircleUpdateRequest,
     MyCirclesResponse,
+    PendingOccasionInviteItem,
+)
+from app.domains.occasions.invitations import (
+    build_occasion_rsvp_summary,
+    seed_pending_invitations_for_new_circle_member,
 )
 from app.domains.occasions.locations import build_google_maps_url
 from app.models.db_models import (
     Circle,
     CircleMember,
     Occasion,
+    OccasionInvitation,
     Photo,
     User,
     utcnow,
@@ -325,6 +331,7 @@ def _build_circle_detail(
                 role=access.role if access else "MEMBER",
                 mediaToken=media_token,
                 previewPhotoIds=preview_ids,
+                rsvp=build_occasion_rsvp_summary(db, occ, user.id),
                 createdAt=to_iso(occ.createdAt) or "",
             )
         )
@@ -414,7 +421,82 @@ def list_my_circles(
     summaries.sort(
         key=lambda item: (0 if item.myStatus == "APPROVED" else 1, item.updatedAt), reverse=False
     )
-    return MyCirclesResponse(circles=summaries, invitations=invitations)
+
+    approved_circle_ids = [item.id for item in summaries if item.myStatus == "APPROVED"]
+    occasion_invitations: list[PendingOccasionInviteItem] = []
+    if approved_circle_ids:
+        circle_occ_rows = list(
+            db.scalars(
+                select(Occasion)
+                .where(
+                    Occasion.circleId.in_(approved_circle_ids),
+                    Occasion.isActive.is_(True),
+                    Occasion.userId != current_user.id,
+                )
+                .order_by(Occasion.date.asc(), Occasion.createdAt.desc())
+            ).all()
+        )
+        occ_ids = [o.id for o in circle_occ_rows]
+        my_rsvp_map = (
+            {
+                r.occasionId: r.status
+                for r in db.scalars(
+                    select(OccasionInvitation).where(
+                        OccasionInvitation.occasionId.in_(occ_ids),
+                        OccasionInvitation.userId == current_user.id,
+                    )
+                ).all()
+            }
+            if occ_ids
+            else {}
+        )
+        host_ids = list({o.userId for o in circle_occ_rows})
+        hosts_by_id = (
+            {u.id: u for u in db.scalars(select(User).where(User.id.in_(host_ids))).all()}
+            if host_ids
+            else {}
+        )
+        for occ in circle_occ_rows:
+            if is_occasion_expired(occ):
+                continue
+            rsvp_status = my_rsvp_map.get(occ.id, "PENDING")
+            if rsvp_status != "PENDING":
+                continue
+            parent_circle = circles_by_id.get(occ.circleId or "")
+            if parent_circle is None:
+                continue
+            rsvp = build_occasion_rsvp_summary(db, occ, current_user.id)
+            host = hosts_by_id.get(occ.userId)
+            occasion_invitations.append(
+                PendingOccasionInviteItem(
+                    occasionId=occ.id,
+                    occasionName=occ.name,
+                    description=occ.description,
+                    circleId=parent_circle.id,
+                    circleName=parent_circle.name,
+                    accentColor=occ.accentColor,
+                    hostName=host.name if host else "Group Host",
+                    date=to_iso(occ.date) or "",
+                    venueName=occ.venueName,
+                    venueAddress=occ.venueAddress,
+                    venueMapUrl=build_google_maps_url(
+                        venue_name=occ.venueName,
+                        venue_address=occ.venueAddress,
+                        lat=occ.venueLat,
+                        lng=occ.venueLng,
+                        place_id=occ.venuePlaceId,
+                    ),
+                    accessCode=occ.accessCode,
+                    acceptedCount=rsvp.acceptedCount,
+                    attendees=rsvp.attendees,
+                )
+            )
+
+    return MyCirclesResponse(
+        circles=summaries,
+        invitations=invitations,
+        occasionInvitations=occasion_invitations,
+    )
 
 
 @router.post("/circles", response_model=CircleDetailResponse, status_code=status.HTTP_201_CREATED)
@@ -547,6 +629,7 @@ def request_join_circle(
             existing.note = note
             existing.reviewedById = existing.invitedById or circle.createdById
             existing.reviewedAt = utcnow()
+            seed_pending_invitations_for_new_circle_member(db, circle.id, current_user.id)
         else:
             existing.requestedName = requested_name
             existing.note = note
@@ -614,6 +697,7 @@ def respond_to_circle_invitation(
             row.requestedName = preferred_name
         row.reviewedById = row.invitedById or current_user.id
         row.reviewedAt = utcnow()
+        seed_pending_invitations_for_new_circle_member(db, circle.id, current_user.id)
     else:
         row.status = "DECLINED"
         row.reviewedById = current_user.id
@@ -814,6 +898,8 @@ def review_circle_request(
         row.status = "APPROVED"
         if payload.role is not None:
             row.role = payload.role
+        if row.userId:
+            seed_pending_invitations_for_new_circle_member(db, circle_id, row.userId)
     else:
         row.status = "DECLINED"
     row.reviewedById = current_user.id

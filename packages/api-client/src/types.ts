@@ -622,6 +622,7 @@ export interface GroupGalleryResponse {
   mediaToken: string;
   isStudioTeam: boolean;
   membership: GroupMemberPublic | null;
+  rsvp?: OccasionRsvpSummary | null;
   photos: GroupGalleryPhotoItem[];
 }
 
@@ -649,6 +650,28 @@ export interface GroupChatListResponse {
 
 export type CircleMemberRole = 'ADMIN' | 'MEMBER';
 export type CircleMemberStatus = 'INVITED' | 'PENDING' | 'APPROVED' | 'DECLINED';
+export type OccasionRsvpStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED';
+
+export interface OccasionInviteMemberPublic {
+  userId: string;
+  name: string;
+  email: string;
+  isHost: boolean;
+  status: OccasionRsvpStatus;
+  note?: string | null;
+  respondedAt?: string | null;
+}
+
+export interface OccasionRsvpSummary {
+  occasionId: string;
+  myStatus?: OccasionRsvpStatus | null;
+  myNote?: string | null;
+  acceptedCount: number;
+  pendingCount: number;
+  declinedCount: number;
+  attendees: OccasionInviteMemberPublic[];
+  invitations: OccasionInviteMemberPublic[];
+}
 
 export interface CircleMemberPublic {
   id: string;
@@ -698,9 +721,27 @@ export interface CirclePendingInviteItem {
   createdAt: string;
 }
 
+export interface PendingOccasionInviteItem {
+  occasionId: string;
+  occasionName: string;
+  description?: string | null;
+  circleId: string;
+  circleName: string;
+  accentColor: string;
+  hostName: string;
+  date: string;
+  venueName?: string | null;
+  venueAddress?: string | null;
+  venueMapUrl?: string | null;
+  accessCode: string;
+  acceptedCount: number;
+  attendees: OccasionInviteMemberPublic[];
+}
+
 export interface MyCirclesResponse {
   circles: CircleSummary[];
   invitations: CirclePendingInviteItem[];
+  occasionInvitations?: PendingOccasionInviteItem[];
 }
 
 export interface CircleOccasionItem {
@@ -730,6 +771,7 @@ export interface CircleOccasionItem {
   role: string;
   mediaToken?: string | null;
   previewPhotoIds: string[];
+  rsvp?: OccasionRsvpSummary | null;
   createdAt: string;
 }
 

@@ -36,6 +36,7 @@ import {
   View,
 } from 'react-native';
 import BrandMark from '@/components/BrandMark';
+import OccasionRsvpCard from '@/components/OccasionRsvpCard';
 import VenueLocationCard from '@/components/VenueLocationCard';
 import { useAuth } from '@/contexts/AuthContext';
 import { api, resolveMediaUrl, resolveWebBaseUrl } from '@/lib/api';
@@ -340,6 +341,8 @@ export default function CircleDetailScreen() {
                     venueMapUrl={occ.venueMapUrl}
                     variant="inline"
                   />
+
+                  {occ.rsvp ? <OccasionRsvpCard occasionId={occ.id} rsvp={occ.rsvp} /> : null}
 
                   <View style={styles.actionRow}>
                     <Pressable

@@ -474,4 +474,51 @@ describe('@snapshare/api-client auth refresh & requests', () => {
     expect(calls[1].method).toBe('POST');
     expect(calls[2].url).toBe('https://api.example.com/api/v1/circles/c1/invite');
   });
+
+  it('calls occasion RSVP endpoints with accept and optional decline note', async () => {
+    const storage = new MemoryTokenStorage();
+    await storage.setTokens({ accessToken: 'tok-rsvp', refreshToken: 'ref-rsvp' });
+    const bodies: unknown[] = [];
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.body) bodies.push(JSON.parse(String(init.body)));
+      if (url.endsWith('/occasions/occ-1/rsvps') || url.endsWith('/occasions/occ-1/rsvp')) {
+        return new Response(
+          JSON.stringify({
+            occasionId: 'occ-1',
+            myStatus: 'DECLINED',
+            myNote: 'Out of town',
+            acceptedCount: 1,
+            pendingCount: 0,
+            declinedCount: 1,
+            attendees: [
+              {
+                userId: 'u1',
+                name: 'Rohan',
+                email: 'rohan@snap.io',
+                isHost: true,
+                status: 'ACCEPTED',
+              },
+            ],
+            invitations: [],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const client = new SnapShareApiClient({
+      baseUrl: 'https://api.example.com',
+      tokenStorage: storage,
+      fetchImpl: mockFetch as typeof fetch,
+    });
+
+    const summary = await client.occasions.getRsvps('occ-1');
+    expect(summary.acceptedCount).toBe(1);
+    const declined = await client.occasions.respondRsvp('occ-1', 'DECLINED', 'Out of town');
+    expect(declined.myStatus).toBe('DECLINED');
+    expect(bodies[0]).toEqual({ status: 'DECLINED', note: 'Out of town' });
+  });
 });

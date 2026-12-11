@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.domains.occasions.invitations import OccasionInviteMemberPublic, OccasionRsvpSummary
+
 
 class CircleCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
@@ -88,9 +90,27 @@ class CirclePendingInviteItem(BaseModel):
     createdAt: str
 
 
+class PendingOccasionInviteItem(BaseModel):
+    occasionId: str
+    occasionName: str
+    description: str | None = None
+    circleId: str
+    circleName: str
+    accentColor: str
+    hostName: str
+    date: str
+    venueName: str | None = None
+    venueAddress: str | None = None
+    venueMapUrl: str | None = None
+    accessCode: str
+    acceptedCount: int = 0
+    attendees: list[OccasionInviteMemberPublic] = Field(default_factory=list)
+
+
 class MyCirclesResponse(BaseModel):
     circles: list[CircleSummary] = Field(default_factory=list)
     invitations: list[CirclePendingInviteItem] = Field(default_factory=list)
+    occasionInvitations: list[PendingOccasionInviteItem] = Field(default_factory=list)
 
 
 class CircleOccasionItem(BaseModel):
@@ -120,6 +140,7 @@ class CircleOccasionItem(BaseModel):
     role: str
     mediaToken: str | None = None
     previewPhotoIds: list[str] = Field(default_factory=list)
+    rsvp: OccasionRsvpSummary | None = None
     createdAt: str
 
 

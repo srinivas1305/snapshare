@@ -52,6 +52,7 @@ import {
 import BrandMark from '@/components/BrandMark';
 import DurationPicker from '@/components/DurationPicker';
 import LocationAutocompleteField, { type MobileVenueValue } from '@/components/LocationAutocompleteField';
+import OccasionRsvpCard from '@/components/OccasionRsvpCard';
 import PhotoLightboxModal from '@/components/PhotoLightboxModal';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import VenueLocationCard from '@/components/VenueLocationCard';
@@ -138,6 +139,12 @@ export default function OccasionDetailScreen() {
     queryKey: ['occasion-group', occasionId],
     queryFn: () => api.groups.manage(occasionId, { baseUrl: resolveWebBaseUrl() }),
     enabled: Boolean(occasionId) && tab === 'group',
+  });
+
+  const rsvpsQuery = useQuery({
+    queryKey: ['occasion-rsvps', occasionId],
+    queryFn: () => api.occasions.getRsvps(occasionId),
+    enabled: Boolean(occasionId) && Boolean(occasionQuery.data?.circleId) && tab === 'group',
   });
 
   const chatQuery = useQuery({
@@ -753,6 +760,12 @@ export default function OccasionDetailScreen() {
       {/* GROUP TAB */}
       {tab === 'group' && (
         <View style={{ gap: 12 }}>
+          {occasion.circleId && rsvpsQuery.data ? (
+            <View style={[ui.card, { padding: 14, gap: 10 }]}>
+              <Text style={ui.kicker}>Group Invitations & Attending Guests</Text>
+              <OccasionRsvpCard occasionId={occasion.id} rsvp={rsvpsQuery.data} />
+            </View>
+          ) : null}
           {groupManageQuery.data && (
             <>
               <View style={[ui.card, { padding: 14, gap: 10 }]}>

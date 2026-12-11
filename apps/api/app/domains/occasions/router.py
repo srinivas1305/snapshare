@@ -24,10 +24,13 @@ from app.core.database import get_db
 from app.core.deps import (
     compute_expires_at,
     ensure_group_invite_code,
+    ensure_public_occasion_active,
     ensure_utc,
     generate_unique_group_invite_code,
     get_approved_circle_member,
     get_current_user,
+    get_occasion_access,
+    has_approved_occasion_or_circle_access,
     is_occasion_circle_restricted,
     is_occasion_expired,
     logo_public_url,
@@ -39,6 +42,13 @@ from app.core.deps import (
 )
 from app.core.security import create_studio_media_token, generate_access_code
 from app.core.storage import storage
+from app.domains.occasions.invitations import (
+    OccasionRsvpRequest,
+    OccasionRsvpSummary,
+    build_occasion_rsvp_summary,
+    seed_occasion_invitations_for_circle,
+    send_rsvp_response_notification,
+)
 from app.domains.occasions.locations import (
     LocationResolveLinkRequest,
     LocationResolveLinkResponse,
@@ -62,13 +72,14 @@ from app.domains.occasions.schemas import (
 )
 from app.models.db_models import (
     Circle,
-    CircleMember,
     Collaborator,
     GroupNotification,
     Occasion,
     OccasionGroupMember,
+    OccasionInvitation,
     Photo,
     User,
+    utcnow,
 )
 
 router = APIRouter(tags=["Occasions & Collaborators"])
@@ -334,31 +345,21 @@ def create_occasion(
     db.flush()
 
     if target_circle is not None:
-        other_members = list(
-            db.scalars(
-                select(CircleMember).where(
-                    CircleMember.circleId == target_circle.id,
-                    CircleMember.status == "APPROVED",
-                    CircleMember.userId.is_not(None),
-                )
-            ).all()
+        notified_uids = seed_occasion_invitations_for_circle(
+            db, occasion, target_circle, current_user.id
         )
-        notified_uids = {
-            cm.userId for cm in other_members if cm.userId and cm.userId != current_user.id
-        }
-        if target_circle.createdById != current_user.id:
-            notified_uids.add(target_circle.createdById)
         for uid in notified_uids:
             db.add(
                 GroupNotification(
                     occasionId=occasion.id,
                     userId=uid,
-                    title=f"{target_circle.name} · New occasion",
+                    title=f"{target_circle.name} · Occasion invite",
                     message=(
-                        f"{current_user.name} created {occasion.name} inside {target_circle.name}."
+                        f"{current_user.name} invited you to {occasion.name} in "
+                        f"{target_circle.name}."
                     ),
                     triggerType="CIRCLE_OCCASION",
-                    targetUrl=f"/groups/{occasion.id}",
+                    targetUrl=f"/circles/{target_circle.id}",
                     emailSent=False,
                 )
             )
@@ -778,3 +779,71 @@ def respond_to_collaboration(
         status=collab.status,
         createdAt=to_iso(collab.createdAt) or "",
     )
+
+
+def _require_rsvp_access(
+    occasion_id: str, current_user: User, db: Session
+) -> tuple[Occasion, bool]:
+    occ = db.get(Occasion, occasion_id)
+    if occ is None or not occ.isActive:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Occasion not found or inactive",
+        )
+    is_team = get_occasion_access(occ.id, current_user.id, db) is not None
+    if is_team:
+        return occ, True
+    if not has_approved_occasion_or_circle_access(occ, current_user.id, db):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only approved group members can view or respond to this occasion invite",
+        )
+    occ = ensure_public_occasion_active(occ)
+    return occ, False
+
+
+@router.get("/occasions/{occasion_id}/rsvps", response_model=OccasionRsvpSummary)
+def get_occasion_rsvps(
+    occasion_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OccasionRsvpSummary:
+    """List RSVP counts, accepted attendees, and invite breakdown for a Group occasion."""
+    occ, _ = _require_rsvp_access(occasion_id, current_user, db)
+    return build_occasion_rsvp_summary(db, occ, current_user.id)
+
+
+@router.post("/occasions/{occasion_id}/rsvp", response_model=OccasionRsvpSummary)
+def respond_occasion_rsvp(
+    occasion_id: str,
+    payload: OccasionRsvpRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OccasionRsvpSummary:
+    """Accept or decline (with optional note) a Group occasion invitation."""
+    occ, _ = _require_rsvp_access(occasion_id, current_user, db)
+    clean_note = payload.note.strip() if payload.note and payload.note.strip() else None
+
+    row = db.scalar(
+        select(OccasionInvitation).where(
+            OccasionInvitation.occasionId == occ.id,
+            OccasionInvitation.userId == current_user.id,
+        )
+    )
+    if row is None:
+        row = OccasionInvitation(
+            occasionId=occ.id,
+            userId=current_user.id,
+            status=payload.status,
+            note=clean_note,
+            respondedAt=utcnow(),
+        )
+        db.add(row)
+    else:
+        row.status = payload.status
+        row.note = clean_note
+        row.respondedAt = utcnow()
+
+    db.commit()
+    send_rsvp_response_notification(db, occ, current_user, payload.status, clean_note)
+    return build_occasion_rsvp_summary(db, occ, current_user.id)

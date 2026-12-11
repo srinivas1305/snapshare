@@ -132,6 +132,9 @@ export default function DashboardPage() {
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [groupFormError, setGroupFormError] = useState<string | null>(null);
   const [respondingCircleId, setRespondingCircleId] = useState<string | null>(null);
+  const [decliningOccId, setDecliningOccId] = useState<string | null>(null);
+  const [declineOccNote, setDeclineOccNote] = useState('');
+  const [respondingOccId, setRespondingOccId] = useState<string | null>(null);
 
   const circlesQuery = useQuery({
     queryKey: ['circles'],
@@ -141,6 +144,7 @@ export default function DashboardPage() {
 
   const myCircles = circlesQuery.data?.circles ?? [];
   const circleInvites = circlesQuery.data?.invitations ?? [];
+  const occasionInvites = circlesQuery.data?.occasionInvitations ?? [];
   const pendingInvites = (invitesQuery.data ?? []).filter((inv) => inv.status === 'PENDING');
   const occasions = occasionsQuery.data ?? [];
   const myGroups = myGroupsQuery.data ?? [];
@@ -185,6 +189,25 @@ export default function DashboardPage() {
       await queryClient.invalidateQueries({ queryKey: ['circles'] });
     } finally {
       setRespondingCircleId(null);
+    }
+  };
+
+  const handleRespondOccasionInvite = async (
+    occasionId: string,
+    status: 'ACCEPTED' | 'DECLINED',
+    note?: string | null
+  ) => {
+    setRespondingOccId(occasionId);
+    try {
+      await api.occasions.respondRsvp(occasionId, status, note);
+      setDecliningOccId(null);
+      setDeclineOccNote('');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['circles'] }),
+        queryClient.invalidateQueries({ queryKey: ['circle-detail'] }),
+      ]);
+    } finally {
+      setRespondingOccId(null);
     }
   };
 
@@ -268,6 +291,114 @@ export default function DashboardPage() {
                 </div>
               </div>
             ))}
+          </div>
+        </section>
+      )}
+
+      {occasionInvites.length > 0 && (
+        <section className="border border-amber-200/90 border-l-4 border-l-accent bg-amber-50/40 rounded-xl p-5 space-y-3">
+          <h2 className="text-sm font-display font-semibold text-neutral-900">
+            Occasion Invitations ({occasionInvites.length})
+          </h2>
+          <div className="space-y-2.5">
+            {occasionInvites.map((inv) => {
+              const isDecliningThis = decliningOccId === inv.occasionId;
+              const attendeeNames = inv.attendees.slice(0, 3).map((a) => a.name);
+              const extraCount = Math.max(0, inv.attendees.length - attendeeNames.length);
+              return (
+                <div
+                  key={inv.occasionId}
+                  className="bg-white border border-neutral-200/90 rounded-lg px-4 py-3 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs space-y-0.5 min-w-0">
+                      <p className="font-medium text-neutral-900 flex flex-wrap items-center gap-2">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
+                          style={{ backgroundColor: inv.accentColor }}
+                        />
+                        <Link
+                          to={`/circles/${inv.circleId}`}
+                          className="hover:underline underline-offset-4"
+                        >
+                          {inv.occasionName}
+                        </Link>
+                        <span className="badge-mono text-[10px] py-0">{inv.circleName}</span>
+                      </p>
+                      <p className="text-neutral-500">
+                        Host: {inv.hostName} · {formatEventDateTime(inv.date)}
+                        {inv.venueName ? ` · ${inv.venueName}` : ''}
+                      </p>
+                      {inv.acceptedCount > 0 && (
+                        <p className="text-neutral-600 tabular-nums">
+                          Going ({inv.acceptedCount}): {attendeeNames.join(', ')}
+                          {extraCount > 0 ? ` +${extraCount} more` : ''}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={respondingOccId === inv.occasionId}
+                        onClick={() =>
+                          void handleRespondOccasionInvite(inv.occasionId, 'ACCEPTED')
+                        }
+                        className="btn-primary text-xs py-1.5 px-3"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        disabled={respondingOccId === inv.occasionId}
+                        onClick={() => {
+                          if (isDecliningThis) {
+                            setDecliningOccId(null);
+                          } else {
+                            setDecliningOccId(inv.occasionId);
+                            setDeclineOccNote('');
+                          }
+                        }}
+                        className="btn-secondary text-xs py-1.5 px-3"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                  {isDecliningThis && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleRespondOccasionInvite(
+                          inv.occasionId,
+                          'DECLINED',
+                          declineOccNote.trim() || null
+                        );
+                      }}
+                      className="flex flex-wrap items-center gap-2 pt-2 border-t border-neutral-100"
+                    >
+                      <input
+                        type="text"
+                        maxLength={500}
+                        value={declineOccNote}
+                        onChange={(e) => setDeclineOccNote(e.target.value)}
+                        placeholder="Optional note (e.g. Out of town this weekend)"
+                        aria-label={`Optional decline note for ${inv.occasionName}`}
+                        className="input-field text-xs py-1.5 flex-1 min-w-[200px]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={respondingOccId === inv.occasionId}
+                        className="btn-primary text-xs py-1.5 px-3"
+                      >
+                        Confirm decline
+                      </button>
+                    </form>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </section>
       )}

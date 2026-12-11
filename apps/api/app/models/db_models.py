@@ -72,6 +72,9 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    occasionInvitations: Mapped[list["OccasionInvitation"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class Circle(Base):
@@ -275,6 +278,9 @@ class Occasion(Base):
         back_populates="occasion", cascade="all, delete-orphan"
     )
     notificationPreferences: Mapped[list["GroupNotificationPreference"]] = relationship(
+        back_populates="occasion", cascade="all, delete-orphan"
+    )
+    invitations: Mapped[list["OccasionInvitation"]] = relationship(
         back_populates="occasion", cascade="all, delete-orphan"
     )
 
@@ -682,3 +688,42 @@ class GroupNotificationPreference(Base):
 
     occasion: Mapped["Occasion"] = relationship(back_populates="notificationPreferences")
     user: Mapped["User"] = relationship(back_populates="notificationPreferences")
+
+
+class OccasionInvitation(Base):
+    """Per-member occasion invitation / RSVP status (with optional note) inside a Group."""
+
+    __tablename__ = "OccasionInvitation"
+    __table_args__ = (UniqueConstraint("occasionId", "userId", name="uq_occasion_invitation_user"),)
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    occasionId: Mapped[str] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    userId: Mapped[str] = mapped_column(
+        "userId",
+        String,
+        ForeignKey("User.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status: Mapped[str] = mapped_column(
+        "status", String, nullable=False, default="PENDING", index=True
+    )
+    note: Mapped[str | None] = mapped_column("note", Text, nullable=True)
+    respondedAt: Mapped[datetime | None] = mapped_column(
+        "respondedAt", DateTime(timezone=True), nullable=True
+    )
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updatedAt: Mapped[datetime] = mapped_column(
+        "updatedAt", DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    occasion: Mapped["Occasion"] = relationship(back_populates="invitations")
+    user: Mapped["User"] = relationship(back_populates="occasionInvitations")

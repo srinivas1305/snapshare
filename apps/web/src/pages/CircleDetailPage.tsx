@@ -23,6 +23,7 @@ import {
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
+import OccasionRsvpWidget from '@/components/OccasionRsvpWidget';
 import VenueLocationCard from '@/components/VenueLocationCard';
 import { useAuth } from '@/contexts/AuthContext';
 import { api, resolveMediaUrl } from '@/lib/api';
@@ -435,6 +436,10 @@ export default function CircleDetailPage() {
                       />
                     </div>
                   </div>
+
+                  {occ.rsvp && (
+                    <OccasionRsvpWidget occasionId={occ.id} rsvp={occ.rsvp} compact />
+                  )}
 
                   <div className="space-y-2.5 pt-3 border-t border-neutral-100">
                     <div className="flex items-center justify-between text-[11px] font-mono text-neutral-500 tabular-nums">

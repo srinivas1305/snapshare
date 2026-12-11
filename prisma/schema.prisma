@@ -24,6 +24,7 @@ model User {
   notificationPrefs  GroupNotificationPreference[]
   createdCircles     Circle[]
   circleMemberships  CircleMember[]
+  occasionInvitations OccasionInvitation[]
 }
 
 model Circle {
@@ -113,6 +114,7 @@ model Occasion {
   groupMessages       GroupMessage[]
   photoReactions      PhotoReaction[]
   notificationPrefs   GroupNotificationPreference[]
+  invitations         OccasionInvitation[]
 
   @@index([accessCode])
   @@index([userId])
@@ -300,4 +302,22 @@ model GroupNotificationPreference {
   @@unique([occasionId, userId])
   @@index([occasionId])
   @@index([userId])
+}
+
+model OccasionInvitation {
+  id          String    @id @default(cuid())
+  occasionId  String
+  occasion    Occasion  @relation(fields: [occasionId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status      String    @default("PENDING")
+  note        String?
+  respondedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([occasionId, userId])
+  @@index([occasionId])
+  @@index([userId])
+  @@index([status])
 }
