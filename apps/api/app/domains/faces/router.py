@@ -30,6 +30,7 @@ from app.core.deps import (
     get_optional_user,
     require_active_public_occasion_by_code,
     require_occasion_access,
+    require_occasion_circle_access_if_restricted,
     to_iso,
 )
 from app.core.security import create_photo_access_token, hash_ip, verify_studio_media_token
@@ -439,6 +440,7 @@ def match_guest_face(
         )
 
     occasion = require_active_public_occasion_by_code(payload.accessCode, db)
+    require_occasion_circle_access_if_restricted(occasion, current_user, db)
 
     photos = list(
         db.scalars(
@@ -480,6 +482,7 @@ async def match_guest_selfie_image(
 ) -> FaceMatchResponse:
     """Extract selfie embedding server-side with InsightFace ONNX and match via pgvector."""
     occasion = require_active_public_occasion_by_code(accessCode, db)
+    require_occasion_circle_access_if_restricted(occasion, current_user, db)
 
     image_bytes = await file.read()
     if not image_bytes:

@@ -168,6 +168,9 @@ class GroupGalleryResponse(BaseModel):
     accentColor: str
     logoUrl: str | None
     photographerBio: str | None
+    circleId: str | None = None
+    circleName: str | None = None
+    groupRestricted: bool = False
     photoCount: int
     faceProcessedCount: int
     messageCount: int = 0

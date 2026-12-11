@@ -64,6 +64,115 @@ class User(Base):
     notificationPreferences: Mapped[list["GroupNotificationPreference"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    createdCircles: Mapped[list["Circle"]] = relationship(
+        back_populates="createdBy", cascade="all, delete-orphan"
+    )
+    circleMemberships: Mapped[list["CircleMember"]] = relationship(
+        foreign_keys="[CircleMember.userId]",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+
+
+class Circle(Base):
+    """Persistent social group/circle that owns group-restricted occasions."""
+
+    __tablename__ = "Circle"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    name: Mapped[str] = mapped_column("name", String, nullable=False)
+    description: Mapped[str | None] = mapped_column("description", Text, nullable=True)
+    inviteCode: Mapped[str] = mapped_column(
+        "inviteCode", String, unique=True, nullable=False, index=True
+    )
+    accentColor: Mapped[str] = mapped_column(
+        "accentColor", String, nullable=False, default="#18181b"
+    )
+    allowMemberOccasions: Mapped[bool] = mapped_column(
+        "allowMemberOccasions", Boolean, nullable=False, default=True
+    )
+    createdById: Mapped[str] = mapped_column(
+        "createdById",
+        String,
+        ForeignKey("User.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updatedAt: Mapped[datetime] = mapped_column(
+        "updatedAt", DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    createdBy: Mapped["User"] = relationship(back_populates="createdCircles")
+    members: Mapped[list["CircleMember"]] = relationship(
+        back_populates="circle", cascade="all, delete-orphan"
+    )
+    occasions: Mapped[list["Occasion"]] = relationship(
+        back_populates="circle", cascade="all, delete-orphan"
+    )
+
+
+class CircleMember(Base):
+    """Membership or invitation record linking a user/email to a persistent Group (Circle)."""
+
+    __tablename__ = "CircleMember"
+    __table_args__ = (
+        UniqueConstraint("circleId", "userId", name="uq_circle_member_user"),
+        UniqueConstraint("circleId", "invitedEmail", name="uq_circle_member_email"),
+    )
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    circleId: Mapped[str] = mapped_column(
+        "circleId",
+        String,
+        ForeignKey("Circle.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    userId: Mapped[str | None] = mapped_column(
+        "userId",
+        String,
+        ForeignKey("User.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    invitedEmail: Mapped[str | None] = mapped_column(
+        "invitedEmail", String, nullable=True, index=True
+    )
+    requestedName: Mapped[str] = mapped_column("requestedName", String, nullable=False)
+    role: Mapped[str] = mapped_column("role", String, nullable=False, default="MEMBER")
+    status: Mapped[str] = mapped_column(
+        "status", String, nullable=False, default="PENDING", index=True
+    )
+    note: Mapped[str | None] = mapped_column("note", Text, nullable=True)
+    invitedById: Mapped[str | None] = mapped_column(
+        "invitedById",
+        String,
+        ForeignKey("User.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reviewedById: Mapped[str | None] = mapped_column(
+        "reviewedById",
+        String,
+        ForeignKey("User.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reviewedAt: Mapped[datetime | None] = mapped_column(
+        "reviewedAt", DateTime(timezone=True), nullable=True
+    )
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updatedAt: Mapped[datetime] = mapped_column(
+        "updatedAt", DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    circle: Mapped["Circle"] = relationship(back_populates="members")
+    user: Mapped["User | None"] = relationship(
+        foreign_keys=[userId], back_populates="circleMemberships"
+    )
 
 
 class Occasion(Base):
@@ -122,8 +231,19 @@ class Occasion(Base):
     userId: Mapped[str] = mapped_column(
         "userId", String, ForeignKey("User.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    circleId: Mapped[str | None] = mapped_column(
+        "circleId",
+        String,
+        ForeignKey("Circle.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    groupRestricted: Mapped[bool] = mapped_column(
+        "groupRestricted", Boolean, nullable=False, default=False
+    )
 
     owner: Mapped["User"] = relationship(back_populates="occasions")
+    circle: Mapped["Circle | None"] = relationship(back_populates="occasions")
     photos: Mapped[list["Photo"]] = relationship(
         back_populates="occasion", cascade="all, delete-orphan"
     )

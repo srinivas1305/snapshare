@@ -5,6 +5,15 @@ import type {
   AuthTokenResponse,
   BatchUploadResponse,
   BulkDeleteResponse,
+  CircleCreateInput,
+  CircleDetailResponse,
+  CircleInviteEmailInput,
+  CircleInvitePreviewResponse,
+  CircleInviteRotateResponse,
+  CircleMemberPublic,
+  CircleMemberRole,
+  CircleSummary,
+  CircleUpdateInput,
   CollaborationInviteItem,
   CollaboratorPublic,
   DeliveryCreateResponse,
@@ -28,6 +37,7 @@ import type {
   LocationSuggestion,
   LocationSuggestOptions,
   LocationSuggestResponse,
+  MyCirclesResponse,
   MyGroupSummary,
   NotificationListResponse,
   OccasionAnalyticsResponse,
@@ -747,5 +757,97 @@ export class SnapShareApiClient {
 
     markAllRead: (): Promise<{ markedRead: number }> =>
       this.request<{ markedRead: number }>('/notifications/read-all', { method: 'POST' }),
+  };
+
+  readonly circles = {
+    list: (baseUrl?: string): Promise<MyCirclesResponse> => {
+      const qs = baseUrl ? `?baseUrl=${encodeURIComponent(baseUrl)}` : '';
+      return this.request<MyCirclesResponse>(`/circles${qs}`);
+    },
+
+    create: (input: CircleCreateInput, baseUrl?: string): Promise<CircleDetailResponse> => {
+      const qs = baseUrl ? `?baseUrl=${encodeURIComponent(baseUrl)}` : '';
+      return this.request<CircleDetailResponse>(`/circles${qs}`, {
+        method: 'POST',
+        ...this.jsonBody(input),
+      });
+    },
+
+    get: (circleId: string, baseUrl?: string): Promise<CircleDetailResponse> => {
+      const qs = baseUrl ? `?baseUrl=${encodeURIComponent(baseUrl)}` : '';
+      return this.request<CircleDetailResponse>(`/circles/${circleId}${qs}`);
+    },
+
+    update: (
+      circleId: string,
+      input: CircleUpdateInput,
+      baseUrl?: string
+    ): Promise<CircleSummary> => {
+      const qs = baseUrl ? `?baseUrl=${encodeURIComponent(baseUrl)}` : '';
+      return this.request<CircleSummary>(`/circles/${circleId}${qs}`, {
+        method: 'PATCH',
+        ...this.jsonBody(input),
+      });
+    },
+
+    remove: (circleId: string): Promise<{ deleted: boolean }> =>
+      this.request<{ deleted: boolean }>(`/circles/${circleId}`, { method: 'DELETE' }),
+
+    inviteEmail: (
+      circleId: string,
+      input: CircleInviteEmailInput
+    ): Promise<CircleMemberPublic> =>
+      this.request<CircleMemberPublic>(`/circles/${circleId}/invite`, {
+        method: 'POST',
+        ...this.jsonBody(input),
+      }),
+
+    respondInvitation: (
+      membershipId: string,
+      action: 'accept' | 'decline',
+      name?: string,
+      baseUrl?: string
+    ): Promise<CircleSummary> => {
+      const qs = baseUrl ? `?baseUrl=${encodeURIComponent(baseUrl)}` : '';
+      return this.request<CircleSummary>(`/circles/invitations/${membershipId}/respond${qs}`, {
+        method: 'POST',
+        ...this.jsonBody({ action, name }),
+      });
+    },
+
+    previewInvite: (inviteCode: string): Promise<CircleInvitePreviewResponse> =>
+      this.request<CircleInvitePreviewResponse>(`/circles/invite/${inviteCode}`),
+
+    requestJoin: (
+      inviteCode: string,
+      input?: { name?: string; note?: string }
+    ): Promise<CircleMemberPublic> =>
+      this.request<CircleMemberPublic>(`/circles/invite/${inviteCode}/request`, {
+        method: 'POST',
+        ...this.jsonBody(input ?? {}),
+      }),
+
+    reviewRequest: (
+      circleId: string,
+      memberId: string,
+      action: 'approve' | 'decline',
+      role?: CircleMemberRole
+    ): Promise<CircleMemberPublic> =>
+      this.request<CircleMemberPublic>(`/circles/${circleId}/requests/${memberId}`, {
+        method: 'POST',
+        ...this.jsonBody(role ? { action, role } : { action }),
+      }),
+
+    removeMember: (circleId: string, memberId: string): Promise<{ removed: boolean }> =>
+      this.request<{ removed: boolean }>(`/circles/${circleId}/members/${memberId}`, {
+        method: 'DELETE',
+      }),
+
+    rotateInvite: (circleId: string, baseUrl?: string): Promise<CircleInviteRotateResponse> => {
+      const qs = baseUrl ? `?baseUrl=${encodeURIComponent(baseUrl)}` : '';
+      return this.request<CircleInviteRotateResponse>(`/circles/${circleId}/rotate-invite${qs}`, {
+        method: 'POST',
+      });
+    },
   };
 }

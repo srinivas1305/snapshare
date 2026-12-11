@@ -107,6 +107,22 @@ def ensure_phase3_schema(target_engine) -> bool:
                 )
             )
             conn.execute(
+                text(
+                    'ALTER TABLE "Occasion" '
+                    'ADD COLUMN IF NOT EXISTS "circleId" TEXT '
+                    'REFERENCES "Circle"("id") ON DELETE CASCADE;'
+                )
+            )
+            conn.execute(
+                text('CREATE INDEX IF NOT EXISTS ix_occasion_circleid ON "Occasion" ("circleId");')
+            )
+            conn.execute(
+                text(
+                    'ALTER TABLE "Occasion" '
+                    'ADD COLUMN IF NOT EXISTS "groupRestricted" BOOLEAN NOT NULL DEFAULT FALSE;'
+                )
+            )
+            conn.execute(
                 text('ALTER TABLE "GroupNotification" ADD COLUMN IF NOT EXISTS "targetUrl" TEXT;')
             )
             conn.execute(
@@ -171,6 +187,23 @@ def ensure_phase3_schema(target_engine) -> bool:
                     'ON "Occasion" ("groupInviteCode");'
                 )
             )
+            if "circleId" not in occ_cols:
+                conn.execute(
+                    text(
+                        'ALTER TABLE "Occasion" '
+                        'ADD COLUMN "circleId" TEXT REFERENCES "Circle"("id") ON DELETE CASCADE;'
+                    )
+                )
+            conn.execute(
+                text('CREATE INDEX IF NOT EXISTS ix_occasion_circleid ON "Occasion" ("circleId");')
+            )
+            if "groupRestricted" not in occ_cols:
+                conn.execute(
+                    text(
+                        'ALTER TABLE "Occasion" '
+                        'ADD COLUMN "groupRestricted" BOOLEAN NOT NULL DEFAULT 0;'
+                    )
+                )
             cols = {
                 row[1]
                 for row in conn.execute(text('PRAGMA table_info("FaceDescriptor")')).fetchall()

@@ -1,0 +1,350 @@
+"""Tests for persistent Groups (Circles), invites, member occasions, and 403 restriction."""
+
+from datetime import UTC, datetime, timedelta
+
+from tests.conftest import (
+    make_facenet_vector,
+    make_test_image_bytes,
+    register_and_auth_headers,
+)
+
+
+def test_circle_lifecycle_group_restricted_occasions_and_strict_403(client) -> None:
+    admin_headers, _ = register_and_auth_headers(client, "Rohan Kapoor", "rohan@circle.io")
+    friend_headers, _ = register_and_auth_headers(client, "Ananya Verma", "ananya@circle.io")
+    outsider_headers, _ = register_and_auth_headers(client, "Random Stranger", "outsider@other.io")
+
+    # 1. Admin creates a persistent Group (Circle)
+    create_res = client.post(
+        "/api/v1/circles",
+        headers=admin_headers,
+        json={
+            "name": "College Reunion Crew",
+            "description": "Private weekend trips & house parties",
+            "accentColor": "#b45309",
+            "allowMemberOccasions": True,
+        },
+    )
+    assert create_res.status_code == 201
+    circle_detail = create_res.json()
+    circle = circle_detail["circle"]
+    circle_id = circle["id"]
+    invite_code = circle["inviteCode"]
+    assert invite_code
+    assert circle["canCreateOccasion"] is True
+    assert circle_detail["canCreateOccasion"] is True
+
+    # 2. Admin creates an occasion INSIDE the Circle -> strictly restricted to the Circle
+    occ_res = client.post(
+        "/api/v1/occasions",
+        headers=admin_headers,
+        json={
+            "name": "Goa Villa Weekend",
+            "date": (datetime.now(UTC) + timedelta(days=2)).isoformat(),
+            "durationDays": 7,
+            "slideshowEnabled": True,
+            "circleId": circle_id,
+        },
+    )
+    assert occ_res.status_code == 201
+    occ = occ_res.json()
+    occ_id = occ["id"]
+    access_code = occ["accessCode"]
+    occ_invite_code = occ["groupInviteCode"]
+    assert occ["circleId"] == circle_id
+    assert occ["circleName"] == "College Reunion Crew"
+    assert occ["groupRestricted"] is True
+
+    # Upload 2 photos and attach a face vector so selfie scan & downloads can be verified
+    up = client.post(
+        f"/api/v1/occasions/{occ_id}/photos",
+        headers=admin_headers,
+        files=[
+            ("files", ("friend.jpg", make_test_image_bytes(600, 400), "image/jpeg")),
+            ("files", ("beach.jpg", make_test_image_bytes(600, 400), "image/jpeg")),
+        ],
+    )
+    assert up.status_code == 201
+    uploaded = {item["fileName"]: item["id"] for item in up.json()["uploaded"]}
+    p_friend = uploaded["friend.jpg"]
+    p_beach = uploaded["beach.jpg"]
+
+    target_vec = make_facenet_vector(seed=17)
+    assert (
+        client.post(
+            f"/api/v1/photos/{p_friend}/faces",
+            headers=admin_headers,
+            json={
+                "faces": [
+                    {"descriptor": target_vec, "x": 0.2, "y": 0.2, "width": 0.2, "height": 0.2}
+                ]
+            },
+        ).status_code
+        == 200
+    )
+
+    # 3. Outsiders (anonymous + signed-in non-member) get 403 across all occasion surfaces
+    assert client.get(f"/api/v1/gallery/{access_code}").status_code == 403
+    assert client.get(f"/api/v1/gallery/{access_code}", headers=outsider_headers).status_code == 403
+    assert (
+        client.post(
+            "/api/v1/face/match",
+            headers=outsider_headers,
+            json={"accessCode": access_code, "descriptor": target_vec, "sensitivity": "balanced"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/gallery/{access_code}/download",
+            headers=outsider_headers,
+            json={"photoIds": [p_friend]},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/gallery/{access_code}/deliver",
+            headers=outsider_headers,
+            json={
+                "photoIds": [p_friend],
+                "channel": "EMAIL",
+                "recipientEmail": "outsider@other.io",
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/v1/groups/invite/{occ_invite_code}",
+            headers=outsider_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(f"/api/v1/groups/{occ_id}/gallery", headers=outsider_headers).status_code == 403
+    )
+    assert client.get(f"/api/v1/circles/{circle_id}", headers=outsider_headers).status_code == 403
+
+    # 4. Friend previews shareable Circle invite link -> sees metadata only (not private occasions)
+    preview = client.get(f"/api/v1/circles/invite/{invite_code}", headers=friend_headers)
+    assert preview.status_code == 200
+    preview_data = preview.json()
+    assert preview_data["name"] == "College Reunion Crew"
+    assert preview_data["occasionCount"] == 1
+    assert "occasions" not in preview_data
+
+    # Friend requests to join by name
+    req_res = client.post(
+        f"/api/v1/circles/invite/{invite_code}/request",
+        headers=friend_headers,
+        json={"name": "Ananya V.", "note": "From Goa crew"},
+    )
+    assert req_res.status_code == 200
+    member_id = req_res.json()["id"]
+    assert req_res.json()["status"] == "PENDING"
+
+    # Pending friend STILL gets 403 on the occasion and empty occasions on Circle detail
+    assert client.get(f"/api/v1/gallery/{access_code}", headers=friend_headers).status_code == 403
+    pending_detail = client.get(f"/api/v1/circles/{circle_id}", headers=friend_headers).json()
+    assert pending_detail["circle"]["myStatus"] == "PENDING"
+    assert pending_detail["occasions"] == []
+
+    # 5. Admin approves Friend
+    review_res = client.post(
+        f"/api/v1/circles/{circle_id}/requests/{member_id}",
+        headers=admin_headers,
+        json={"action": "approve"},
+    )
+    assert review_res.status_code == 200
+    assert review_res.json()["status"] == "APPROVED"
+
+    # 6. Approved member can now view Circle occasions, thumbnails, gallery, selfie scan,
+    #    deliveries, reactions, chat, AND create another occasion inside the Circle!
+    approved_detail = client.get(f"/api/v1/circles/{circle_id}", headers=friend_headers)
+    assert approved_detail.status_code == 200
+    detail_json = approved_detail.json()
+    assert detail_json["canCreateOccasion"] is True
+    assert len(detail_json["occasions"]) == 1
+    group_occ_item = detail_json["occasions"][0]
+    assert group_occ_item["id"] == occ_id
+    assert group_occ_item["isStudioTeam"] is False
+    group_media_token = group_occ_item["mediaToken"]
+    assert group_media_token
+
+    # Serve thumbnail via Circle mediaToken succeeds
+    assert (
+        client.get(
+            f"/api/v1/photos/{p_friend}/serve?type=thumb&token={group_media_token}"
+        ).status_code
+        == 200
+    )
+
+    # Gallery + selfie match + delivery work for approved Circle member
+    gal_res = client.get(f"/api/v1/gallery/{access_code}", headers=friend_headers)
+    assert gal_res.status_code == 200
+    assert gal_res.json()["groupRestricted"] is True
+    assert gal_res.json()["circleId"] == circle_id
+
+    match_res = client.post(
+        "/api/v1/face/match",
+        headers=friend_headers,
+        json={"accessCode": access_code, "descriptor": target_vec, "sensitivity": "balanced"},
+    )
+    assert match_res.status_code == 200
+    assert len(match_res.json()["matches"]) == 1
+    match_token = match_res.json()["matchToken"]
+
+    deliver_res = client.post(
+        f"/api/v1/gallery/{access_code}/deliver",
+        headers=friend_headers,
+        json={
+            "photoIds": [p_friend],
+            "channel": "WHATSAPP",
+            "token": match_token,
+        },
+    )
+    assert deliver_res.status_code == 201
+    delivery_id = deliver_res.json()["deliveryId"]
+    # Outsider cannot view delivery pack of a group-restricted occasion, approved member can
+    assert (
+        client.get(f"/api/v1/delivery/{delivery_id}", headers=outsider_headers).status_code == 403
+    )
+    assert client.get(f"/api/v1/delivery/{delivery_id}", headers=friend_headers).status_code == 200
+
+    # Group gallery, reactions & chat all work via Circle membership without per-occasion join
+    grp_gal = client.get(f"/api/v1/groups/{occ_id}/gallery", headers=friend_headers)
+    assert grp_gal.status_code == 200
+    assert len(grp_gal.json()["photos"]) == 2
+    assert grp_gal.json()["circleId"] == circle_id
+
+    react_res = client.post(
+        f"/api/v1/photos/{p_beach}/reactions",
+        headers=friend_headers,
+        json={"emoji": "❤️"},
+    )
+    assert react_res.status_code == 200
+
+    chat_res = client.post(
+        f"/api/v1/groups/{occ_id}/messages",
+        headers=friend_headers,
+        json={"body": "Sunset shots look amazing!"},
+    )
+    assert chat_res.status_code == 201
+    assert chat_res.json()["senderName"] == "Ananya V."
+
+    # Host received notification for photo like & chat message
+    notifs = client.get("/api/v1/notifications", headers=admin_headers).json()["notifications"]
+    assert any("Sunset shots look amazing" in n["message"] for n in notifs)
+    assert any("liked beach.jpg" in n["message"] for n in notifs)
+
+    # 7. Approved member creates an occasion inside the Circle -> Admin gets notification too
+    member_occ = client.post(
+        "/api/v1/occasions",
+        headers=friend_headers,
+        json={
+            "name": "Afterparty House Night",
+            "date": (datetime.now(UTC) + timedelta(days=3)).isoformat(),
+            "circleId": circle_id,
+        },
+    )
+    assert member_occ.status_code == 201
+    member_occ_json = member_occ.json()
+    assert member_occ_json["circleId"] == circle_id
+    assert member_occ_json["groupRestricted"] is True
+
+    # Outsider also gets 403 on member-created Circle occasion
+    assert (
+        client.get(
+            f"/api/v1/gallery/{member_occ_json['accessCode']}", headers=outsider_headers
+        ).status_code
+        == 403
+    )
+
+    # 8. Removing member from Circle immediately revokes gallery, chat, and mediaToken access
+    del_mem = client.delete(
+        f"/api/v1/circles/{circle_id}/members/{member_id}",
+        headers=admin_headers,
+    )
+    assert del_mem.status_code == 200
+    assert client.get(f"/api/v1/gallery/{access_code}", headers=friend_headers).status_code == 403
+    assert client.get(f"/api/v1/groups/{occ_id}/gallery", headers=friend_headers).status_code == 403
+    assert (
+        client.get(
+            f"/api/v1/photos/{p_friend}/serve?type=thumb&token={group_media_token}"
+        ).status_code
+        == 403
+    )
+
+
+def test_circle_email_invites_member_creation_policy_and_public_regression(client) -> None:
+    admin_headers, _ = register_and_auth_headers(client, "Meera Nair", "meera@host.io")
+
+    # Create Circle with allowMemberOccasions=False initially
+    c_res = client.post(
+        "/api/v1/circles",
+        headers=admin_headers,
+        json={"name": "Family Vault", "allowMemberOccasions": False},
+    ).json()
+    circle_id = c_res["circle"]["id"]
+
+    # Invite friend by email BEFORE they have created an account
+    inv_res = client.post(
+        f"/api/v1/circles/{circle_id}/invite",
+        headers=admin_headers,
+        json={"email": "Karan@Family.io", "name": "Karan Nair", "role": "MEMBER"},
+    )
+    assert inv_res.status_code == 201
+    assert inv_res.json()["status"] == "INVITED"
+    membership_id = inv_res.json()["id"]
+
+    # Friend registers afterwards -> auto-links invitation to their account!
+    karan_headers, _ = register_and_auth_headers(client, "Karan Nair", "karan@family.io")
+    my_circles = client.get("/api/v1/circles", headers=karan_headers)
+    assert my_circles.status_code == 200
+    assert len(my_circles.json()["invitations"]) == 1
+    assert my_circles.json()["invitations"][0]["membershipId"] == membership_id
+
+    # Accept the email invite
+    acc_res = client.post(
+        f"/api/v1/circles/invitations/{membership_id}/respond",
+        headers=karan_headers,
+        json={"action": "accept"},
+    )
+    assert acc_res.status_code == 200
+    assert acc_res.json()["myStatus"] == "APPROVED"
+    assert acc_res.json()["canCreateOccasion"] is False
+
+    # Because allowMemberOccasions=False and Karan is MEMBER, occasion creation returns 403
+    blocked = client.post(
+        "/api/v1/occasions",
+        headers=karan_headers,
+        json={
+            "name": "Unauthorized Party",
+            "date": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+            "circleId": circle_id,
+        },
+    )
+    assert blocked.status_code == 403
+
+    # Rotate invite code invalidates old invite code preview
+    old_code = client.get(f"/api/v1/circles/{circle_id}", headers=admin_headers).json()["circle"][
+        "inviteCode"
+    ]
+    rot = client.post(f"/api/v1/circles/{circle_id}/rotate-invite", headers=admin_headers)
+    assert rot.status_code == 200
+    assert rot.json()["inviteCode"] != old_code
+    assert client.get(f"/api/v1/circles/invite/{old_code}").status_code == 404
+
+    # Normal (non-Circle) occasion remains publicly accessible to anonymous guests
+    public_occ = client.post(
+        "/api/v1/occasions",
+        headers=admin_headers,
+        json={
+            "name": "Open Wedding Reception",
+            "date": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        },
+    ).json()
+    assert public_occ["groupRestricted"] is False
+    assert public_occ["circleId"] is None
+    assert client.get(f"/api/v1/gallery/{public_occ['accessCode']}").status_code == 200

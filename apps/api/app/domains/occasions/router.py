@@ -26,7 +26,9 @@ from app.core.deps import (
     ensure_group_invite_code,
     ensure_utc,
     generate_unique_group_invite_code,
+    get_approved_circle_member,
     get_current_user,
+    is_occasion_circle_restricted,
     is_occasion_expired,
     logo_public_url,
     require_occasion_access,
@@ -58,7 +60,16 @@ from app.domains.occasions.schemas import (
     OccasionSummary,
     OccasionUpdateRequest,
 )
-from app.models.db_models import Collaborator, Occasion, OccasionGroupMember, Photo, User
+from app.models.db_models import (
+    Circle,
+    CircleMember,
+    Collaborator,
+    GroupNotification,
+    Occasion,
+    OccasionGroupMember,
+    Photo,
+    User,
+)
 
 router = APIRouter(tags=["Occasions & Collaborators"])
 
@@ -113,6 +124,11 @@ def _serialize_occasion(
     typed_role = "OWNER" if role == "OWNER" else "EDITOR"
     expires_at = resolved_expires_at(occasion)
     invite_code = ensure_group_invite_code(occasion, db)
+    circle_name = (
+        db.scalar(select(Circle.name).where(Circle.id == occasion.circleId))
+        if occasion.circleId
+        else None
+    )
     return OccasionSummary(
         id=occasion.id,
         name=occasion.name,
@@ -145,6 +161,9 @@ def _serialize_occasion(
         photographerBio=occasion.photographerBio,
         slideshowEnabled=occasion.slideshowEnabled,
         slideshowInterval=occasion.slideshowInterval,
+        circleId=occasion.circleId,
+        circleName=circle_name,
+        groupRestricted=is_occasion_circle_restricted(occasion),
         userId=occasion.userId,
         role=typed_role,
         isOwner=(typed_role == "OWNER"),
@@ -262,6 +281,29 @@ def create_occasion(
     db: Session = Depends(get_db),
 ) -> OccasionSummary:
     """Create a new event occasion with a unique guest access code."""
+    clean_circle_id = payload.circleId.strip() if payload.circleId else None
+    target_circle: Circle | None = None
+    if clean_circle_id:
+        target_circle = db.get(Circle, clean_circle_id)
+        if target_circle is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Group not found",
+            )
+        circle_member = get_approved_circle_member(target_circle.id, current_user.id, db)
+        is_creator = target_circle.createdById == current_user.id
+        is_admin = is_creator or (circle_member is not None and circle_member.role == "ADMIN")
+        if not is_creator and circle_member is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You must be an approved member of this group to create an occasion in it",
+            )
+        if not is_admin and not target_circle.allowMemberOccasions:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only group admins can create occasions in this group",
+            )
+
     occasion = Occasion(
         name=payload.name.strip(),
         description=payload.description.strip() if payload.description else None,
@@ -285,8 +327,42 @@ def create_occasion(
         slideshowEnabled=payload.slideshowEnabled,
         slideshowInterval=payload.slideshowInterval,
         userId=current_user.id,
+        circleId=target_circle.id if target_circle else None,
+        groupRestricted=bool(target_circle is not None),
     )
     db.add(occasion)
+    db.flush()
+
+    if target_circle is not None:
+        other_members = list(
+            db.scalars(
+                select(CircleMember).where(
+                    CircleMember.circleId == target_circle.id,
+                    CircleMember.status == "APPROVED",
+                    CircleMember.userId.is_not(None),
+                )
+            ).all()
+        )
+        notified_uids = {
+            cm.userId for cm in other_members if cm.userId and cm.userId != current_user.id
+        }
+        if target_circle.createdById != current_user.id:
+            notified_uids.add(target_circle.createdById)
+        for uid in notified_uids:
+            db.add(
+                GroupNotification(
+                    occasionId=occasion.id,
+                    userId=uid,
+                    title=f"{target_circle.name} · New occasion",
+                    message=(
+                        f"{current_user.name} created {occasion.name} inside {target_circle.name}."
+                    ),
+                    triggerType="CIRCLE_OCCASION",
+                    targetUrl=f"/groups/{occasion.id}",
+                    emailSent=False,
+                )
+            )
+
     db.commit()
     db.refresh(occasion)
     return _serialize_occasion(occasion, "OWNER", current_user.id, db)

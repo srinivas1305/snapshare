@@ -79,6 +79,9 @@ export interface OccasionSummary {
   photographerBio: string | null;
   slideshowEnabled: boolean;
   slideshowInterval: number;
+  circleId?: string | null;
+  circleName?: string | null;
+  groupRestricted?: boolean;
   userId: string;
   role: 'OWNER' | 'EDITOR';
   isOwner: boolean;
@@ -109,6 +112,7 @@ export interface OccasionCreateInput {
   photographerBio?: string | null;
   slideshowEnabled?: boolean;
   slideshowInterval?: number;
+  circleId?: string | null;
 }
 
 export interface OccasionUpdateInput {
@@ -332,6 +336,9 @@ export interface GalleryResponse {
   photographerBio: string | null;
   slideshowEnabled: boolean;
   slideshowInterval: number;
+  circleId?: string | null;
+  circleName?: string | null;
+  groupRestricted?: boolean;
   photoCount: number;
   faceProcessedCount: number;
   slideshowToken: string | null;
@@ -605,6 +612,9 @@ export interface GroupGalleryResponse {
   accentColor: string;
   logoUrl: string | null;
   photographerBio: string | null;
+  circleId?: string | null;
+  circleName?: string | null;
+  groupRestricted?: boolean;
   photoCount: number;
   faceProcessedCount: number;
   messageCount?: number;
@@ -635,4 +645,135 @@ export interface GroupChatListResponse {
   participantCount: number;
   notificationsMuted?: boolean;
   messages: GroupChatMessagePublic[];
+}
+
+export type CircleMemberRole = 'ADMIN' | 'MEMBER';
+export type CircleMemberStatus = 'INVITED' | 'PENDING' | 'APPROVED' | 'DECLINED';
+
+export interface CircleMemberPublic {
+  id: string;
+  circleId: string;
+  userId?: string | null;
+  invitedEmail?: string | null;
+  userName: string;
+  userEmail: string;
+  requestedName: string;
+  role: CircleMemberRole;
+  status: CircleMemberStatus;
+  note?: string | null;
+  createdAt: string;
+  reviewedAt?: string | null;
+}
+
+export interface CircleSummary {
+  id: string;
+  name: string;
+  description?: string | null;
+  accentColor: string;
+  allowMemberOccasions: boolean;
+  createdById: string;
+  creatorName: string;
+  myRole: CircleMemberRole;
+  myStatus: CircleMemberStatus;
+  memberCount: number;
+  pendingCount: number;
+  occasionCount: number;
+  inviteCode?: string | null;
+  inviteUrl?: string | null;
+  canCreateOccasion: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CirclePendingInviteItem {
+  membershipId: string;
+  circleId: string;
+  circleName: string;
+  description?: string | null;
+  accentColor: string;
+  invitedByName: string;
+  memberCount: number;
+  occasionCount: number;
+  role: CircleMemberRole;
+  createdAt: string;
+}
+
+export interface MyCirclesResponse {
+  circles: CircleSummary[];
+  invitations: CirclePendingInviteItem[];
+}
+
+export interface CircleOccasionItem {
+  id: string;
+  name: string;
+  description?: string | null;
+  venueName?: string | null;
+  venueAddress?: string | null;
+  venueLat?: number | null;
+  venueLng?: number | null;
+  venuePlaceId?: string | null;
+  venueMapUrl?: string | null;
+  date: string;
+  durationDays?: number | null;
+  expiresAt?: string | null;
+  isExpired: boolean;
+  accessCode: string;
+  isActive: boolean;
+  brandName?: string | null;
+  accentColor: string;
+  logoUrl?: string | null;
+  photoCount: number;
+  faceProcessedCount: number;
+  userId: string;
+  creatorName: string;
+  isStudioTeam: boolean;
+  role: string;
+  mediaToken?: string | null;
+  previewPhotoIds: string[];
+  createdAt: string;
+}
+
+export interface CircleDetailResponse {
+  circle: CircleSummary;
+  members: CircleMemberPublic[];
+  occasions: CircleOccasionItem[];
+  canCreateOccasion: boolean;
+}
+
+export interface CircleInvitePreviewResponse {
+  circleId: string;
+  name: string;
+  description?: string | null;
+  accentColor: string;
+  creatorName: string;
+  memberCount: number;
+  occasionCount: number;
+  inviteCode: string;
+  allowMemberOccasions: boolean;
+  myMembership?: CircleMemberPublic | null;
+}
+
+export interface CircleInviteRotateResponse {
+  inviteCode: string;
+  inviteUrl: string;
+}
+
+export interface CircleCreateInput {
+  name: string;
+  description?: string | null;
+  accentColor?: string;
+  allowMemberOccasions?: boolean;
+}
+
+export interface CircleUpdateInput {
+  name?: string;
+  description?: string | null;
+  accentColor?: string;
+  allowMemberOccasions?: boolean;
+}
+
+export interface CircleInviteEmailInput {
+  email: string;
+  name?: string | null;
+  role?: CircleMemberRole;
 }

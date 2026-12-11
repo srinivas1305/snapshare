@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import (
     ensure_public_occasion_active,
-    get_approved_group_member,
     get_occasion_access,
+    has_approved_occasion_or_circle_access,
+    is_occasion_circle_restricted,
+    require_occasion_circle_access_if_restricted,
     to_iso,
 )
 from app.core.security import hash_ip, verify_photo_access_token
@@ -103,12 +105,14 @@ def require_photo_viewer_access(
 
     occ = ensure_public_occasion_active(occ)
 
-    is_group_member = (
-        current_user is not None
-        and get_approved_group_member(occ.id, current_user.id, db) is not None
+    is_group_member = current_user is not None and has_approved_occasion_or_circle_access(
+        occ, current_user.id, db
     )
     if is_group_member:
         return photo, occ
+
+    if is_occasion_circle_restricted(occ):
+        require_occasion_circle_access_if_restricted(occ, current_user, db)
 
     if verify_photo_access_token(token, occ.id, photo_id=photo.id) is not None:
         return photo, occ

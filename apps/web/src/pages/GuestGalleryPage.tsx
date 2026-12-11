@@ -1,7 +1,7 @@
 import { ApiError } from '@snapshare/api-client';
 import { formatEventDate } from '@snapshare/shared';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, Play, Share2 } from 'lucide-react';
+import { CalendarClock, Lock, Play, Share2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
@@ -62,24 +62,42 @@ export default function GuestGalleryPage() {
   const gallery = galleryQuery.data;
   const isExpired =
     galleryQuery.error instanceof ApiError && galleryQuery.error.status === 410;
+  const isForbidden =
+    galleryQuery.error instanceof ApiError && galleryQuery.error.status === 403;
   if (!gallery) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16">
         <div className="surface-card p-8 text-center space-y-3">
-          {isExpired && (
+          {(isExpired || isForbidden) && (
             <div className="w-11 h-11 rounded-full bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
-              <CalendarClock className="w-5 h-5" />
+              {isForbidden ? (
+                <Lock className="w-5 h-5" />
+              ) : (
+                <CalendarClock className="w-5 h-5" />
+              )}
             </div>
           )}
           <h1 className="text-xl font-display font-bold text-neutral-900">
-            {isExpired ? 'Gallery expired' : 'Gallery unavailable'}
+            {isForbidden ? 'Group members only' : isExpired ? 'Gallery expired' : 'Gallery unavailable'}
           </h1>
           <p className="text-xs text-neutral-500 max-w-sm mx-auto leading-relaxed">
-            {isExpired
+            {isForbidden
+              ? galleryQuery.error instanceof Error
+                ? galleryQuery.error.message
+                : 'This occasion is private to its group members. Please sign in with an approved group account.'
+              : isExpired
               ? 'Guest access to this event gallery has ended after its scheduled window. Contact the photographer if you still need your photos.'
               : 'This event code was not found or the photographer disabled public access.'}
           </p>
-          <div className="pt-1">
+          <div className="pt-1 flex flex-wrap justify-center gap-2">
+            {isForbidden && (
+              <Link
+                to={`/login?redirect=${encodeURIComponent(`/gallery/${accessCode}`)}`}
+                className="btn-primary text-xs py-2 px-4"
+              >
+                Sign in with group account
+              </Link>
+            )}
             <Link to="/" className="btn-secondary">
               Return home
             </Link>

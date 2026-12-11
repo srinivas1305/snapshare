@@ -50,6 +50,9 @@ class GalleryResponse(BaseModel):
     photographerBio: str | None
     slideshowEnabled: bool
     slideshowInterval: int
+    circleId: str | None = None
+    circleName: str | None = None
+    groupRestricted: bool = False
     photoCount: int
     faceProcessedCount: int
     slideshowToken: str | None = None

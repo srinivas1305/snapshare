@@ -413,4 +413,65 @@ describe('@snapshare/api-client auth refresh & requests', () => {
     expect(linkRes.resolvedFrom).toBe('google_maps_url');
     expect(linkRes.suggestion?.name).toBe('Sandhya Convention');
   });
+
+  it('calls persistent group (circles) SDK endpoints cleanly', async () => {
+    const storage = new MemoryTokenStorage();
+    await storage.setTokens({ accessToken: 'tok-circle', refreshToken: 'ref-circle' });
+    const calls: Array<{ url: string; method: string }> = [];
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ url, method });
+      if (url.includes('/circles/invite/')) {
+        return new Response(
+          JSON.stringify({
+            circleId: 'c1',
+            name: 'College Crew',
+            accentColor: '#18181b',
+            creatorName: 'Rohan',
+            memberCount: 2,
+            occasionCount: 1,
+            inviteCode: 'CREW2026',
+            allowMemberOccasions: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/circles/c1/invite')) {
+        return new Response(
+          JSON.stringify({
+            id: 'cm-2',
+            circleId: 'c1',
+            userName: 'Ananya',
+            userEmail: 'ananya@example.com',
+            requestedName: 'Ananya',
+            role: 'MEMBER',
+            status: 'INVITED',
+            createdAt: '2026-12-10T10:00:00Z',
+          }),
+          { status: 201 }
+        );
+      }
+      return new Response(JSON.stringify({ circles: [], invitations: [] }), { status: 200 });
+    });
+
+    const client = new SnapShareApiClient({
+      baseUrl: 'https://api.example.com',
+      tokenStorage: storage,
+      fetchImpl: mockFetch as typeof fetch,
+    });
+
+    await client.circles.list('https://app.snapshare.io');
+    await client.circles.create({ name: 'College Crew' }, 'https://app.snapshare.io');
+    await client.circles.inviteEmail('c1', { email: 'ananya@example.com', role: 'MEMBER' });
+    const preview = await client.circles.previewInvite('CREW2026');
+
+    expect(preview.name).toBe('College Crew');
+    expect(calls[0].url).toBe(
+      'https://api.example.com/api/v1/circles?baseUrl=https%3A%2F%2Fapp.snapshare.io'
+    );
+    expect(calls[1].method).toBe('POST');
+    expect(calls[2].url).toBe('https://api.example.com/api/v1/circles/c1/invite');
+  });
 });

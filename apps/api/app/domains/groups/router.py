@@ -13,13 +13,16 @@ from app.core.deps import (
     ensure_group_invite_code,
     ensure_public_occasion_active,
     generate_unique_group_invite_code,
+    get_approved_circle_member,
     get_approved_group_member,
     get_current_user,
     get_occasion_access,
     get_optional_user,
+    is_occasion_circle_restricted,
     is_occasion_expired,
     logo_public_url,
     require_occasion_access,
+    require_occasion_circle_access_if_restricted,
     resolve_frontend_base_url,
     resolved_expires_at,
     to_iso,
@@ -55,6 +58,8 @@ from app.domains.occasions.locations import build_google_maps_url
 from app.domains.photos.reaction_schemas import PhotoReactionSummary
 from app.domains.photos.reactions import build_reaction_summaries
 from app.models.db_models import (
+    Circle,
+    CircleMember,
     Collaborator,
     FaceDescriptor,
     GroupMessage,
@@ -120,6 +125,8 @@ def get_group_invite_preview(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Group invite link not found or inactive",
         )
+    if is_occasion_circle_restricted(occ):
+        require_occasion_circle_access_if_restricted(occ, current_user, db)
 
     owner = db.get(User, occ.userId)
     total, indexed = _occasion_counts(occ.id, db)
@@ -183,6 +190,12 @@ def request_to_join_group(
     """Send a guest request (with name) to join an occasion group."""
     occ = db.scalar(select(Occasion).where(Occasion.groupInviteCode == invite_code.strip().upper()))
     occ = ensure_public_occasion_active(occ)
+    if is_occasion_circle_restricted(occ):
+        require_occasion_circle_access_if_restricted(occ, current_user, db)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You already have access to this occasion via your group",
+        )
 
     if get_occasion_access(occ.id, current_user.id, db) is not None:
         raise HTTPException(
@@ -311,24 +324,33 @@ def _require_group_participant(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Occasion not found")
 
     access = get_occasion_access(occasion_id, current_user.id, db)
-    membership_row = get_approved_group_member(occasion_id, current_user.id, db)
-    if access is None and membership_row is None:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=forbidden_detail)
+    if access is not None:
+        if not occ.isActive:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Occasion gallery not found or inactive",
+            )
+        return occ, access, None
 
-    if access is None:
-        occ = ensure_public_occasion_active(occ)
-    elif not occ.isActive:
+    occ = ensure_public_occasion_active(occ)
+    membership_row = get_approved_group_member(occasion_id, current_user.id, db)
+    if occ.circleId:
+        circle_member = get_approved_circle_member(occ.circleId, current_user.id, db)
+        if circle_member is not None:
+            return occ, None, membership_row
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Occasion gallery not found or inactive",
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This occasion is restricted to approved members of its group",
         )
-    return occ, access, membership_row
+    if membership_row is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=forbidden_detail)
+    return occ, None, membership_row
 
 
 def _build_chat_sender_context(
     occ: Occasion,
     db: Session,
-) -> tuple[set[str], dict[str, OccasionGroupMember], int]:
+) -> tuple[set[str], dict[str, OccasionGroupMember | CircleMember], int]:
     """Load collaborator user IDs, approved group members by userId, and participant count."""
     collab_user_ids = {
         str(uid)
@@ -341,7 +363,7 @@ def _build_chat_sender_context(
         ).all()
         if uid
     }
-    approved_members = {
+    approved_members: dict[str, OccasionGroupMember | CircleMember] = {
         row.userId: row
         for row in db.scalars(
             select(OccasionGroupMember).where(
@@ -350,6 +372,16 @@ def _build_chat_sender_context(
             )
         ).all()
     }
+    if occ.circleId:
+        for cm in db.scalars(
+            select(CircleMember).where(
+                CircleMember.circleId == occ.circleId,
+                CircleMember.status == "APPROVED",
+                CircleMember.userId.is_not(None),
+            )
+        ).all():
+            if cm.userId and cm.userId != occ.userId and cm.userId not in collab_user_ids:
+                approved_members.setdefault(cm.userId, cm)
     participants = {occ.userId} | collab_user_ids | set(approved_members.keys())
     return collab_user_ids, approved_members, len(participants)
 
@@ -360,7 +392,7 @@ def _serialize_chat_message(
     current_user: User,
     viewer_is_owner: bool,
     collab_user_ids: set[str],
-    approved_members: dict[str, OccasionGroupMember],
+    approved_members: dict[str, OccasionGroupMember | CircleMember],
     users_by_id: dict[str, User],
 ) -> GroupChatMessagePublic:
     user = users_by_id.get(msg.userId)
@@ -436,6 +468,10 @@ def get_group_gallery(
         else create_group_media_token(occ.id, current_user.id)
     )
 
+    circle_name = (
+        db.scalar(select(Circle.name).where(Circle.id == occ.circleId)) if occ.circleId else None
+    )
+
     return GroupGalleryResponse(
         id=occ.id,
         name=occ.name,
@@ -460,6 +496,9 @@ def get_group_gallery(
         accentColor=occ.accentColor,
         logoUrl=logo_public_url(occ.logoUrl),
         photographerBio=occ.photographerBio,
+        circleId=occ.circleId,
+        circleName=circle_name,
+        groupRestricted=is_occasion_circle_restricted(occ),
         photoCount=len(rows),
         faceProcessedCount=indexed_count,
         messageCount=int(message_count),

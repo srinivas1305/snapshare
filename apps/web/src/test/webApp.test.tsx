@@ -8,6 +8,8 @@ import Navbar from '@/components/Navbar';
 import OccasionGroupPanel from '@/components/OccasionGroupPanel';
 import PhotoUploader from '@/components/PhotoUploader';
 import { AuthProvider } from '@/contexts/AuthContext';
+import CircleDetailPage from '@/pages/CircleDetailPage';
+import JoinCirclePage from '@/pages/JoinCirclePage';
 import DashboardPage from '@/pages/DashboardPage';
 import GroupGalleryPage from '@/pages/GroupGalleryPage';
 import GuestGalleryPage from '@/pages/GuestGalleryPage';
@@ -1147,5 +1149,146 @@ describe('Phase 2 React web UI', () => {
 
     resolveSpy.mockRestore();
     reverseSpy.mockRestore();
+  });
+
+  it('renders CircleDetailPage with prominent + Create Occasion symbol navigating to restricted creation', async () => {
+    const circleSpy = vi.spyOn(api.circles, 'get').mockResolvedValue({
+      circle: {
+        id: 'circle-1',
+        name: 'College Reunion Crew',
+        description: 'Weekend getaways',
+        accentColor: '#b45309',
+        allowMemberOccasions: true,
+        createdById: 'u1',
+        creatorName: 'Rohan',
+        myRole: 'ADMIN',
+        myStatus: 'APPROVED',
+        memberCount: 3,
+        pendingCount: 1,
+        occasionCount: 1,
+        inviteCode: 'REUNION26',
+        inviteUrl: 'https://snapshare.test/circles/join/REUNION26',
+        canCreateOccasion: true,
+        createdAt: '2026-12-10T10:00:00Z',
+        updatedAt: '2026-12-10T10:00:00Z',
+      },
+      members: [
+        {
+          id: 'cm-1',
+          circleId: 'circle-1',
+          userId: 'u1',
+          userName: 'Rohan',
+          userEmail: 'rohan@snap.io',
+          requestedName: 'Rohan',
+          role: 'ADMIN',
+          status: 'APPROVED',
+          createdAt: '2026-12-10T10:00:00Z',
+        },
+        {
+          id: 'cm-2',
+          circleId: 'circle-1',
+          userId: 'u2',
+          userName: 'Ananya Verma',
+          userEmail: 'ananya@snap.io',
+          requestedName: 'Ananya Verma',
+          note: 'Goa trip!',
+          role: 'MEMBER',
+          status: 'PENDING',
+          createdAt: '2026-12-10T11:00:00Z',
+        },
+      ],
+      occasions: [
+        {
+          id: 'occ-c1',
+          name: 'Goa Villa Party',
+          description: null,
+          date: '2026-12-18T18:00:00Z',
+          isExpired: false,
+          accessCode: 'GOAVILLA',
+          isActive: true,
+          accentColor: '#b45309',
+          photoCount: 12,
+          faceProcessedCount: 12,
+          userId: 'u1',
+          creatorName: 'Rohan',
+          isStudioTeam: true,
+          role: 'OWNER',
+          mediaToken: 'mt-1',
+          previewPhotoIds: [],
+          createdAt: '2026-12-10T12:00:00Z',
+        },
+      ],
+      canCreateOccasion: true,
+    });
+    const listSpy = vi.spyOn(api.circles, 'list').mockResolvedValue({
+      circles: [],
+      invitations: [],
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/circles/:circleId" element={<CircleDetailPage />} />
+        <Route path="/occasions/new" element={<NewOccasionPage />} />
+      </Routes>,
+      '/circles/circle-1'
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'College Reunion Crew' })
+    ).toBeInTheDocument();
+    expect(screen.getByText('Goa Villa Party')).toBeInTheDocument();
+    expect(screen.getByText('Pending Join Requests (1)')).toBeInTheDocument();
+
+    const createBtn = screen.getByTestId('circle-create-occasion-btn');
+    fireEvent.click(createBtn);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Create Occasion in College Reunion Crew' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Restricted to College Reunion Crew only/i)).toBeInTheDocument();
+
+    circleSpy.mockRestore();
+    listSpy.mockRestore();
+  });
+
+  it('shows JoinCirclePage preview and Group members only message for 403 GuestGalleryPage', async () => {
+    const previewSpy = vi.spyOn(api.circles, 'previewInvite').mockResolvedValue({
+      circleId: 'circle-1',
+      name: 'Family Vault',
+      description: 'Private family events',
+      accentColor: '#18181b',
+      creatorName: 'Meera',
+      memberCount: 5,
+      occasionCount: 2,
+      inviteCode: 'FAM2026',
+      allowMemberOccasions: true,
+      myMembership: null,
+    });
+    const gallerySpy = vi
+      .spyOn(api.gallery, 'get')
+      .mockRejectedValue(new ApiError(403, 'This occasion is restricted to members of its group.'));
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/circles/join/:inviteCode" element={<JoinCirclePage />} />
+      </Routes>,
+      '/circles/join/FAM2026'
+    );
+
+    expect(await screen.findByText('Family Vault')).toBeInTheDocument();
+    expect(screen.getByText(/5 members · 2 occasions/i)).toBeInTheDocument();
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/gallery/:code" element={<GuestGalleryPage />} />
+      </Routes>,
+      '/gallery/PRIV01'
+    );
+
+    expect(await screen.findByText('Group members only')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Sign in with group account/i })).toBeInTheDocument();
+
+    previewSpy.mockRestore();
+    gallerySpy.mockRestore();
   });
 });

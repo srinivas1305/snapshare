@@ -1,11 +1,12 @@
 import type { GroupGalleryPhotoItem, PhotoReactionSummary } from '@snapshare/api-client';
 import { formatChatTime, formatEventDate } from '@snapshare/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Bell,
   BellOff,
   Image as ImageIcon,
+  Lock,
   MessageSquare,
   ScanFace,
   Send,
@@ -39,6 +40,7 @@ type GroupTab = 'photos' | 'scan' | 'chat';
 export default function GroupGalleryScreen() {
   const { occasionId = '' } = useLocalSearchParams<{ occasionId: string }>();
   const occId = String(occasionId);
+  const router = useRouter();
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<GroupTab>('photos');
@@ -150,9 +152,20 @@ export default function GroupGalleryScreen() {
                 accentColor={gallery.accentColor}
                 size="lg"
               />
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, gap: 2 }}>
                 <Text style={ui.kicker}>Approved Group Member</Text>
                 <Text style={styles.title}>{gallery.name}</Text>
+                {gallery.circleId ? (
+                  <Pressable
+                    onPress={() => router.push(`/circles/${gallery.circleId}` as never)}
+                    style={[ui.badgeMono, { alignSelf: 'flex-start', marginTop: 2 }]}
+                  >
+                    <Lock size={10} color={colors.ink} />
+                    <Text style={ui.badgeMonoText}>
+                      Group · {gallery.circleName || 'Open Group'}
+                    </Text>
+                  </Pressable>
+                ) : null}
                 <Text style={styles.sub}>
                   {formatEventDate(gallery.date)} · {gallery.photoCount} photos
                 </Text>

@@ -22,6 +22,51 @@ model User {
   groupMessages      GroupMessage[]
   photoReactions     PhotoReaction[]
   notificationPrefs  GroupNotificationPreference[]
+  createdCircles     Circle[]
+  circleMemberships  CircleMember[]
+}
+
+model Circle {
+  id                   String         @id @default(cuid())
+  name                 String
+  description          String?
+  inviteCode           String         @unique
+  accentColor          String         @default("#18181b")
+  allowMemberOccasions Boolean        @default(true)
+  createdById          String
+  createdBy            User           @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  members              CircleMember[]
+  occasions            Occasion[]
+
+  @@index([inviteCode])
+  @@index([createdById])
+}
+
+model CircleMember {
+  id            String    @id @default(cuid())
+  circleId      String
+  circle        Circle    @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  userId        String?
+  user          User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invitedEmail  String?
+  requestedName String
+  role          String    @default("MEMBER")
+  status        String    @default("PENDING")
+  note          String?
+  invitedById   String?
+  reviewedById  String?
+  reviewedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([circleId, userId])
+  @@unique([circleId, invitedEmail])
+  @@index([circleId])
+  @@index([userId])
+  @@index([invitedEmail])
+  @@index([status])
 }
 
 model Occasion {
@@ -55,6 +100,9 @@ model Occasion {
   updatedAt         DateTime        @updatedAt
   userId            String
   user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  circleId          String?
+  circle            Circle?         @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  groupRestricted   Boolean         @default(false)
   photos            Photo[]
   collaborators     Collaborator[]
   viewEvents        ViewEvent[]

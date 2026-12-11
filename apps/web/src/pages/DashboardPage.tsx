@@ -9,12 +9,13 @@ import {
   Copy,
   ExternalLink,
   Image as ImageIcon,
+  Lock,
   Plus,
   Users,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
 import VenueLocationCard from '@/components/VenueLocationCard';
 import { api, resolveMediaUrl } from '@/lib/api';
@@ -90,6 +91,7 @@ function PhotoCollageStrip({
 }
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -122,12 +124,69 @@ export default function DashboardPage() {
     },
   });
 
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const [groupName, setGroupName] = useState('');
+  const [groupDesc, setGroupDesc] = useState('');
+  const [groupColor, setGroupColor] = useState('#18181b');
+  const [allowMemberOccasions, setAllowMemberOccasions] = useState(true);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [groupFormError, setGroupFormError] = useState<string | null>(null);
+  const [respondingCircleId, setRespondingCircleId] = useState<string | null>(null);
+
+  const circlesQuery = useQuery({
+    queryKey: ['circles'],
+    queryFn: () => api.circles.list(window.location.origin),
+    retry: false,
+  });
+
+  const myCircles = circlesQuery.data?.circles ?? [];
+  const circleInvites = circlesQuery.data?.invitations ?? [];
   const pendingInvites = (invitesQuery.data ?? []).filter((inv) => inv.status === 'PENDING');
   const occasions = occasionsQuery.data ?? [];
   const myGroups = myGroupsQuery.data ?? [];
   const unreadNotifications = (notificationsQuery.data?.notifications ?? []).filter(
     (n) => !n.readAt
   );
+
+  const handleCreateGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!groupName.trim()) return;
+    setCreatingGroup(true);
+    setGroupFormError(null);
+    try {
+      const created = await api.circles.create(
+        {
+          name: groupName.trim(),
+          description: groupDesc.trim() || null,
+          accentColor: groupColor,
+          allowMemberOccasions,
+        },
+        window.location.origin
+      );
+      setGroupName('');
+      setGroupDesc('');
+      setNewGroupOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ['circles'] });
+      navigate(`/circles/${created.circle.id}`);
+    } catch (err) {
+      setGroupFormError(err instanceof Error ? err.message : 'Unable to create group');
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
+
+  const handleRespondCircleInvite = async (
+    membershipId: string,
+    action: 'accept' | 'decline'
+  ) => {
+    setRespondingCircleId(membershipId);
+    try {
+      await api.circles.respondInvitation(membershipId, action, undefined, window.location.origin);
+      await queryClient.invalidateQueries({ queryKey: ['circles'] });
+    } finally {
+      setRespondingCircleId(null);
+    }
+  };
 
   const totalPhotos = occasions.reduce((sum, occ) => sum + occ.photoCount, 0);
   const totalIndexed = occasions.reduce((sum, occ) => sum + occ.faceProcessedCount, 0);
@@ -160,6 +219,213 @@ export default function DashboardPage() {
           New occasion
         </Link>
       </div>
+
+      {circleInvites.length > 0 && (
+        <section className="border border-amber-200/90 border-l-4 border-l-accent bg-amber-50/40 rounded-xl p-5 space-y-3">
+          <h2 className="text-sm font-display font-semibold text-neutral-900">
+            Group Invitations ({circleInvites.length})
+          </h2>
+          <div className="space-y-2">
+            {circleInvites.map((inv) => (
+              <div
+                key={inv.membershipId}
+                className="flex flex-wrap items-center justify-between gap-3 bg-white border border-neutral-200/90 rounded-lg px-4 py-3"
+              >
+                <div className="text-xs space-y-0.5">
+                  <p className="font-medium text-neutral-900 flex items-center gap-2">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full inline-block"
+                      style={{ backgroundColor: inv.accentColor }}
+                    />
+                    <span>{inv.circleName}</span>
+                    <span className="badge-mono text-[10px] py-0">{inv.role}</span>
+                  </p>
+                  <p className="text-neutral-500">
+                    Invited by {inv.invitedByName} · {inv.memberCount} member
+                    {inv.memberCount === 1 ? '' : 's'} · {inv.occasionCount} occasion
+                    {inv.occasionCount === 1 ? '' : 's'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={respondingCircleId === inv.membershipId}
+                    onClick={() => void handleRespondCircleInvite(inv.membershipId, 'accept')}
+                    className="btn-primary text-xs py-1.5 px-3"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    disabled={respondingCircleId === inv.membershipId}
+                    onClick={() => void handleRespondCircleInvite(inv.membershipId, 'decline')}
+                    className="btn-secondary text-xs py-1.5 px-3"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Persistent Groups Section */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-display font-bold text-neutral-900 inline-flex items-center gap-2">
+              <Users className="w-4 h-4 text-neutral-700" />
+              Your Groups ({myCircles.length})
+            </h2>
+            <p className="text-xs text-neutral-500 mt-0.5">
+              Form private groups and create occasions restricted exclusively to group members.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setNewGroupOpen((prev) => !prev)}
+            className="btn-secondary text-xs py-2 px-3.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {newGroupOpen ? 'Close' : 'New group'}
+          </button>
+        </div>
+
+        {newGroupOpen && (
+          <form onSubmit={handleCreateGroup} className="surface-card p-5 space-y-4">
+            <div className="grid sm:grid-cols-12 gap-3.5">
+              <div className="sm:col-span-5">
+                <label htmlFor="circle-name" className="label">
+                  Group Name
+                </label>
+                <input
+                  id="circle-name"
+                  required
+                  value={groupName}
+                  onChange={(e) => setGroupName(e.target.value)}
+                  placeholder="College Reunion Crew"
+                  className="input-field"
+                />
+              </div>
+              <div className="sm:col-span-5">
+                <label htmlFor="circle-desc" className="label">
+                  Description (optional)
+                </label>
+                <input
+                  id="circle-desc"
+                  value={groupDesc}
+                  onChange={(e) => setGroupDesc(e.target.value)}
+                  placeholder="Trips, birthdays, and house parties"
+                  className="input-field"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="circle-color" className="label">
+                  Color
+                </label>
+                <input
+                  id="circle-color"
+                  type="color"
+                  value={groupColor}
+                  onChange={(e) => setGroupColor(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-neutral-200 p-0.5 bg-white cursor-pointer"
+                />
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs text-neutral-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allowMemberOccasions}
+                onChange={(e) => setAllowMemberOccasions(e.target.checked)}
+                className="rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900"
+              />
+              Allow approved members to create group-restricted occasions inside this group
+            </label>
+
+            {groupFormError && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                {groupFormError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setNewGroupOpen(false)}
+                className="btn-secondary text-xs py-1.5 px-3"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingGroup}
+                className="btn-primary text-xs py-1.5 px-4"
+              >
+                {creatingGroup ? 'Creating...' : 'Create group'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {myCircles.length > 0 && (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {myCircles.map((circle) => (
+              <div
+                key={circle.id}
+                className="surface-card overflow-hidden flex flex-col justify-between hover:border-neutral-300 transition-all duration-150"
+              >
+                <div className="h-1 w-full" style={{ backgroundColor: circle.accentColor }} />
+                <div className="p-4 sm:p-5 space-y-3 flex-1 flex flex-col justify-between">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-stone-100 border border-neutral-200 text-neutral-700">
+                        <Lock className="w-2.5 h-2.5" />
+                        {circle.myStatus === 'PENDING' ? 'Pending' : circle.myRole}
+                      </span>
+                      <span className="text-[11px] font-mono text-neutral-500 tabular-nums">
+                        {circle.memberCount} members · {circle.occasionCount} occasions
+                      </span>
+                    </div>
+                    <Link
+                      to={`/circles/${circle.id}`}
+                      className="block text-base font-display font-semibold text-neutral-900 hover:underline underline-offset-4 truncate"
+                    >
+                      {circle.name}
+                    </Link>
+                    {circle.description && (
+                      <p className="text-xs text-neutral-500 line-clamp-2">{circle.description}</p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-neutral-100">
+                    <Link
+                      to={`/circles/${circle.id}`}
+                      className="text-xs font-medium text-neutral-900 hover:text-accent inline-flex items-center gap-1 transition-colors"
+                    >
+                      Open group
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
+                    {circle.canCreateOccasion && (
+                      <Link
+                        to={`/occasions/new?circleId=${circle.id}`}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-md bg-neutral-900 text-white hover:bg-neutral-800 transition-colors"
+                        title={`Create occasion inside ${circle.name}`}
+                      >
+                        <Plus className="w-3 h-3" />
+                        Occasion
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {unreadNotifications.length > 0 && (
         <section className="surface-card border-l-4 border-l-accent p-5 space-y-3">
@@ -307,7 +573,7 @@ export default function DashboardPage() {
             </div>
           ))}
         </div>
-      ) : occasions.length === 0 && myGroups.length === 0 ? (
+      ) : occasions.length === 0 && myGroups.length === 0 && myCircles.length === 0 ? (
         <div className="surface-well p-12 text-center space-y-3">
           <div className="w-11 h-11 rounded-xl bg-white border border-neutral-200 mx-auto flex items-center justify-center text-neutral-600">
             <ImageIcon className="w-5 h-5" />
@@ -376,7 +642,7 @@ export default function DashboardPage() {
                       )}
 
                       <span className="absolute top-2.5 right-2.5 text-[10px] font-mono uppercase px-2 py-0.5 rounded-md bg-white/90 backdrop-blur-sm text-neutral-700 border border-neutral-200/70">
-                        {occ.role}
+                        {occ.groupRestricted ? 'Group Only' : occ.role}
                       </span>
 
                       {occ.photoCount > 4 && (

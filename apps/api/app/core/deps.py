@@ -15,7 +15,15 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.security import decode_jwt_token, generate_access_code
-from app.models.db_models import Collaborator, Occasion, OccasionGroupMember, User
+from app.core.security import generate_access_code as generate_code_token
+from app.models.db_models import (
+    Circle,
+    CircleMember,
+    Collaborator,
+    Occasion,
+    OccasionGroupMember,
+    User,
+)
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -256,6 +264,129 @@ def get_approved_group_member(
             OccasionGroupMember.status == "APPROVED",
         )
     )
+
+
+def sync_user_circle_invites(user_id: str, email: str, db: Session) -> None:
+    """Attach any pending direct email Circle invitations matching the user's email."""
+    normalized = email.strip().lower()
+    if not normalized:
+        return
+    pending_rows = list(
+        db.scalars(
+            select(CircleMember).where(
+                CircleMember.invitedEmail == normalized,
+                CircleMember.userId.is_(None),
+            )
+        ).all()
+    )
+    if not pending_rows:
+        return
+
+    user = db.get(User, user_id)
+    for row in pending_rows:
+        existing = db.scalar(
+            select(CircleMember).where(
+                CircleMember.circleId == row.circleId,
+                CircleMember.userId == user_id,
+            )
+        )
+        if existing is not None:
+            if row.status == "APPROVED" and existing.status != "APPROVED":
+                existing.status = "APPROVED"
+                if row.role == "ADMIN":
+                    existing.role = "ADMIN"
+                existing.reviewedById = row.reviewedById
+                existing.reviewedAt = row.reviewedAt
+            if not existing.invitedEmail:
+                existing.invitedEmail = normalized
+            db.delete(row)
+        else:
+            row.userId = user_id
+            if user is not None and "@" in row.requestedName and user.name.strip():
+                row.requestedName = user.name.strip()
+    db.commit()
+
+
+def get_approved_circle_member(
+    circle_id: str,
+    user_id: str,
+    db: Session,
+) -> CircleMember | None:
+    """Return approved CircleMember row if the user belongs to the specified persistent Group."""
+    return db.scalar(
+        select(CircleMember).where(
+            CircleMember.circleId == circle_id,
+            CircleMember.userId == user_id,
+            CircleMember.status == "APPROVED",
+        )
+    )
+
+
+def generate_unique_circle_invite_code(db: Session) -> str:
+    """Generate a unique 10-character shareable invite code for a persistent Group."""
+    for _ in range(25):
+        candidate = generate_code_token(10)
+        exists = db.scalar(select(Circle.id).where(Circle.inviteCode == candidate))
+        if exists is None:
+            return candidate
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Could not generate unique group invite code",
+    )
+
+
+def is_occasion_circle_restricted(occasion: Occasion) -> bool:
+    """Return True if occasion access is restricted to members of a persistent Group."""
+    return bool(occasion.circleId or occasion.groupRestricted)
+
+
+def user_has_circle_occasion_access(occasion: Occasion, user: User | None, db: Session) -> bool:
+    """Check whether a user may access a group-restricted occasion."""
+    if not is_occasion_circle_restricted(occasion):
+        return True
+    if user is None:
+        return False
+    access = get_occasion_access(occasion.id, user.id, db)
+    if access is not None:
+        return True
+    if occasion.circleId:
+        return get_approved_circle_member(occasion.circleId, user.id, db) is not None
+    return get_approved_group_member(occasion.id, user.id, db) is not None
+
+
+def require_occasion_circle_access_if_restricted(
+    occasion: Occasion,
+    current_user: User | None,
+    db: Session,
+) -> Occasion:
+    """Enforce 403 Forbidden for non-members on any group-restricted occasion."""
+    if not is_occasion_circle_restricted(occasion):
+        return occasion
+    if current_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "This occasion is private to its group members. "
+                "Please sign in with an approved group account."
+            ),
+        )
+    if not user_has_circle_occasion_access(occasion, current_user, db):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This occasion is restricted to members of its group.",
+        )
+    return occasion
+
+
+def has_approved_occasion_or_circle_access(
+    occasion: Occasion,
+    user_id: str,
+    db: Session,
+) -> bool:
+    """Check approved membership on either the occasion's persistent Group or occasion group."""
+    if occasion.circleId:
+        return get_approved_circle_member(occasion.circleId, user_id, db) is not None
+    return get_approved_group_member(occasion.id, user_id, db) is not None
 
 
 def generate_unique_group_invite_code(db: Session) -> str:

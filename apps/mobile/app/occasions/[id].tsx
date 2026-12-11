@@ -22,6 +22,7 @@ import {
   ExternalLink,
   FolderHeart,
   Image as ImageIcon,
+  Lock,
   MessageSquare,
   Palette,
   RefreshCw,
@@ -477,9 +478,20 @@ export default function OccasionDetailScreen() {
               accentColor={occasion.accentColor}
               size="lg"
             />
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, gap: 2 }}>
               <Text style={ui.kicker}>{occasion.role} · STUDIO</Text>
               <Text style={styles.title}>{occasion.name}</Text>
+              {occasion.circleId ? (
+                <Pressable
+                  onPress={() => router.push(`/circles/${occasion.circleId}` as never)}
+                  style={[ui.badgeMono, { alignSelf: 'flex-start', marginTop: 2 }]}
+                >
+                  <Lock size={10} color={colors.ink} />
+                  <Text style={ui.badgeMonoText}>
+                    Group Only · {occasion.circleName || 'Group'}
+                  </Text>
+                </Pressable>
+              ) : null}
               <Text style={styles.sub}>
                 {formatEventDate(occasion.date)} · {occasion.photoCount} photos
               </Text>

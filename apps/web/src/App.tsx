@@ -6,6 +6,8 @@ import DeliveryPackPage from '@/pages/DeliveryPackPage';
 import GroupGalleryPage from '@/pages/GroupGalleryPage';
 import GuestGalleryPage from '@/pages/GuestGalleryPage';
 import HomePage from '@/pages/HomePage';
+import CircleDetailPage from '@/pages/CircleDetailPage';
+import JoinCirclePage from '@/pages/JoinCirclePage';
 import JoinGroupPage from '@/pages/JoinGroupPage';
 import LoginPage from '@/pages/LoginPage';
 import NewOccasionPage from '@/pages/NewOccasionPage';
@@ -47,6 +49,15 @@ export default function App() {
             }
           />
           <Route path="/join/:inviteCode" element={<JoinGroupPage />} />
+        <Route path="/circles/join/:inviteCode" element={<JoinCirclePage />} />
+        <Route
+          path="/circles/:circleId"
+          element={
+            <ProtectedRoute>
+              <CircleDetailPage />
+            </ProtectedRoute>
+          }
+        />
           <Route
             path="/groups/:occasionId"
             element={

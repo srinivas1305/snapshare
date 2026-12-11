@@ -5,9 +5,9 @@ import {
   toDateInputValue,
   toTimeInputValue,
 } from '@snapshare/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
-import { Check, Sparkles } from 'lucide-react-native';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Check, Lock, Sparkles } from 'lucide-react-native';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -20,14 +20,36 @@ import {
 } from 'react-native';
 import DurationPicker from '@/components/DurationPicker';
 import LocationAutocompleteField, { type MobileVenueValue } from '@/components/LocationAutocompleteField';
-import { api } from '@/lib/api';
+import { api, resolveWebBaseUrl } from '@/lib/api';
 import { colors, ui } from '@/theme';
 
 const ACCENT_PRESETS = ['#18181b', '#c2410c', '#0f766e', '#1d4ed8', '#6d28d9', '#be185d'];
 
 export default function NewOccasionScreen() {
+  const { circleId: paramCircleId } = useLocalSearchParams<{ circleId?: string }>();
+  const initialCircleId = typeof paramCircleId === 'string' ? paramCircleId.trim() : '';
+  const [selectedCircleId, setSelectedCircleId] = useState(initialCircleId);
   const router = useRouter();
   const queryClient = useQueryClient();
+
+  const webBase = resolveWebBaseUrl();
+  const circlesQuery = useQuery({
+    queryKey: ['circles'],
+    queryFn: () => api.circles.list(webBase),
+  });
+  const circleDetailQuery = useQuery({
+    queryKey: ['circle-detail', initialCircleId],
+    queryFn: () => api.circles.get(initialCircleId, webBase),
+    enabled: Boolean(initialCircleId),
+  });
+
+  const eligibleCircles = (circlesQuery.data?.circles ?? []).filter(
+    (c) => c.myStatus === 'APPROVED' && c.canCreateOccasion
+  );
+  const activeCircle =
+    circleDetailQuery.data?.circle ||
+    eligibleCircles.find((c) => c.id === selectedCircleId) ||
+    null;
 
   const [name, setName] = useState('');
   const [eventDate, setEventDate] = useState(toDateInputValue());
@@ -68,9 +90,14 @@ export default function NewOccasionScreen() {
           ? combineDateAndTimeToIso(eventDate, notifyTime)
           : null,
         notificationMessage: notifyEnabled ? notifyMsg.trim() || null : null,
+        ...(selectedCircleId ? { circleId: selectedCircleId } : {}),
       }),
     onSuccess: (created) => {
       void queryClient.invalidateQueries({ queryKey: ['occasions'] });
+      void queryClient.invalidateQueries({ queryKey: ['circles'] });
+      if (selectedCircleId) {
+        void queryClient.invalidateQueries({ queryKey: ['circle-detail', selectedCircleId] });
+      }
       router.replace(`/occasions/${created.id}` as never);
     },
     onError: (err) => {
@@ -80,6 +107,82 @@ export default function NewOccasionScreen() {
 
   return (
     <ScrollView style={ui.screen} contentContainerStyle={ui.scrollContent}>
+      {!initialCircleId && eligibleCircles.length > 0 ? (
+        <View style={[ui.card, { padding: 14, gap: 8 }]}>
+          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.inkSoft }}>
+            Visibility & Group Restriction
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            <Pressable
+              onPress={() => setSelectedCircleId('')}
+              style={[
+                {
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: !selectedCircleId ? colors.ink : colors.border,
+                  backgroundColor: !selectedCircleId ? colors.ink : colors.surface,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '600', color: !selectedCircleId ? '#fff' : colors.ink }}>
+                Open QR / Public Code
+              </Text>
+            </Pressable>
+            {eligibleCircles.map((grp) => {
+              const active = selectedCircleId === grp.id;
+              return (
+                <Pressable
+                  key={grp.id}
+                  onPress={() => setSelectedCircleId(grp.id)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: 8,
+                    borderWidth: 1,
+                    borderColor: active ? colors.ink : colors.border,
+                    backgroundColor: active ? colors.ink : colors.surface,
+                  }}
+                >
+                  <Lock size={11} color={active ? '#fff' : colors.ink} />
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: active ? '#fff' : colors.ink }}>
+                    {grp.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      ) : null}
+
+      {selectedCircleId ? (
+        <View
+          style={[
+            ui.card,
+            {
+              padding: 14,
+              borderLeftWidth: 3,
+              borderLeftColor: colors.accent,
+              gap: 4,
+            },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Lock size={14} color={colors.accent} />
+            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.ink }}>
+              Restricted to {activeCircle ? activeCircle.name : 'this group'} only
+            </Text>
+          </View>
+          <Text style={{ fontSize: 12, color: colors.muted, lineHeight: 17 }}>
+            Only approved members of {activeCircle ? activeCircle.name : 'this group'} can open,
+            scan selfies, or download photos from this occasion.
+          </Text>
+        </View>
+      ) : null}
       <View style={[ui.card, styles.card]}>
         <View style={styles.head}>
           <Text style={ui.kicker}>New Event Workspace</Text>

@@ -14,11 +14,13 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import (
     ensure_public_occasion_active,
-    get_approved_group_member,
     get_occasion_access,
     get_optional_user,
+    has_approved_occasion_or_circle_access,
+    is_occasion_circle_restricted,
     logo_public_url,
     require_active_public_occasion_by_code,
+    require_occasion_circle_access_if_restricted,
     resolve_frontend_base_url,
     to_iso,
 )
@@ -87,14 +89,14 @@ def create_delivery_pack(
 ) -> DeliveryCreateResponse:
     """Create a permanent Email or WhatsApp personal photo delivery pack."""
     occ = require_active_public_occasion_by_code(access_code, db)
+    require_occasion_circle_access_if_restricted(occ, current_user, db)
 
     requested_ids = list(dict.fromkeys(payload.photoIds))
     is_team = (
         current_user is not None and get_occasion_access(occ.id, current_user.id, db) is not None
     )
-    is_group_member = (
-        current_user is not None
-        and get_approved_group_member(occ.id, current_user.id, db) is not None
+    is_group_member = current_user is not None and has_approved_occasion_or_circle_access(
+        occ, current_user.id, db
     )
     if not (is_team or is_group_member):
         allowed_ids = verify_photo_access_token(payload.token, occ.id)
@@ -199,6 +201,7 @@ def create_delivery_pack(
 @router.get("/delivery/{delivery_id}", response_model=DeliveryPackResponse)
 def get_delivery_pack(
     delivery_id: str,
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> DeliveryPackResponse:
     """Retrieve a shared Personal Photo Pack with scoped access token for downloads."""
@@ -209,6 +212,8 @@ def get_delivery_pack(
             detail="Delivery pack not found",
         )
     occ = ensure_public_occasion_active(db.get(Occasion, delivery.occasionId))
+    if is_occasion_circle_restricted(occ):
+        require_occasion_circle_access_if_restricted(occ, current_user, db)
 
     try:
         photo_ids = [str(pid) for pid in json.loads(delivery.photoIds)]

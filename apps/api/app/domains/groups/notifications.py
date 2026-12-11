@@ -15,6 +15,7 @@ from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.deps import ensure_utc, is_occasion_expired, resolve_frontend_base_url
 from app.models.db_models import (
+    CircleMember,
     GroupNotification,
     GroupNotificationPreference,
     Occasion,
@@ -138,10 +139,29 @@ def send_group_notifications_for_occasion(
             .order_by(OccasionGroupMember.createdAt.asc())
         ).all()
     )
-    if not members:
+    recipients_by_uid: dict[str, str] = {}
+    for member in members:
+        recipients_by_uid[member.userId] = member.requestedName
+    if occasion.circleId:
+        circle_members = list(
+            db.scalars(
+                select(CircleMember)
+                .where(
+                    CircleMember.circleId == occasion.circleId,
+                    CircleMember.status == "APPROVED",
+                    CircleMember.userId.is_not(None),
+                )
+                .order_by(CircleMember.createdAt.asc())
+            ).all()
+        )
+        for cm in circle_members:
+            if cm.userId and cm.userId != occasion.userId:
+                recipients_by_uid.setdefault(cm.userId, cm.requestedName)
+
+    if not recipients_by_uid:
         return [], [], 0
 
-    user_ids = [m.userId for m in members]
+    user_ids = list(recipients_by_uid.keys())
     users_by_id = {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()}
 
     title = (
@@ -165,10 +185,10 @@ def send_group_notifications_for_occasion(
     email_sent_count = 0
     muted_ids = muted_user_ids_for_occasion(db, occasion.id)
 
-    for member in members:
-        if member.userId in muted_ids:
+    for recipient_uid, recipient_name in recipients_by_uid.items():
+        if recipient_uid in muted_ids:
             continue
-        user = users_by_id.get(member.userId)
+        user = users_by_id.get(recipient_uid)
         if user is None:
             continue
         emailed = _send_group_notification_email(
@@ -191,7 +211,7 @@ def send_group_notifications_for_occasion(
         )
         db.add(row)
         created_rows.append(row)
-        notified_names.append(member.requestedName or user.name)
+        notified_names.append(recipient_name or user.name)
 
     if created_rows:
         db.commit()

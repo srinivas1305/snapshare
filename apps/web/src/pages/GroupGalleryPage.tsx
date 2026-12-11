@@ -230,6 +230,14 @@ export default function GroupGalleryPage() {
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 {group.brandName && <span className="section-kicker">{group.brandName}</span>}
+                {group.circleId && (
+                  <Link
+                    to={`/circles/${group.circleId}`}
+                    className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-stone-100 text-neutral-800 border border-neutral-200 hover:border-neutral-300"
+                  >
+                    Group · {group.circleName || 'Back to group'}
+                  </Link>
+                )}
                 <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80">
                   {group.membership ? `Joined as ${group.membership.requestedName}` : 'Group access'}
                 </span>

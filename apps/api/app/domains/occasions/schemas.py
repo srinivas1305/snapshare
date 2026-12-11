@@ -25,6 +25,7 @@ class OccasionCreateRequest(BaseModel):
     photographerBio: str | None = Field(default=None, max_length=1000)
     slideshowEnabled: bool = False
     slideshowInterval: int = Field(default=5, ge=2, le=30)
+    circleId: str | None = Field(default=None, max_length=64)
 
 
 class OccasionUpdateRequest(BaseModel):
@@ -73,6 +74,9 @@ class OccasionSummary(BaseModel):
     photographerBio: str | None
     slideshowEnabled: bool
     slideshowInterval: int
+    circleId: str | None = None
+    circleName: str | None = None
+    groupRestricted: bool = False
     userId: str
     role: Literal["OWNER", "EDITOR"]
     isOwner: bool

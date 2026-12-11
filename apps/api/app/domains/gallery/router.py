@@ -23,11 +23,13 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import (
     ensure_public_occasion_active,
-    get_approved_group_member,
     get_occasion_access,
     get_optional_user,
+    has_approved_occasion_or_circle_access,
+    is_occasion_circle_restricted,
     logo_public_url,
     require_active_public_occasion_by_code,
+    require_occasion_circle_access_if_restricted,
     resolved_expires_at,
     to_iso,
 )
@@ -45,7 +47,7 @@ from app.domains.photos.reactions import (
     build_reaction_summaries,
     resolve_reaction_actor,
 )
-from app.models.db_models import Occasion, Photo, User, ViewEvent
+from app.models.db_models import Circle, Occasion, Photo, User, ViewEvent
 
 router = APIRouter(tags=["Public Gallery & Downloads"])
 
@@ -66,6 +68,7 @@ def get_public_gallery(
 ) -> GalleryResponse:
     """Return guest gallery metadata; hide catalog photos unless slideshow or team-authorized."""
     occ = require_active_public_occasion_by_code(access_code, db)
+    require_occasion_circle_access_if_restricted(occ, current_user, db)
 
     total_count = db.scalar(select(func.count(Photo.id)).where(Photo.occasionId == occ.id)) or 0
     indexed_count = (
@@ -115,6 +118,10 @@ def get_public_gallery(
         if allow_slideshow and rows:
             slideshow_token = create_photo_access_token(occ.id, [p.id for p in rows])
 
+    circle_name = (
+        db.scalar(select(Circle.name).where(Circle.id == occ.circleId)) if occ.circleId else None
+    )
+
     return GalleryResponse(
         id=occ.id,
         name=occ.name,
@@ -142,6 +149,9 @@ def get_public_gallery(
         photographerBio=occ.photographerBio,
         slideshowEnabled=occ.slideshowEnabled,
         slideshowInterval=occ.slideshowInterval,
+        circleId=occ.circleId,
+        circleName=circle_name,
+        groupRestricted=is_occasion_circle_restricted(occ),
         photoCount=int(total_count),
         faceProcessedCount=int(indexed_count),
         slideshowToken=slideshow_token,
@@ -170,9 +180,9 @@ def download_gallery_photos(
     is_team = (
         current_user is not None and get_occasion_access(occ.id, current_user.id, db) is not None
     )
-    is_group_member = (
-        current_user is not None
-        and get_approved_group_member(occ.id, current_user.id, db) is not None
+    require_occasion_circle_access_if_restricted(occ, current_user, db)
+    is_group_member = current_user is not None and has_approved_occasion_or_circle_access(
+        occ, current_user.id, db
     )
     if not is_team:
         ensure_public_occasion_active(occ)
@@ -260,10 +270,12 @@ def record_gallery_event(
     access_code: str,
     payload: EventRecordRequest,
     request: Request,
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str | bool]:
     """Record a public guest engagement or QR/share analytics event."""
     occ = require_active_public_occasion_by_code(access_code, db)
+    require_occasion_circle_access_if_restricted(occ, current_user, db)
     client_ip = request.client.host if request.client else None
     event = ViewEvent(
         occasionId=occ.id,

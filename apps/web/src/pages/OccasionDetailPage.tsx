@@ -541,6 +541,14 @@ export default function OccasionDetailPage() {
                   {occasion.name}
                 </h1>
                 <span className="badge-mono">{occasion.accessCode}</span>
+                {occasion.circleId && (
+                  <Link
+                    to={`/circles/${occasion.circleId}`}
+                    className="inline-flex items-center gap-1 text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-stone-100 text-neutral-800 border border-neutral-200 hover:border-neutral-300"
+                  >
+                    Group Only · {occasion.circleName || 'Group'}
+                  </Link>
+                )}
                 {occasion.isExpired && (
                   <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
                     Expired

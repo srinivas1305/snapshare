@@ -30,6 +30,18 @@ describe('SnapShare Mobile core navigation & API client compatibility', () => {
       '/gallery/ABC12345?photo=p1'
     );
     expect(destinationToHref({ kind: 'join', inviteCode: 'INV99' })).toBe('/join/INV99');
+    expect(parseSnapShareInput('https://snapshare-v2-web.vercel.app/circles/join/crew26')).toEqual({
+      kind: 'circleJoin',
+      inviteCode: 'CREW26',
+    });
+    expect(parseSnapShareInput('snapshare://circles/circle-1')).toEqual({
+      kind: 'circle',
+      circleId: 'circle-1',
+    });
+    expect(destinationToHref({ kind: 'circleJoin', inviteCode: 'CREW26' })).toBe(
+      '/circles/join/CREW26'
+    );
+    expect(destinationToHref({ kind: 'circle', circleId: 'circle-1' })).toBe('/circles/circle-1');
   });
 
   it('supports React Native { uri, name, type } multipart uploads and DELETE /auth/me account deletion', async () => {

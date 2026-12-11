@@ -6,15 +6,43 @@ import {
   shiftTimeHm,
   toDateInputValue,
 } from '@snapshare/shared';
-import { ArrowLeft, Bell } from 'lucide-react';
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Bell, Lock } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import DurationPicker from '@/components/DurationPicker';
 import LocationAutocompleteInput, { type VenueLocationValue } from '@/components/LocationAutocompleteInput';
 import { api } from '@/lib/api';
 
 export default function NewOccasionPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialCircleId = (searchParams.get('circleId') || '').trim();
+
+  const [selectedCircleId, setSelectedCircleId] = useState<string>(initialCircleId);
+  useEffect(() => {
+    setSelectedCircleId((searchParams.get('circleId') || '').trim());
+  }, [searchParams]);
+
+  const circlesQuery = useQuery({
+    queryKey: ['circles'],
+    queryFn: () => api.circles.list(window.location.origin),
+    retry: false,
+  });
+  const circleDetailQuery = useQuery({
+    queryKey: ['circle-detail', initialCircleId],
+    queryFn: () => api.circles.get(initialCircleId, window.location.origin),
+    enabled: Boolean(initialCircleId),
+    retry: false,
+  });
+
+  const eligibleCircles = (circlesQuery.data?.circles ?? []).filter(
+    (c) => c.myStatus === 'APPROVED' && c.canCreateOccasion
+  );
+  const activeCircle =
+    circleDetailQuery.data?.circle ||
+    eligibleCircles.find((c) => c.id === selectedCircleId) ||
+    null;
 
   const [name, setName] = useState('');
   const [date, setDate] = useState(() => toDateInputValue());
@@ -67,6 +95,7 @@ export default function NewOccasionPage() {
         photographerBio: photographerBio.trim() || null,
         slideshowEnabled,
         slideshowInterval,
+        ...(selectedCircleId ? { circleId: selectedCircleId } : {}),
       });
       navigate(`/occasions/${created.id}`);
     } catch (err) {
@@ -80,19 +109,62 @@ export default function NewOccasionPage() {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-6">
       <div className="space-y-2 border-b border-neutral-200/80 pb-5">
         <Link
-          to="/dashboard"
+          to={initialCircleId ? `/circles/${initialCircleId}` : '/dashboard'}
           className="inline-flex items-center gap-1.5 text-xs font-mono text-neutral-500 hover:text-neutral-900 transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          Back to occasions
+          {initialCircleId && activeCircle
+            ? `Back to ${activeCircle.name}`
+            : initialCircleId
+            ? 'Back to group'
+            : 'Back to occasions'}
         </Link>
         <div>
-          <span className="section-kicker">New Event Gallery</span>
+          <span className="section-kicker">
+            {activeCircle ? `Group Occasion · ${activeCircle.name}` : 'New Event Gallery'}
+          </span>
           <h1 className="text-2xl sm:text-3xl font-display font-bold text-neutral-900 mt-0.5">
-            Create Occasion
+            {activeCircle ? `Create Occasion in ${activeCircle.name}` : 'Create Occasion'}
           </h1>
         </div>
       </div>
+
+      {selectedCircleId && (
+        <div className="surface-card border-l-4 border-l-accent p-4 flex items-start gap-3 text-xs">
+          <Lock className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="font-semibold text-neutral-900">
+              Restricted to {activeCircle ? activeCircle.name : 'this group'} only
+            </p>
+            <p className="text-neutral-600 leading-relaxed">
+              Only approved members of {activeCircle ? activeCircle.name : 'this group'} can open
+              this occasion, browse its gallery, or scan selfies. Outsiders are blocked even with
+              the access code.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {!initialCircleId && eligibleCircles.length > 0 && (
+        <div className="surface-card p-4 space-y-2">
+          <label htmlFor="occ-circle-select" className="label">
+            Visibility & Group Restriction
+          </label>
+          <select
+            id="occ-circle-select"
+            value={selectedCircleId}
+            onChange={(e) => setSelectedCircleId(e.target.value)}
+            className="input-field text-xs"
+          >
+            <option value="">Open QR / Guest Code Access (Anyone with link or QR)</option>
+            {eligibleCircles.map((grp) => (
+              <option key={grp.id} value={grp.id}>
+                Group Only · {grp.name} ({grp.memberCount} members)
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="surface-card p-6 sm:p-8 space-y-6">
         <div className="space-y-4">

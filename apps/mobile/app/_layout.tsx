@@ -63,6 +63,8 @@ export default function RootLayout() {
             />
             <Stack.Screen name="join/[inviteCode]" options={{ title: 'Join Occasion Group' }} />
             <Stack.Screen name="groups/[occasionId]" options={{ title: 'Occasion Group' }} />
+            <Stack.Screen name="circles/[id]" options={{ title: 'Group' }} />
+            <Stack.Screen name="circles/join/[inviteCode]" options={{ title: 'Join Group' }} />
           </Stack>
         </AuthProvider>
       </QueryClientProvider>

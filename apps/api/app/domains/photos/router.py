@@ -20,10 +20,10 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import (
     ensure_public_occasion_active,
-    get_approved_group_member,
     get_current_user,
     get_occasion_access,
     get_optional_user,
+    has_approved_occasion_or_circle_access,
     require_occasion_access,
     to_iso,
 )
@@ -425,24 +425,32 @@ def serve_photo(
     if photo is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found")
 
+    occ = db.get(Occasion, photo.occasionId)
     authorized = False
-    if current_user is not None and get_occasion_access(photo.occasionId, current_user.id, db):
-        authorized = True
-    elif current_user is not None and get_approved_group_member(
-        photo.occasionId, current_user.id, db
+    if (
+        current_user is not None
+        and get_occasion_access(photo.occasionId, current_user.id, db) is not None
     ):
-        ensure_public_occasion_active(db.get(Occasion, photo.occasionId))
+        authorized = True
+    elif (
+        current_user is not None
+        and occ is not None
+        and has_approved_occasion_or_circle_access(occ, current_user.id, db)
+    ):
+        ensure_public_occasion_active(occ)
         authorized = True
     elif token:
         studio_user_id = verify_studio_media_token(token, photo.occasionId)
-        if studio_user_id and get_occasion_access(photo.occasionId, studio_user_id, db):
+        if studio_user_id and get_occasion_access(photo.occasionId, studio_user_id, db) is not None:
             authorized = True
         else:
             group_user_id = verify_group_media_token(token, photo.occasionId)
             if (
-                group_user_id and get_approved_group_member(photo.occasionId, group_user_id, db)
+                group_user_id
+                and occ is not None
+                and has_approved_occasion_or_circle_access(occ, group_user_id, db)
             ) or verify_photo_access_token(token, photo.occasionId, photo_id) is not None:
-                ensure_public_occasion_active(db.get(Occasion, photo.occasionId))
+                ensure_public_occasion_active(occ)
                 authorized = True
 
     if not authorized:

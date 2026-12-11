@@ -2,7 +2,7 @@ import { ApiError } from '@snapshare/api-client';
 import { formatEventDate } from '@snapshare/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CalendarClock, Share2 } from 'lucide-react-native';
+import { CalendarClock, Lock, Share2 } from 'lucide-react-native';
 import { useEffect } from 'react';
 import {
   ActivityIndicator,
@@ -62,22 +62,45 @@ export default function GuestGalleryScreen() {
 
   const gallery = galleryQuery.data;
   const isExpired = galleryQuery.error instanceof ApiError && galleryQuery.error.status === 410;
+  const isForbidden = galleryQuery.error instanceof ApiError && galleryQuery.error.status === 403;
 
   if (!gallery) {
     return (
       <View style={styles.centered}>
         <View style={[ui.card, styles.emptyCard]}>
-          {isExpired && (
+          {(isExpired || isForbidden) && (
             <View style={styles.expiredBadge}>
-              <CalendarClock size={22} color={colors.amberText} />
+              {isForbidden ? (
+                <Lock size={22} color={colors.amberText} />
+              ) : (
+                <CalendarClock size={22} color={colors.amberText} />
+              )}
             </View>
           )}
-          <Text style={styles.title}>{isExpired ? 'Gallery expired' : 'Gallery unavailable'}</Text>
+          <Text style={styles.title}>
+            {isForbidden ? 'Group members only' : isExpired ? 'Gallery expired' : 'Gallery unavailable'}
+          </Text>
           <Text style={styles.sub}>
-            {isExpired
+            {isForbidden
+              ? galleryQuery.error instanceof Error
+                ? galleryQuery.error.message
+                : 'This occasion is private to its group members. Sign in with an approved group account.'
+              : isExpired
               ? 'Guest access to this event gallery has ended after its scheduled window.'
               : 'This event access code was not found or public access is disabled.'}
           </Text>
+          {isForbidden && (
+            <Pressable
+              onPress={() =>
+                router.push(
+                  `/login?redirect=${encodeURIComponent(`/gallery/${accessCode}`)}` as never
+                )
+              }
+              style={ui.btnPrimary}
+            >
+              <Text style={ui.btnPrimaryText}>Sign in with group account</Text>
+            </Pressable>
+          )}
           <Pressable onPress={() => router.replace('/(tabs)')} style={ui.btnSecondary}>
             <Text style={ui.btnSecondaryText}>Return home</Text>
           </Pressable>

@@ -6,12 +6,14 @@ import { ArrowRight, Check, Copy, Image as ImageIcon, Lock, Plus, Users, X } fro
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -43,6 +45,12 @@ export default function StudioScreen() {
   const myGroupsQuery = useQuery({
     queryKey: ['my-groups'],
     queryFn: () => api.groups.listMine(),
+    enabled: Boolean(user),
+  });
+
+  const circlesQuery = useQuery({
+    queryKey: ['circles'],
+    queryFn: () => api.circles.list(),
     enabled: Boolean(user),
   });
 
@@ -98,6 +106,41 @@ export default function StudioScreen() {
   }
 
   const occasions = occasionsQuery.data ?? [];
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const [groupName, setGroupName] = useState('');
+  const [groupDesc, setGroupDesc] = useState('');
+  const [allowMemberOccasions, setAllowMemberOccasions] = useState(true);
+
+  const createGroupMutation = useMutation({
+    mutationFn: () =>
+      api.circles.create(
+        {
+          name: groupName.trim(),
+          description: groupDesc.trim() || null,
+          allowMemberOccasions,
+        },
+        resolveWebBaseUrl()
+      ),
+    onSuccess: (created) => {
+      setGroupName('');
+      setGroupDesc('');
+      setNewGroupOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ['circles'] });
+      router.push(`/circles/${created.circle.id}` as never);
+    },
+    onError: (err) => {
+      Alert.alert('Create failed', err instanceof Error ? err.message : 'Unable to create group');
+    },
+  });
+
+  const respondCircleMutation = useMutation({
+    mutationFn: ({ membershipId, action }: { membershipId: string; action: 'accept' | 'decline' }) =>
+      api.circles.respondInvitation(membershipId, action, undefined, resolveWebBaseUrl()),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['circles'] }),
+  });
+
+  const myCircles = circlesQuery.data?.circles ?? [];
+  const circleInvites = circlesQuery.data?.invitations ?? [];
   const pendingInvites = (invitesQuery.data ?? []).filter((inv) => inv.status === 'PENDING');
   const myGroups = myGroupsQuery.data ?? [];
   const refreshing =
@@ -125,6 +168,161 @@ export default function StudioScreen() {
             <Plus size={15} color="#ffffff" />
             <Text style={ui.btnPrimaryText}>New Occasion</Text>
           </Pressable>
+        </View>
+
+        {circleInvites.length > 0 && (
+          <View style={[ui.card, { padding: 14, gap: 10, borderLeftWidth: 3, borderLeftColor: colors.accent }]}>
+            <Text style={ui.kicker}>Group Invitations ({circleInvites.length})</Text>
+            {circleInvites.map((inv) => (
+              <View
+                key={inv.membershipId}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  paddingTop: 8,
+                  borderTopWidth: 1,
+                  borderTopColor: colors.border,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink }}>
+                    {inv.circleName}
+                  </Text>
+                  <Text style={{ fontSize: 12, color: colors.muted }}>
+                    Invited by {inv.invitedByName} · {inv.memberCount} members
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() =>
+                    respondCircleMutation.mutate({ membershipId: inv.membershipId, action: 'accept' })
+                  }
+                  style={ui.btnPrimary}
+                >
+                  <Check size={14} color="#fff" />
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    respondCircleMutation.mutate({ membershipId: inv.membershipId, action: 'decline' })
+                  }
+                  style={ui.btnSecondary}
+                >
+                  <X size={14} color={colors.ink} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* Persistent Groups */}
+        <View style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Users size={15} color={colors.ink} />
+              <Text style={{ fontSize: 16, fontWeight: '700', color: colors.ink }}>
+                Your Groups ({myCircles.length})
+              </Text>
+            </View>
+            <Pressable onPress={() => setNewGroupOpen((v) => !v)} style={ui.btnSecondary}>
+              <Plus size={13} color={colors.ink} />
+              <Text style={ui.btnSecondaryText}>{newGroupOpen ? 'Close' : 'New Group'}</Text>
+            </Pressable>
+          </View>
+
+          {newGroupOpen && (
+            <View style={[ui.card, { padding: 14, gap: 10 }]}>
+              <TextInput
+                value={groupName}
+                onChangeText={setGroupName}
+                placeholder="Group name (e.g. College Reunion Crew)"
+                style={ui.input}
+                placeholderTextColor={colors.subtle}
+              />
+              <TextInput
+                value={groupDesc}
+                onChangeText={setGroupDesc}
+                placeholder="Description (optional)"
+                style={ui.input}
+                placeholderTextColor={colors.subtle}
+              />
+              <Pressable
+                onPress={() => setAllowMemberOccasions((v) => !v)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+              >
+                <View
+                  style={{
+                    width: 18,
+                    height: 18,
+                    borderRadius: 4,
+                    borderWidth: 1,
+                    borderColor: colors.ink,
+                    backgroundColor: allowMemberOccasions ? colors.ink : colors.surface,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {allowMemberOccasions && <Check size={12} color="#fff" />}
+                </View>
+                <Text style={{ fontSize: 12, color: colors.inkSoft, flex: 1 }}>
+                  Allow members to create restricted occasions in this group
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => createGroupMutation.mutate()}
+                disabled={!groupName.trim() || createGroupMutation.isPending}
+                style={[
+                  ui.btnPrimary,
+                  (!groupName.trim() || createGroupMutation.isPending) && { opacity: 0.5 },
+                ]}
+              >
+                <Text style={ui.btnPrimaryText}>
+                  {createGroupMutation.isPending ? 'Creating...' : 'Create Group'}
+                </Text>
+              </Pressable>
+            </View>
+          )}
+
+          {myCircles.map((circle) => (
+            <View key={circle.id} style={[ui.card, { overflow: 'hidden' }]}>
+              <View style={{ height: 3, backgroundColor: circle.accentColor }} />
+              <View style={{ padding: 14, gap: 10 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <Pressable
+                    onPress={() => router.push(`/circles/${circle.id}` as never)}
+                    style={{ flex: 1, gap: 2 }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Lock size={12} color={colors.inkSoft} />
+                      <Text style={{ fontSize: 15, fontWeight: '700', color: colors.ink }} numberOfLines={1}>
+                        {circle.name}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 12, color: colors.muted }}>
+                      {circle.memberCount} members · {circle.occasionCount} occasions · {circle.myStatus === 'PENDING' ? 'Pending approval' : circle.myRole}
+                    </Text>
+                  </Pressable>
+                  {circle.canCreateOccasion && (
+                    <Pressable
+                      onPress={() => router.push(`/occasions/new?circleId=${circle.id}` as never)}
+                      style={ui.btnPrimary}
+                      accessibilityLabel={`Create occasion inside ${circle.name}`}
+                    >
+                      <Plus size={13} color="#fff" />
+                      <Text style={ui.btnPrimaryText}>Occasion</Text>
+                    </Pressable>
+                  )}
+                </View>
+                <Pressable
+                  onPress={() => router.push(`/circles/${circle.id}` as never)}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.ink }}>Open group</Text>
+                  <ArrowRight size={14} color={colors.ink} />
+                </Pressable>
+              </View>
+            </View>
+          ))}
         </View>
 
         {pendingInvites.length > 0 && (

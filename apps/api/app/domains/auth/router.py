@@ -6,7 +6,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.deps import get_current_user, sync_user_collaborations, to_iso
+from app.core.deps import (
+    get_current_user,
+    sync_user_circle_invites,
+    sync_user_collaborations,
+    to_iso,
+)
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -23,7 +28,15 @@ from app.domains.auth.schemas import (
     RegisterRequest,
     UserPublic,
 )
-from app.models.db_models import Collaborator, Occasion, OccasionGroupMember, Photo, User
+from app.models.db_models import (
+    Circle,
+    CircleMember,
+    Collaborator,
+    Occasion,
+    OccasionGroupMember,
+    Photo,
+    User,
+)
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -65,6 +78,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthTok
     db.refresh(user)
 
     sync_user_collaborations(user.id, user.email, db)
+    sync_user_circle_invites(user.id, user.email, db)
     return _build_token_response(user)
 
 
@@ -80,6 +94,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthTokenResp
         )
 
     sync_user_collaborations(user.id, user.email, db)
+    sync_user_circle_invites(user.id, user.email, db)
     return _build_token_response(user)
 
 
@@ -135,9 +150,19 @@ def delete_my_account(
         if occ.logoUrl:
             keys_to_delete.append(occ.logoUrl)
 
+    owned_circles = list(
+        db.scalars(select(Circle).where(Circle.createdById == current_user.id)).all()
+    )
+    circle_ids = [c.id for c in owned_circles]
+    circle_occ_ids: list[str] = []
+    if circle_ids:
+        circle_occ_ids = list(
+            db.scalars(select(Occasion.id).where(Occasion.circleId.in_(circle_ids))).all()
+        )
+    all_owned_occ_ids = list(set(owned_ids + circle_occ_ids))
     photos_stmt = select(Photo).where(
-        (Photo.uploadedById == current_user.id) | (Photo.occasionId.in_(owned_ids))
-        if owned_ids
+        (Photo.uploadedById == current_user.id) | (Photo.occasionId.in_(all_owned_occ_ids))
+        if all_owned_occ_ids
         else (Photo.uploadedById == current_user.id)
     )
     for photo in db.scalars(photos_stmt).all():
@@ -154,6 +179,16 @@ def delete_my_account(
     db.execute(
         update(OccasionGroupMember)
         .where(OccasionGroupMember.reviewedById == current_user.id)
+        .values(reviewedById=None)
+    )
+    db.execute(
+        update(CircleMember)
+        .where(CircleMember.invitedById == current_user.id)
+        .values(invitedById=None)
+    )
+    db.execute(
+        update(CircleMember)
+        .where(CircleMember.reviewedById == current_user.id)
         .values(reviewedById=None)
     )
     db.delete(current_user)
