@@ -10,6 +10,7 @@ from app.core.deps import is_occasion_expired, to_iso
 from app.models.db_models import (
     Circle,
     CircleMember,
+    CircleMessage,
     GroupNotification,
     GroupNotificationPreference,
     Occasion,
@@ -263,7 +264,11 @@ def send_rsvp_response_notification(
 
     verb = "accepted" if rsvp_status == "ACCEPTED" else "declined"
     note_suffix = f" — “{note}”" if note else ""
-    target = f"/circles/{occasion.circleId}" if occasion.circleId else f"/occasions/{occasion.id}"
+    target = (
+        f"/circles/{occasion.circleId}?tab=chat"
+        if occasion.circleId
+        else f"/occasions/{occasion.id}"
+    )
 
     db.add(
         GroupNotification(
@@ -277,3 +282,26 @@ def send_rsvp_response_notification(
         )
     )
     db.commit()
+
+
+def post_circle_occasion_invite_message(
+    db: Session,
+    circle_id: str,
+    occasion: Occasion,
+    creator: User,
+) -> CircleMessage:
+    """Post a celebratory occasion invitation card straight into the unified Group chat."""
+    venue_part = f" at {occasion.venueName.strip()}" if occasion.venueName else ""
+    body = (
+        f'{creator.name} invited the group to "{occasion.name}"{venue_part} — '
+        "tap below to RSVP and share memories together."
+    )
+    msg = CircleMessage(
+        circleId=circle_id,
+        userId=creator.id,
+        occasionId=occasion.id,
+        messageType="OCCASION_INVITE",
+        body=body,
+    )
+    db.add(msg)
+    return msg

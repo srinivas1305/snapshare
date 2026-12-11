@@ -41,6 +41,7 @@ export default function OccasionRsvpWidget({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['circles'] }),
         queryClient.invalidateQueries({ queryKey: ['circle-detail'] }),
+        queryClient.invalidateQueries({ queryKey: ['circle-chat'] }),
         queryClient.invalidateQueries({ queryKey: ['group-gallery', occasionId] }),
         queryClient.invalidateQueries({ queryKey: ['occasion-rsvps', occasionId] }),
       ]);

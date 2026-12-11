@@ -70,6 +70,7 @@ class CircleSummary(BaseModel):
     memberCount: int
     pendingCount: int
     occasionCount: int
+    messageCount: int = 0
     inviteCode: str | None = None
     inviteUrl: str | None = None
     canCreateOccasion: bool
@@ -167,3 +168,55 @@ class CircleInvitePreviewResponse(BaseModel):
 class CircleInviteRotateResponse(BaseModel):
     inviteCode: str
     inviteUrl: str
+
+
+CircleMessageType = Literal["TEXT", "OCCASION_INVITE"]
+
+
+class CircleChatOccasionPreview(BaseModel):
+    id: str
+    name: str
+    date: str
+    venueName: str | None = None
+    venueAddress: str | None = None
+    accentColor: str
+    accessCode: str
+    photoCount: int = 0
+    isExpired: bool = False
+    rsvp: OccasionRsvpSummary
+
+
+class CircleChatMessageCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+
+class CircleChatMessagePublic(BaseModel):
+    id: str
+    circleId: str
+    userId: str
+    senderName: str
+    senderRole: Literal["ADMIN", "MEMBER"]
+    messageType: CircleMessageType = "TEXT"
+    body: str
+    occasionId: str | None = None
+    occasion: CircleChatOccasionPreview | None = None
+    isMine: bool
+    canDelete: bool
+    createdAt: str
+
+
+class CircleChatListResponse(BaseModel):
+    circleId: str
+    circleName: str
+    participantCount: int
+    notificationsMuted: bool = False
+    messages: list[CircleChatMessagePublic] = Field(default_factory=list)
+
+
+class CircleNotificationPreferenceUpdate(BaseModel):
+    muted: bool
+
+
+class CircleNotificationPreferenceResponse(BaseModel):
+    circleId: str
+    muted: bool

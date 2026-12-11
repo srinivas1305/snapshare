@@ -2,7 +2,17 @@ import { formatEventDate, formatExpiryCountdown } from '@snapshare/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
-import { ArrowRight, Check, Copy, Image as ImageIcon, Lock, Plus, Users, X } from 'lucide-react-native';
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  Image as ImageIcon,
+  Lock,
+  MessageCircle,
+  Plus,
+  Users,
+  X,
+} from 'lucide-react-native';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -405,6 +415,17 @@ export default function StudioScreen() {
             </View>
           )}
 
+          {myCircles.length === 0 && !newGroupOpen && (
+            <View style={[ui.card, { padding: 14, gap: 8, backgroundColor: colors.stone50 }]}>
+              <Text style={ui.kicker}>How Private Groups Work</Text>
+              <Text style={{ fontSize: 12, color: colors.inkSoft, lineHeight: 17 }}>
+                1. Form a group — one shared chat for everyone in your crew.{'\n'}
+                2. Create an occasion — drops an interactive party invite with RSVP buttons right in chat.{'\n'}
+                3. Collect & scan photos — strictly locked to approved group members.
+              </Text>
+            </View>
+          )}
+
           {myCircles.map((circle) => (
             <View key={circle.id} style={[ui.card, { overflow: 'hidden' }]}>
               <View style={{ height: 3, backgroundColor: circle.accentColor }} />
@@ -421,7 +442,11 @@ export default function StudioScreen() {
                       </Text>
                     </View>
                     <Text style={{ fontSize: 12, color: colors.muted }}>
-                      {circle.memberCount} members · {circle.occasionCount} occasions · {circle.myStatus === 'PENDING' ? 'Pending approval' : circle.myRole}
+                      {circle.memberCount} members · {circle.occasionCount} occasions
+                      {typeof circle.messageCount === 'number'
+                        ? ` · ${circle.messageCount} msgs`
+                        : ''}{' '}
+                      · {circle.myStatus === 'PENDING' ? 'Pending approval' : circle.myRole}
                     </Text>
                   </Pressable>
                   {circle.canCreateOccasion && (
@@ -435,13 +460,36 @@ export default function StudioScreen() {
                     </Pressable>
                   )}
                 </View>
-                <Pressable
-                  onPress={() => router.push(`/circles/${circle.id}` as never)}
-                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border }}
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingTop: 8,
+                    borderTopWidth: 1,
+                    borderTopColor: colors.border,
+                    gap: 12,
+                  }}
                 >
-                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.ink }}>Open group</Text>
-                  <ArrowRight size={14} color={colors.ink} />
-                </Pressable>
+                  <Pressable
+                    onPress={() => router.push(`/circles/${circle.id}` as never)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '600', color: colors.ink }}>
+                      Open Group
+                    </Text>
+                    <ArrowRight size={14} color={colors.ink} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => router.push(`/circles/${circle.id}?tab=chat` as never)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+                  >
+                    <MessageCircle size={13} color={colors.accent} />
+                    <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
+                      Chat
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
             </View>
           ))}

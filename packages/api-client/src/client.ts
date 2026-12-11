@@ -5,6 +5,8 @@ import type {
   AuthTokenResponse,
   BatchUploadResponse,
   BulkDeleteResponse,
+  CircleChatListResponse,
+  CircleChatMessagePublic,
   CircleCreateInput,
   CircleDetailResponse,
   CircleInviteEmailInput,
@@ -12,6 +14,7 @@ import type {
   CircleInviteRotateResponse,
   CircleMemberPublic,
   CircleMemberRole,
+  CircleNotificationPreferenceResponse,
   CircleSummary,
   CircleUpdateInput,
   CollaborationInviteItem,
@@ -863,5 +866,50 @@ export class SnapShareApiClient {
         method: 'POST',
       });
     },
+
+    listMessages: (
+      circleId: string,
+      params?: { since?: string; limit?: number }
+    ): Promise<CircleChatListResponse> => {
+      const qs = new URLSearchParams();
+      if (params?.since) qs.set('since', params.since);
+      if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return this.request<CircleChatListResponse>(`/circles/${circleId}/messages${suffix}`);
+    },
+
+    postMessage: (circleId: string, body: string): Promise<CircleChatMessagePublic> =>
+      this.request<CircleChatMessagePublic>(`/circles/${circleId}/messages`, {
+        method: 'POST',
+        ...this.jsonBody({ body }),
+      }),
+
+    deleteMessage: (
+      circleId: string,
+      messageId: string
+    ): Promise<{ deleted: boolean; id: string }> =>
+      this.request<{ deleted: boolean; id: string }>(
+        `/circles/${circleId}/messages/${messageId}`,
+        { method: 'DELETE' }
+      ),
+
+    getNotificationPreference: (
+      circleId: string
+    ): Promise<CircleNotificationPreferenceResponse> =>
+      this.request<CircleNotificationPreferenceResponse>(
+        `/circles/${circleId}/notifications/preference`
+      ),
+
+    setNotificationPreference: (
+      circleId: string,
+      muted: boolean
+    ): Promise<CircleNotificationPreferenceResponse> =>
+      this.request<CircleNotificationPreferenceResponse>(
+        `/circles/${circleId}/notifications/preference`,
+        {
+          method: 'PUT',
+          ...this.jsonBody({ muted }),
+        }
+      ),
   };
 }

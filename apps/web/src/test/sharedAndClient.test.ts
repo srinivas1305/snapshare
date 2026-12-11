@@ -521,4 +521,71 @@ describe('@snapshare/api-client auth refresh & requests', () => {
     expect(declined.myStatus).toBe('DECLINED');
     expect(bodies[0]).toEqual({ status: 'DECLINED', note: 'Out of town' });
   });
+
+  it('calls unified Circle chat and notification mute endpoints cleanly', async () => {
+    const storage = new MemoryTokenStorage();
+    await storage.setTokens({ accessToken: 'tok-chat', refreshToken: 'ref-chat' });
+    const calls: Array<{ url: string; method: string; body?: unknown }> = [];
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const parsedBody = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ url, method, body: parsedBody });
+      if (url.endsWith('/circles/c1/notifications/preference')) {
+        return new Response(JSON.stringify({ circleId: 'c1', muted: true }), { status: 200 });
+      }
+      if (url.endsWith('/circles/c1/messages') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: 'cm-1',
+            circleId: 'c1',
+            userId: 'u1',
+            senderName: 'Rohan',
+            senderRole: 'ADMIN',
+            messageType: 'TEXT',
+            body: 'See you all at 7pm!',
+            isMine: true,
+            canDelete: true,
+            createdAt: '2026-12-10T12:00:00Z',
+          }),
+          { status: 201 }
+        );
+      }
+      if (url.endsWith('/circles/c1/messages/cm-1') && method === 'DELETE') {
+        return new Response(JSON.stringify({ deleted: true, id: 'cm-1' }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          circleId: 'c1',
+          circleName: 'College Crew',
+          participantCount: 4,
+          notificationsMuted: false,
+          messages: [],
+        }),
+        { status: 200 }
+      );
+    });
+
+    const client = new SnapShareApiClient({
+      baseUrl: 'https://api.example.com',
+      tokenStorage: storage,
+      fetchImpl: mockFetch as typeof fetch,
+    });
+
+    const thread = await client.circles.listMessages('c1', { limit: 50 });
+    expect(thread.circleName).toBe('College Crew');
+    const created = await client.circles.postMessage('c1', 'See you all at 7pm!');
+    expect(created.body).toBe('See you all at 7pm!');
+    const pref = await client.circles.setNotificationPreference('c1', true);
+    expect(pref.muted).toBe(true);
+    const del = await client.circles.deleteMessage('c1', 'cm-1');
+    expect(del.deleted).toBe(true);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      'GET https://api.example.com/api/v1/circles/c1/messages?limit=50',
+      'POST https://api.example.com/api/v1/circles/c1/messages',
+      'PUT https://api.example.com/api/v1/circles/c1/notifications/preference',
+      'DELETE https://api.example.com/api/v1/circles/c1/messages/cm-1',
+    ]);
+  });
 });

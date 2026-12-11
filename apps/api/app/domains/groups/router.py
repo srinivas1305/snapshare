@@ -61,6 +61,8 @@ from app.domains.photos.reactions import build_reaction_summaries
 from app.models.db_models import (
     Circle,
     CircleMember,
+    CircleNotification,
+    CircleNotificationPreference,
     Collaborator,
     FaceDescriptor,
     GroupMessage,
@@ -883,12 +885,21 @@ def list_my_notifications(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> NotificationListResponse:
-    """Return latest group reminders and updates for the authenticated user."""
-    unread_count = (
+    """Return latest group reminders, RSVP updates, and Group chat notifications."""
+    unread_group = (
         db.scalar(
             select(func.count(GroupNotification.id)).where(
                 GroupNotification.userId == current_user.id,
                 GroupNotification.readAt.is_(None),
+            )
+        )
+        or 0
+    )
+    unread_circle = (
+        db.scalar(
+            select(func.count(CircleNotification.id)).where(
+                CircleNotification.userId == current_user.id,
+                CircleNotification.readAt.is_(None),
             )
         )
         or 0
@@ -898,6 +909,14 @@ def list_my_notifications(
             select(GroupNotification)
             .where(GroupNotification.userId == current_user.id)
             .order_by(GroupNotification.createdAt.desc())
+            .limit(limit)
+        ).all()
+    )
+    circle_rows = list(
+        db.scalars(
+            select(CircleNotification)
+            .where(CircleNotification.userId == current_user.id)
+            .order_by(CircleNotification.createdAt.desc())
             .limit(limit)
         ).all()
     )
@@ -922,6 +941,27 @@ def list_my_notifications(
         else set()
     )
 
+    circle_ids = list({r.circleId for r in circle_rows})
+    circles_by_id = (
+        {c.id: c for c in db.scalars(select(Circle).where(Circle.id.in_(circle_ids))).all()}
+        if circle_ids
+        else {}
+    )
+    muted_circle_ids = (
+        {
+            str(cid)
+            for cid in db.scalars(
+                select(CircleNotificationPreference.circleId).where(
+                    CircleNotificationPreference.userId == current_user.id,
+                    CircleNotificationPreference.circleId.in_(circle_ids),
+                    CircleNotificationPreference.muted.is_(True),
+                )
+            ).all()
+        }
+        if circle_ids
+        else set()
+    )
+
     items = [
         GroupNotificationPublic(
             id=r.id,
@@ -938,7 +978,29 @@ def list_my_notifications(
         )
         for r in rows
     ]
-    return NotificationListResponse(unreadCount=int(unread_count), notifications=items)
+    items.extend(
+        GroupNotificationPublic(
+            id=r.id,
+            occasionId=r.circleId,
+            occasionName=circles_by_id[r.circleId].name if r.circleId in circles_by_id else "Group",
+            circleId=r.circleId,
+            circleName=circles_by_id[r.circleId].name if r.circleId in circles_by_id else None,
+            title=r.title,
+            message=r.message,
+            triggerType=r.triggerType,
+            emailSent=False,
+            targetUrl=r.targetUrl or f"/circles/{r.circleId}?tab=chat",
+            occasionMuted=(r.circleId in muted_circle_ids),
+            readAt=to_iso(r.readAt),
+            createdAt=to_iso(r.createdAt) or "",
+        )
+        for r in circle_rows
+    )
+    items.sort(key=lambda item: item.createdAt, reverse=True)
+    return NotificationListResponse(
+        unreadCount=int(unread_group) + int(unread_circle),
+        notifications=items[:limit],
+    )
 
 
 @router.patch("/notifications/{notification_id}/read", response_model=GroupNotificationPublic)
@@ -954,26 +1016,62 @@ def mark_notification_read(
             GroupNotification.userId == current_user.id,
         )
     )
-    if notif is None:
+    if notif is not None:
+        if notif.readAt is None:
+            notif.readAt = utcnow()
+            db.commit()
+            db.refresh(notif)
+        occ = db.get(Occasion, notif.occasionId)
+        muted = is_user_muted_for_occasion(db, notif.occasionId, current_user.id)
+        return GroupNotificationPublic(
+            id=notif.id,
+            occasionId=notif.occasionId,
+            occasionName=occ.name if occ else "",
+            title=notif.title,
+            message=notif.message,
+            triggerType=notif.triggerType,
+            emailSent=notif.emailSent,
+            targetUrl=notif.targetUrl or f"/groups/{notif.occasionId}",
+            occasionMuted=muted,
+            readAt=to_iso(notif.readAt),
+            createdAt=to_iso(notif.createdAt) or "",
+        )
+
+    c_notif = db.scalar(
+        select(CircleNotification).where(
+            CircleNotification.id == notification_id,
+            CircleNotification.userId == current_user.id,
+        )
+    )
+    if c_notif is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
-    if notif.readAt is None:
-        notif.readAt = utcnow()
+    if c_notif.readAt is None:
+        c_notif.readAt = utcnow()
         db.commit()
-        db.refresh(notif)
-    occ = db.get(Occasion, notif.occasionId)
-    muted = is_user_muted_for_occasion(db, notif.occasionId, current_user.id)
+        db.refresh(c_notif)
+    circle = db.get(Circle, c_notif.circleId)
+    c_muted = bool(
+        db.scalar(
+            select(CircleNotificationPreference.muted).where(
+                CircleNotificationPreference.circleId == c_notif.circleId,
+                CircleNotificationPreference.userId == current_user.id,
+            )
+        )
+    )
     return GroupNotificationPublic(
-        id=notif.id,
-        occasionId=notif.occasionId,
-        occasionName=occ.name if occ else "",
-        title=notif.title,
-        message=notif.message,
-        triggerType=notif.triggerType,
-        emailSent=notif.emailSent,
-        targetUrl=notif.targetUrl or f"/groups/{notif.occasionId}",
-        occasionMuted=muted,
-        readAt=to_iso(notif.readAt),
-        createdAt=to_iso(notif.createdAt) or "",
+        id=c_notif.id,
+        occasionId=c_notif.circleId,
+        occasionName=circle.name if circle else "Group",
+        circleId=c_notif.circleId,
+        circleName=circle.name if circle else None,
+        title=c_notif.title,
+        message=c_notif.message,
+        triggerType=c_notif.triggerType,
+        emailSent=False,
+        targetUrl=c_notif.targetUrl or f"/circles/{c_notif.circleId}?tab=chat",
+        occasionMuted=c_muted,
+        readAt=to_iso(c_notif.readAt),
+        createdAt=to_iso(c_notif.createdAt) or "",
     )
 
 
@@ -983,7 +1081,7 @@ def mark_all_notifications_read(
     db: Session = Depends(get_db),
 ) -> dict[str, int]:
     """Mark all unread notifications as read for the authenticated user."""
-    unread = list(
+    unread_group = list(
         db.scalars(
             select(GroupNotification).where(
                 GroupNotification.userId == current_user.id,
@@ -991,8 +1089,18 @@ def mark_all_notifications_read(
             )
         ).all()
     )
+    unread_circle = list(
+        db.scalars(
+            select(CircleNotification).where(
+                CircleNotification.userId == current_user.id,
+                CircleNotification.readAt.is_(None),
+            )
+        ).all()
+    )
     now = utcnow()
-    for row in unread:
+    for row in unread_group:
+        row.readAt = now
+    for row in unread_circle:
         row.readAt = now
     db.commit()
-    return {"markedRead": len(unread)}
+    return {"markedRead": len(unread_group) + len(unread_circle)}

@@ -150,8 +150,8 @@ export default function OccasionDetailScreen() {
   const chatQuery = useQuery({
     queryKey: ['group-chat', occasionId],
     queryFn: () => api.groups.listMessages(occasionId, { limit: 60 }),
-    enabled: Boolean(occasionId) && tab === 'group',
-    refetchInterval: tab === 'group' ? 4500 : false,
+    enabled: Boolean(occasionId) && tab === 'group' && !occasionQuery.data?.circleId,
+    refetchInterval: tab === 'group' && !occasionQuery.data?.circleId ? 4500 : false,
   });
 
   const teamQuery = useQuery({
@@ -853,33 +853,50 @@ export default function OccasionDetailScreen() {
                 ))}
               </View>
 
-              <View style={[ui.card, { padding: 14, gap: 10 }]}>
-                <Text style={ui.kicker}>Group Chat</Text>
-                {(chatQuery.data?.messages ?? []).map((msg) => (
-                  <View key={msg.id} style={[ui.well, { padding: 10, gap: 2 }]}>
-                    <Text style={styles.cardHeading}>
-                      {msg.senderName} · {formatChatTime(msg.createdAt)}
-                    </Text>
-                    <Text style={styles.bodyText}>{msg.body}</Text>
-                  </View>
-                ))}
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <TextInput
-                    value={chatText}
-                    onChangeText={setChatText}
-                    placeholder="Message group..."
-                    placeholderTextColor={colors.subtle}
-                    style={[ui.input, { flex: 1 }]}
-                  />
+              {occasion.circleId ? (
+                <View style={[ui.card, { padding: 14, gap: 8 }]}>
+                  <Text style={ui.kicker}>Unified Group Chat</Text>
+                  <Text style={styles.sub}>
+                    Member chat for this occasion shares the unified conversation in{' '}
+                    {occasion.circleName || 'your group'}.
+                  </Text>
                   <Pressable
-                    disabled={!chatText.trim()}
-                    onPress={() => sendChatMutation.mutate(chatText.trim())}
+                    onPress={() => router.push(`/circles/${occasion.circleId}?tab=chat` as never)}
                     style={ui.btnPrimary}
                   >
-                    <Send size={15} color="#fff" />
+                    <MessageSquare size={14} color="#fff" />
+                    <Text style={ui.btnPrimaryText}>Open Group Chat</Text>
                   </Pressable>
                 </View>
-              </View>
+              ) : (
+                <View style={[ui.card, { padding: 14, gap: 10 }]}>
+                  <Text style={ui.kicker}>Group Chat</Text>
+                  {(chatQuery.data?.messages ?? []).map((msg) => (
+                    <View key={msg.id} style={[ui.well, { padding: 10, gap: 2 }]}>
+                      <Text style={styles.cardHeading}>
+                        {msg.senderName} · {formatChatTime(msg.createdAt)}
+                      </Text>
+                      <Text style={styles.bodyText}>{msg.body}</Text>
+                    </View>
+                  ))}
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <TextInput
+                      value={chatText}
+                      onChangeText={setChatText}
+                      placeholder="Message group..."
+                      placeholderTextColor={colors.subtle}
+                      style={[ui.input, { flex: 1 }]}
+                    />
+                    <Pressable
+                      disabled={!chatText.trim()}
+                      onPress={() => sendChatMutation.mutate(chatText.trim())}
+                      style={ui.btnPrimary}
+                    >
+                      <Send size={15} color="#fff" />
+                    </Pressable>
+                  </View>
+                </View>
+              )}
             </>
           )}
         </View>

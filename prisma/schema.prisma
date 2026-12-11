@@ -22,9 +22,12 @@ model User {
   groupMessages      GroupMessage[]
   photoReactions     PhotoReaction[]
   notificationPrefs  GroupNotificationPreference[]
-  createdCircles     Circle[]
-  circleMemberships  CircleMember[]
-  occasionInvitations OccasionInvitation[]
+  createdCircles           Circle[]
+  circleMemberships        CircleMember[]
+  occasionInvitations      OccasionInvitation[]
+  circleMessages           CircleMessage[]
+  circleNotificationPrefs  CircleNotificationPreference[]
+  circleNotifications      CircleNotification[]
 }
 
 model Circle {
@@ -40,6 +43,9 @@ model Circle {
   updatedAt            DateTime       @updatedAt
   members              CircleMember[]
   occasions            Occasion[]
+  messages             CircleMessage[]
+  notificationPrefs    CircleNotificationPreference[]
+  notifications        CircleNotification[]
 
   @@index([inviteCode])
   @@index([createdById])
@@ -115,6 +121,7 @@ model Occasion {
   photoReactions      PhotoReaction[]
   notificationPrefs   GroupNotificationPreference[]
   invitations         OccasionInvitation[]
+  circleMessages      CircleMessage[]
 
   @@index([accessCode])
   @@index([userId])
@@ -320,4 +327,53 @@ model OccasionInvitation {
   @@index([occasionId])
   @@index([userId])
   @@index([status])
+}
+
+model CircleMessage {
+  id          String    @id @default(cuid())
+  circleId    String
+  circle      Circle    @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  occasionId  String?
+  occasion    Occasion? @relation(fields: [occasionId], references: [id], onDelete: SetNull)
+  messageType String    @default("TEXT")
+  body        String
+  createdAt   DateTime  @default(now())
+
+  @@index([circleId, createdAt])
+  @@index([userId])
+  @@index([occasionId])
+}
+
+model CircleNotificationPreference {
+  id        String   @id @default(cuid())
+  circleId  String
+  circle    Circle   @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  muted     Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+
+  @@unique([circleId, userId])
+  @@index([circleId])
+  @@index([userId])
+}
+
+model CircleNotification {
+  id          String    @id @default(cuid())
+  circleId    String
+  circle      Circle    @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  message     String
+  triggerType String    @default("CIRCLE_CHAT")
+  targetUrl   String?
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+  @@index([circleId])
+  @@index([createdAt])
 }

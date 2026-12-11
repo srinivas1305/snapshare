@@ -501,3 +501,215 @@ def test_group_occasion_invitations_rsvp_with_optional_note_and_attendees(client
     assert upd["acceptedCount"] == 3
     assert upd["declinedCount"] == 1
     assert {a["name"] for a in upd["attendees"]} == {"Rohan Kapoor", "Ananya V.", "Kabir M."}
+
+
+def test_unified_circle_chat_and_occasion_invite_cards_and_mute(client) -> None:
+    host_headers, _ = register_and_auth_headers(client, "Rohan Kapoor", "rohan-chat@circle.io")
+    friend_headers, friend_user = register_and_auth_headers(
+        client, "Ananya V.", "ananya-chat@circle.io"
+    )
+    outsider_headers, _ = register_and_auth_headers(client, "Stranger X", "stranger@other.io")
+
+    # 1. Create a Circle and approve Ananya as a member
+    c_res = client.post(
+        "/api/v1/circles",
+        headers=host_headers,
+        json={"name": "Weekend Travelers", "allowMemberOccasions": True},
+    )
+    assert c_res.status_code == 201
+    circle = c_res.json()["circle"]
+    circle_id = circle["id"]
+    invite_code = circle["inviteCode"]
+
+    req_res = client.post(
+        f"/api/v1/circles/invite/{invite_code}/request",
+        headers=friend_headers,
+        json={"name": "Ananya V."},
+    )
+    assert req_res.status_code == 200
+    member_id = req_res.json()["id"]
+    assert (
+        client.post(
+            f"/api/v1/circles/{circle_id}/requests/{member_id}",
+            headers=host_headers,
+            json={"action": "approve"},
+        ).status_code
+        == 200
+    )
+
+    # 2. Creating an occasion automatically drops a creative OCCASION_INVITE card into Group chat
+    occ_res = client.post(
+        "/api/v1/occasions",
+        headers=host_headers,
+        json={
+            "name": "Pondicherry Sunrise Trip",
+            "date": (datetime.now(UTC) + timedelta(days=3)).isoformat(),
+            "durationDays": 5,
+            "venueName": "Promenade Beach Villa",
+            "circleId": circle_id,
+        },
+    )
+    assert occ_res.status_code == 201
+    occ = occ_res.json()
+    occ_id = occ["id"]
+
+    # Outsider cannot read or post in Circle chat
+    assert (
+        client.get(f"/api/v1/circles/{circle_id}/messages", headers=outsider_headers).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/circles/{circle_id}/messages",
+            headers=outsider_headers,
+            json={"body": "Hello"},
+        ).status_code
+        == 403
+    )
+
+    chat_res = client.get(f"/api/v1/circles/{circle_id}/messages", headers=friend_headers)
+    assert chat_res.status_code == 200
+    chat_data = chat_res.json()
+    assert chat_data["circleId"] == circle_id
+    assert len(chat_data["messages"]) == 1
+    invite_msg = chat_data["messages"][0]
+    assert invite_msg["messageType"] == "OCCASION_INVITE"
+    assert invite_msg["occasion"] is not None
+    assert invite_msg["occasion"]["id"] == occ_id
+    assert invite_msg["occasion"]["name"] == "Pondicherry Sunrise Trip"
+    assert invite_msg["occasion"]["venueName"] == "Promenade Beach Villa"
+    assert invite_msg["occasion"]["rsvp"]["myStatus"] == "PENDING"
+    assert invite_msg["occasion"]["rsvp"]["acceptedCount"] == 1
+
+    # 3. Friend accepts RSVP -> OCCASION_INVITE card reflects updated roster
+    assert (
+        client.post(
+            f"/api/v1/occasions/{occ_id}/rsvp",
+            headers=friend_headers,
+            json={"status": "ACCEPTED"},
+        ).status_code
+        == 200
+    )
+    updated_chat = client.get(
+        f"/api/v1/circles/{circle_id}/messages", headers=friend_headers
+    ).json()
+    updated_invite = updated_chat["messages"][0]
+    assert updated_invite["occasion"]["rsvp"]["myStatus"] == "ACCEPTED"
+    assert updated_invite["occasion"]["rsvp"]["acceptedCount"] == 2
+    assert {a["name"] for a in updated_invite["occasion"]["rsvp"]["attendees"]} == {
+        "Rohan Kapoor",
+        "Ananya V.",
+    }
+
+    # 4. Posting text messages creates CIRCLE_CHAT notifications pointing to /circles/{id}?tab=chat
+    post_res = client.post(
+        f"/api/v1/circles/{circle_id}/messages",
+        headers=host_headers,
+        json={"body": "Car leaves at 6am sharp!"},
+    )
+    assert post_res.status_code == 201
+    text_msg = post_res.json()
+    assert text_msg["messageType"] == "TEXT"
+    assert text_msg["body"] == "Car leaves at 6am sharp!"
+
+    notifs = client.get("/api/v1/notifications", headers=friend_headers).json()["notifications"]
+    chat_notifs = [n for n in notifs if n["triggerType"] == "CIRCLE_CHAT"]
+    assert len(chat_notifs) >= 1
+    assert chat_notifs[0]["circleId"] == circle_id
+    assert chat_notifs[0]["targetUrl"] == f"/circles/{circle_id}?tab=chat"
+
+    # Mark single CircleNotification read and verify readAt is populated
+    mark_res = client.patch(
+        f"/api/v1/notifications/{chat_notifs[0]['id']}/read", headers=friend_headers
+    )
+    assert mark_res.status_code == 200
+    assert mark_res.json()["readAt"] is not None
+
+    # 5. Muting the Circle suppresses future CIRCLE_CHAT notifications for that user
+    mute_put = client.put(
+        f"/api/v1/circles/{circle_id}/notifications/preference",
+        headers=friend_headers,
+        json={"muted": True},
+    )
+    assert mute_put.status_code == 200
+    assert mute_put.json() == {"circleId": circle_id, "muted": True}
+
+    mute_get = client.get(
+        f"/api/v1/circles/{circle_id}/notifications/preference", headers=friend_headers
+    )
+    assert mute_get.status_code == 200
+    assert mute_get.json()["muted"] is True
+
+    before_count = len(
+        [
+            n
+            for n in client.get("/api/v1/notifications", headers=friend_headers).json()[
+                "notifications"
+            ]
+            if n["triggerType"] == "CIRCLE_CHAT"
+        ]
+    )
+    assert (
+        client.post(
+            f"/api/v1/circles/{circle_id}/messages",
+            headers=host_headers,
+            json={"body": "Anyone bringing sunglasses?"},
+        ).status_code
+        == 201
+    )
+    after_count = len(
+        [
+            n
+            for n in client.get("/api/v1/notifications", headers=friend_headers).json()[
+                "notifications"
+            ]
+            if n["triggerType"] == "CIRCLE_CHAT"
+        ]
+    )
+    assert after_count == before_count
+
+    # Unmute works and read-all clears any unread circle notifications
+    assert (
+        client.put(
+            f"/api/v1/circles/{circle_id}/notifications/preference",
+            headers=friend_headers,
+            json={"muted": False},
+        ).json()["muted"]
+        is False
+    )
+    msg3 = client.post(
+        f"/api/v1/circles/{circle_id}/messages",
+        headers=host_headers,
+        json={"body": "Unmuted test check"},
+    ).json()
+    assert client.post("/api/v1/notifications/read-all", headers=friend_headers).status_code == 200
+    assert client.get("/api/v1/notifications", headers=friend_headers).json()["unreadCount"] == 0
+
+    # 6. Author deletes message cleanly; Circle summary exposes accurate messageCount
+    friend_post = client.post(
+        f"/api/v1/circles/{circle_id}/messages",
+        headers=friend_headers,
+        json={"body": "Count me in!"},
+    ).json()
+    assert friend_post["userId"] == friend_user["user"]["id"]
+    assert friend_post["senderName"] == "Ananya V."
+    assert friend_post["isMine"] is True
+    assert friend_post["canDelete"] is True
+    # Non-admin member cannot delete host's message
+    assert (
+        client.delete(
+            f"/api/v1/circles/{circle_id}/messages/{msg3['id']}",
+            headers=friend_headers,
+        ).status_code
+        == 403
+    )
+    # Author can delete own message
+    del_res = client.delete(
+        f"/api/v1/circles/{circle_id}/messages/{friend_post['id']}",
+        headers=friend_headers,
+    )
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted"] is True
+
+    circles_list = client.get("/api/v1/circles", headers=host_headers).json()["circles"]
+    assert circles_list[0]["messageCount"] >= 3

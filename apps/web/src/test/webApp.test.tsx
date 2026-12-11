@@ -1225,6 +1225,13 @@ describe('Phase 2 React web UI', () => {
       circles: [],
       invitations: [],
     });
+    const chatSpy = vi.spyOn(api.circles, 'listMessages').mockResolvedValue({
+      circleId: 'circle-1',
+      circleName: 'College Reunion Crew',
+      participantCount: 2,
+      notificationsMuted: false,
+      messages: [],
+    });
 
     renderWithProviders(
       <Routes>
@@ -1250,6 +1257,7 @@ describe('Phase 2 React web UI', () => {
 
     circleSpy.mockRestore();
     listSpy.mockRestore();
+    chatSpy.mockRestore();
   });
 
   it('shows JoinCirclePage preview and Group members only message for 403 GuestGalleryPage', async () => {
@@ -1435,5 +1443,105 @@ describe('Phase 2 React web UI', () => {
     expect(screen.getByText('Ananya Verma')).toBeInTheDocument();
 
     respondSpy.mockRestore();
+  });
+
+  it('renders unified CircleChatPanel in CircleDetailPage with OCCASION_INVITE card, RSVP, and mute toggle', async () => {
+    const circleSpy = vi.spyOn(api.circles, 'get').mockResolvedValue({
+      circle: {
+        id: 'circle-chat-1',
+        name: 'Goa Gang',
+        description: 'Beach house weekends',
+        accentColor: '#b45309',
+        allowMemberOccasions: true,
+        createdById: 'u1',
+        creatorName: 'Rohan',
+        myRole: 'ADMIN',
+        myStatus: 'APPROVED',
+        memberCount: 3,
+        pendingCount: 0,
+        occasionCount: 1,
+        messageCount: 1,
+        inviteCode: 'GOA2026',
+        inviteUrl: 'https://app.snapshare.io/circles/join/GOA2026',
+        canCreateOccasion: true,
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+      members: [],
+      occasions: [],
+      canCreateOccasion: true,
+    });
+    const chatSpy = vi.spyOn(api.circles, 'listMessages').mockResolvedValue({
+      circleId: 'circle-chat-1',
+      circleName: 'Goa Gang',
+      participantCount: 3,
+      notificationsMuted: false,
+      messages: [
+        {
+          id: 'msg-invite-1',
+          circleId: 'circle-chat-1',
+          userId: 'u1',
+          senderName: 'Rohan Kapoor',
+          senderRole: 'ADMIN',
+          messageType: 'OCCASION_INVITE',
+          body: '🎉 Rohan Kapoor invited the group to "Beach Sunset Party" — tap below to RSVP!',
+          occasionId: 'occ-sun-1',
+          occasion: {
+            id: 'occ-sun-1',
+            name: 'Beach Sunset Party',
+            date: '2026-12-20T17:30:00Z',
+            venueName: 'Vagator Cliff',
+            accentColor: '#C85A32',
+            accessCode: 'SUNSET26',
+            photoCount: 12,
+            isExpired: false,
+            rsvp: {
+              occasionId: 'occ-sun-1',
+              myStatus: 'PENDING',
+              acceptedCount: 1,
+              pendingCount: 2,
+              declinedCount: 0,
+              attendees: [
+                {
+                  userId: 'u1',
+                  name: 'Rohan Kapoor',
+                  email: 'rohan@snap.io',
+                  isHost: true,
+                  status: 'ACCEPTED',
+                },
+              ],
+              invitations: [],
+            },
+          },
+          isMine: false,
+          canDelete: true,
+          createdAt: '2026-12-10T10:00:00Z',
+        },
+      ],
+    });
+    const muteSpy = vi
+      .spyOn(api.circles, 'setNotificationPreference')
+      .mockResolvedValue({ circleId: 'circle-chat-1', muted: true });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/circles/:circleId" element={<CircleDetailPage />} />
+      </Routes>,
+      '/circles/circle-chat-1?tab=chat'
+    );
+
+    expect(await screen.findByText('Beach Sunset Party')).toBeInTheDocument();
+    expect(screen.getByText(/Vagator Cliff/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Open Photos/i })).toHaveAttribute(
+      'href',
+      '/groups/occ-sun-1'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Mute alerts/i }));
+    await waitFor(() => expect(muteSpy).toHaveBeenCalledWith('circle-chat-1', true));
+
+    circleSpy.mockRestore();
+    chatSpy.mockRestore();
+    muteSpy.mockRestore();
   });
 });

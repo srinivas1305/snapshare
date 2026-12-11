@@ -53,16 +53,26 @@ export default function Navbar() {
   const handleToggleOccasionMute = async (
     e: React.MouseEvent,
     occasionId: string,
-    currentlyMuted: boolean
+    currentlyMuted: boolean,
+    circleId?: string | null
   ) => {
     e.stopPropagation();
     try {
-      await api.groups.setNotificationPreference(occasionId, !currentlyMuted);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['notifications'] }),
-        queryClient.invalidateQueries({ queryKey: ['group-chat', occasionId] }),
-        queryClient.invalidateQueries({ queryKey: ['group-gallery', occasionId] }),
-      ]);
+      if (circleId) {
+        await api.circles.setNotificationPreference(circleId, !currentlyMuted);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+          queryClient.invalidateQueries({ queryKey: ['circle-chat', circleId] }),
+          queryClient.invalidateQueries({ queryKey: ['circle-detail', circleId] }),
+        ]);
+      } else {
+        await api.groups.setNotificationPreference(occasionId, !currentlyMuted);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+          queryClient.invalidateQueries({ queryKey: ['group-chat', occasionId] }),
+          queryClient.invalidateQueries({ queryKey: ['group-gallery', occasionId] }),
+        ]);
+      }
     } catch {
       // Ignore transient preference errors
     }
@@ -206,18 +216,19 @@ export default function Navbar() {
                                   void handleToggleOccasionMute(
                                     e,
                                     item.occasionId,
-                                    Boolean(item.occasionMuted)
+                                    Boolean(item.occasionMuted),
+                                    item.circleId
                                   )
                                 }
                                 title={
                                   item.occasionMuted
-                                    ? 'Unmute occasion notifications'
-                                    : 'Mute occasion notifications'
+                                    ? `Unmute ${item.circleId ? 'group' : 'occasion'} notifications`
+                                    : `Mute ${item.circleId ? 'group' : 'occasion'} notifications`
                                 }
                                 aria-label={
                                   item.occasionMuted
-                                    ? `Unmute ${item.occasionName}`
-                                    : `Mute ${item.occasionName}`
+                                    ? `Unmute ${item.circleName || item.occasionName}`
+                                    : `Mute ${item.circleName || item.occasionName}`
                                 }
                                 className={`p-1.5 rounded-md border shrink-0 transition-colors ${
                                   item.occasionMuted

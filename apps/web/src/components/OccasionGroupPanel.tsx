@@ -13,6 +13,7 @@ import {
   Copy,
   ExternalLink,
   Link2,
+  MessageCircle,
   RefreshCw,
   Search,
   Send,
@@ -31,6 +32,8 @@ interface OccasionGroupPanelProps {
   occasionDate?: string;
   accentColor?: string;
   isOwner: boolean;
+  circleId?: string | null;
+  circleName?: string | null;
 }
 
 export default function OccasionGroupPanel({
@@ -38,6 +41,8 @@ export default function OccasionGroupPanel({
   occasionDate,
   accentColor,
   isOwner,
+  circleId,
+  circleName,
 }: OccasionGroupPanelProps) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
@@ -83,15 +88,24 @@ export default function OccasionGroupPanel({
       <div className="space-y-5">
         <div className="surface-card p-6 flex flex-wrap items-center justify-between gap-3 text-xs text-neutral-600">
           <span>
-            Only occasion owners can share the group invite link or review guest join requests. You
-            can still chat with approved group members below.
+            {circleId
+              ? `This occasion belongs to ${circleName || 'your group'}. Open the shared Group Chat for member conversations and invites.`
+              : 'Only occasion owners can share the group invite link or review guest join requests. You can still chat with approved group members below.'}
           </span>
-          <Link to={`/groups/${occasionId}`} className="btn-secondary text-xs py-1.5 px-3 shrink-0">
-            Open group gallery
-            <ExternalLink className="w-3.5 h-3.5" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {circleId && (
+              <Link to={`/circles/${circleId}?tab=chat`} className="btn-primary text-xs py-1.5 px-3">
+                <MessageCircle className="w-3.5 h-3.5" />
+                Open Group Chat
+              </Link>
+            )}
+            <Link to={`/groups/${occasionId}`} className="btn-secondary text-xs py-1.5 px-3">
+              Open group gallery
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </div>
-        <GroupChatPanel occasionId={occasionId} accentColor={accentColor} />
+        {!circleId && <GroupChatPanel occasionId={occasionId} accentColor={accentColor} />}
       </div>
     );
   }
@@ -583,7 +597,25 @@ export default function OccasionGroupPanel({
         )}
       </section>
 
-      <GroupChatPanel occasionId={occasionId} accentColor={accentColor} />
+      {circleId ? (
+        <section className="surface-card p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-display font-semibold text-neutral-900">
+              Group Chat in {circleName || 'Your Group'}
+            </h3>
+            <p className="text-xs text-neutral-500 mt-0.5">
+              All member conversations and interactive occasion invites share one unified chat inside{' '}
+              {circleName || 'this group'}.
+            </p>
+          </div>
+          <Link to={`/circles/${circleId}?tab=chat`} className="btn-primary text-xs py-2 px-3.5">
+            <MessageCircle className="w-3.5 h-3.5" />
+            Open Group Chat
+          </Link>
+        </section>
+      ) : (
+        <GroupChatPanel occasionId={occasionId} accentColor={accentColor} />
+      )}
     </div>
   );
 }

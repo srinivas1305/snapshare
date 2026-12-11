@@ -2,7 +2,7 @@ export type ParsedSnapShareDestination =
   | { kind: 'gallery'; code: string; photoId?: string | null }
   | { kind: 'join'; inviteCode: string }
   | { kind: 'group'; occasionId: string }
-  | { kind: 'circle'; circleId: string }
+  | { kind: 'circle'; circleId: string; tab?: string | null }
   | { kind: 'circleJoin'; inviteCode: string }
   | { kind: 'delivery'; code: string; deliveryId: string };
 
@@ -48,7 +48,10 @@ export function parseSnapShareInput(rawInput: string): ParsedSnapShareDestinatio
     }
 
     if (rawSegments[0] === 'circles' && rawSegments[1]) {
-      return { kind: 'circle', circleId: rawSegments[1].trim() };
+      const tab = parsed.searchParams.get('tab');
+      return tab
+        ? { kind: 'circle', circleId: rawSegments[1].trim(), tab }
+        : { kind: 'circle', circleId: rawSegments[1].trim() };
     }
 
     if (rawSegments[0] === 'join' && rawSegments[1]) {
@@ -80,6 +83,8 @@ export function destinationToHref(dest: ParsedSnapShareDestination): string {
     case 'circleJoin':
       return `/circles/join/${encodeURIComponent(dest.inviteCode)}`;
     case 'circle':
-      return `/circles/${encodeURIComponent(dest.circleId)}`;
+      return dest.tab
+        ? `/circles/${encodeURIComponent(dest.circleId)}?tab=${encodeURIComponent(dest.tab)}`
+        : `/circles/${encodeURIComponent(dest.circleId)}`;
   }
 }

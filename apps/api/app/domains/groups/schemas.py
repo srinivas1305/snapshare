@@ -85,6 +85,8 @@ class GroupNotificationPublic(BaseModel):
     id: str
     occasionId: str
     occasionName: str
+    circleId: str | None = None
+    circleName: str | None = None
     title: str
     message: str
     triggerType: str

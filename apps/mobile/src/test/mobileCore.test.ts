@@ -42,6 +42,14 @@ describe('SnapShare Mobile core navigation & API client compatibility', () => {
       '/circles/join/CREW26'
     );
     expect(destinationToHref({ kind: 'circle', circleId: 'circle-1' })).toBe('/circles/circle-1');
+    expect(parseSnapShareInput('/circles/circle-1?tab=chat')).toEqual({
+      kind: 'circle',
+      circleId: 'circle-1',
+      tab: 'chat',
+    });
+    expect(destinationToHref({ kind: 'circle', circleId: 'circle-1', tab: 'chat' })).toBe(
+      '/circles/circle-1?tab=chat'
+    );
   });
 
   it('supports React Native { uri, name, type } multipart uploads and DELETE /auth/me account deletion', async () => {

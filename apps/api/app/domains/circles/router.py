@@ -1,6 +1,7 @@
 """Routes for persistent user Groups (Circles): CRUD, invites, approvals, and group occasions."""
 
 import re
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -23,6 +24,10 @@ from app.core.deps import (
 from app.core.security import create_group_media_token, create_studio_media_token
 from app.core.storage import storage
 from app.domains.circles.schemas import (
+    CircleChatListResponse,
+    CircleChatMessageCreate,
+    CircleChatMessagePublic,
+    CircleChatOccasionPreview,
     CircleCreateRequest,
     CircleDetailResponse,
     CircleInviteEmailRequest,
@@ -31,6 +36,9 @@ from app.domains.circles.schemas import (
     CircleInviteRotateResponse,
     CircleJoinRequestCreate,
     CircleMemberPublic,
+    CircleMessageType,
+    CircleNotificationPreferenceResponse,
+    CircleNotificationPreferenceUpdate,
     CircleOccasionItem,
     CirclePendingInviteItem,
     CircleRequestReviewAction,
@@ -47,6 +55,9 @@ from app.domains.occasions.locations import build_google_maps_url
 from app.models.db_models import (
     Circle,
     CircleMember,
+    CircleMessage,
+    CircleNotification,
+    CircleNotificationPreference,
     Occasion,
     OccasionInvitation,
     Photo,
@@ -139,6 +150,12 @@ def _build_circle_summary(
 
     is_admin = my_status == "APPROVED" and (my_role == "ADMIN" or circle.createdById == user.id)
     can_create = my_status == "APPROVED" and (is_admin or bool(circle.allowMemberOccasions))
+    message_count = (
+        db.scalar(select(func.count(CircleMessage.id)).where(CircleMessage.circleId == circle.id))
+        or 0
+        if my_status == "APPROVED"
+        else 0
+    )
 
     return CircleSummary(
         id=circle.id,
@@ -153,6 +170,7 @@ def _build_circle_summary(
         memberCount=member_count,
         pendingCount=pending_count if is_admin else 0,
         occasionCount=occasion_count,
+        messageCount=int(message_count),
         inviteCode=circle.inviteCode if is_admin else None,
         inviteUrl=f"{frontend_base}/circles/join/{circle.inviteCode}" if is_admin else None,
         canCreateOccasion=can_create,
@@ -968,3 +986,327 @@ def rotate_circle_invite(
         inviteCode=circle.inviteCode,
         inviteUrl=f"{frontend_base}/circles/join/{circle.inviteCode}",
     )
+
+
+def _require_approved_circle_participant(
+    circle_id: str,
+    user: User,
+    db: Session,
+) -> tuple[Circle, CircleMember | None]:
+    circle, membership = _resolve_circle_membership(circle_id, user, db)
+    is_approved = circle.createdById == user.id or (
+        membership is not None and membership.status == "APPROVED"
+    )
+    if not is_approved:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Approved group membership is required to access group chat",
+        )
+    return circle, membership
+
+
+def _is_circle_muted(db: Session, circle_id: str, user_id: str) -> bool:
+    pref = db.scalar(
+        select(CircleNotificationPreference.muted).where(
+            CircleNotificationPreference.circleId == circle_id,
+            CircleNotificationPreference.userId == user_id,
+        )
+    )
+    return bool(pref)
+
+
+def _build_circle_chat_context(
+    circle: Circle,
+    db: Session,
+) -> tuple[dict[str, CircleMember], set[str], int]:
+    approved_rows = list(
+        db.scalars(
+            select(CircleMember).where(
+                CircleMember.circleId == circle.id,
+                CircleMember.status == "APPROVED",
+                CircleMember.userId.is_not(None),
+            )
+        ).all()
+    )
+    members_by_uid = {row.userId: row for row in approved_rows if row.userId}
+    admin_uids = {uid for uid, row in members_by_uid.items() if row.role == "ADMIN"} | {
+        circle.createdById
+    }
+    participant_uids = set(members_by_uid.keys()) | {circle.createdById}
+    return members_by_uid, admin_uids, len(participant_uids)
+
+
+def _serialize_circle_message(
+    msg: CircleMessage,
+    circle: Circle,
+    current_user: User,
+    viewer_is_admin: bool,
+    members_by_uid: dict[str, CircleMember],
+    admin_uids: set[str],
+    users_by_id: dict[str, User],
+    occasions_by_id: dict[str, Occasion],
+    db: Session,
+) -> CircleChatMessagePublic:
+    user = users_by_id.get(msg.userId)
+    member = members_by_uid.get(msg.userId)
+    sender_name = (
+        member.requestedName.strip() if member and member.requestedName.strip() else None
+    ) or (user.name if user else "Group Member")
+    sender_role: Literal["ADMIN", "MEMBER"] = "ADMIN" if msg.userId in admin_uids else "MEMBER"
+    msg_type: CircleMessageType = (
+        "OCCASION_INVITE" if msg.messageType == "OCCASION_INVITE" else "TEXT"
+    )
+    occ_preview: CircleChatOccasionPreview | None = None
+    if msg.occasionId and msg.occasionId in occasions_by_id:
+        occ = occasions_by_id[msg.occasionId]
+        if occ.isActive:
+            photo_count = (
+                db.scalar(select(func.count(Photo.id)).where(Photo.occasionId == occ.id)) or 0
+            )
+            occ_preview = CircleChatOccasionPreview(
+                id=occ.id,
+                name=occ.name,
+                date=to_iso(occ.date) or "",
+                venueName=occ.venueName,
+                venueAddress=occ.venueAddress,
+                accentColor=occ.accentColor,
+                accessCode=occ.accessCode,
+                photoCount=int(photo_count),
+                isExpired=is_occasion_expired(occ),
+                rsvp=build_occasion_rsvp_summary(db, occ, current_user.id),
+            )
+
+    return CircleChatMessagePublic(
+        id=msg.id,
+        circleId=msg.circleId,
+        userId=msg.userId,
+        senderName=sender_name,
+        senderRole=sender_role,
+        messageType=msg_type,
+        body=msg.body,
+        occasionId=msg.occasionId,
+        occasion=occ_preview,
+        isMine=(msg.userId == current_user.id),
+        canDelete=(msg.userId == current_user.id or viewer_is_admin),
+        createdAt=to_iso(msg.createdAt) or "",
+    )
+
+
+@router.get("/circles/{circle_id}/messages", response_model=CircleChatListResponse)
+def list_circle_messages(
+    circle_id: str,
+    since: datetime | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CircleChatListResponse:
+    """List unified Group chat messages (including occasion invitation cards)."""
+    circle, membership = _require_approved_circle_participant(circle_id, current_user, db)
+    viewer_is_admin = circle.createdById == current_user.id or (
+        membership is not None and membership.role == "ADMIN"
+    )
+    members_by_uid, admin_uids, participant_count = _build_circle_chat_context(circle, db)
+
+    stmt = select(CircleMessage).where(CircleMessage.circleId == circle.id)
+    if since is not None:
+        since_utc = since.replace(tzinfo=UTC) if since.tzinfo is None else since.astimezone(UTC)
+        rows = list(
+            db.scalars(
+                stmt.where(CircleMessage.createdAt > since_utc)
+                .order_by(CircleMessage.createdAt.asc())
+                .limit(limit)
+            ).all()
+        )
+    else:
+        rows = list(db.scalars(stmt.order_by(CircleMessage.createdAt.desc()).limit(limit)).all())
+        rows.reverse()
+
+    user_ids = list({r.userId for r in rows})
+    users_by_id = (
+        {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()}
+        if user_ids
+        else {}
+    )
+    occ_ids = list({r.occasionId for r in rows if r.occasionId})
+    occasions_by_id = (
+        {o.id: o for o in db.scalars(select(Occasion).where(Occasion.id.in_(occ_ids))).all()}
+        if occ_ids
+        else {}
+    )
+
+    return CircleChatListResponse(
+        circleId=circle.id,
+        circleName=circle.name,
+        participantCount=participant_count,
+        notificationsMuted=_is_circle_muted(db, circle.id, current_user.id),
+        messages=[
+            _serialize_circle_message(
+                msg,
+                circle,
+                current_user,
+                viewer_is_admin,
+                members_by_uid,
+                admin_uids,
+                users_by_id,
+                occasions_by_id,
+                db,
+            )
+            for msg in rows
+        ],
+    )
+
+
+@router.post(
+    "/circles/{circle_id}/messages",
+    response_model=CircleChatMessagePublic,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_circle_message(
+    circle_id: str,
+    payload: CircleChatMessageCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CircleChatMessagePublic:
+    """Send a chat message to everyone in the persistent Group."""
+    circle, membership = _require_approved_circle_participant(circle_id, current_user, db)
+    clean_body = payload.body.strip()
+    if not clean_body:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Message cannot be empty",
+        )
+
+    msg = CircleMessage(
+        circleId=circle.id,
+        userId=current_user.id,
+        messageType="TEXT",
+        body=clean_body,
+    )
+    db.add(msg)
+    db.commit()
+    db.refresh(msg)
+
+    viewer_is_admin = circle.createdById == current_user.id or (
+        membership is not None and membership.role == "ADMIN"
+    )
+    members_by_uid, admin_uids, _ = _build_circle_chat_context(circle, db)
+    serialized = _serialize_circle_message(
+        msg,
+        circle,
+        current_user,
+        viewer_is_admin,
+        members_by_uid,
+        admin_uids,
+        {current_user.id: current_user},
+        {},
+        db,
+    )
+
+    recipient_uids = (set(members_by_uid.keys()) | {circle.createdById}) - {current_user.id}
+    if recipient_uids:
+        muted_uids = {
+            str(uid)
+            for uid in db.scalars(
+                select(CircleNotificationPreference.userId).where(
+                    CircleNotificationPreference.circleId == circle.id,
+                    CircleNotificationPreference.muted.is_(True),
+                )
+            ).all()
+        }
+        snippet = clean_body if len(clean_body) <= 160 else f"{clean_body[:157]}..."
+        for uid in recipient_uids:
+            if uid in muted_uids:
+                continue
+            db.add(
+                CircleNotification(
+                    circleId=circle.id,
+                    userId=uid,
+                    title=f"{circle.name} · New message",
+                    message=f"{serialized.senderName}: {snippet}",
+                    triggerType="CIRCLE_CHAT",
+                    targetUrl=f"/circles/{circle.id}?tab=chat",
+                )
+            )
+        db.commit()
+
+    return serialized
+
+
+@router.delete("/circles/{circle_id}/messages/{message_id}")
+def delete_circle_message(
+    circle_id: str,
+    message_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, bool | str]:
+    """Delete own chat message, or allow Group admins to moderate messages."""
+    circle, membership = _require_approved_circle_participant(circle_id, current_user, db)
+    msg = db.scalar(
+        select(CircleMessage).where(
+            CircleMessage.id == message_id,
+            CircleMessage.circleId == circle.id,
+        )
+    )
+    if msg is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+
+    is_admin = circle.createdById == current_user.id or (
+        membership is not None and membership.role == "ADMIN"
+    )
+    if msg.userId != current_user.id and not is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the sender or group admin can delete this message",
+        )
+    db.delete(msg)
+    db.commit()
+    return {"deleted": True, "id": message_id}
+
+
+@router.get(
+    "/circles/{circle_id}/notifications/preference",
+    response_model=CircleNotificationPreferenceResponse,
+)
+def get_circle_notification_preference(
+    circle_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CircleNotificationPreferenceResponse:
+    """Return whether Group chat notifications are muted for this user."""
+    _require_approved_circle_participant(circle_id, current_user, db)
+    return CircleNotificationPreferenceResponse(
+        circleId=circle_id,
+        muted=_is_circle_muted(db, circle_id, current_user.id),
+    )
+
+
+@router.put(
+    "/circles/{circle_id}/notifications/preference",
+    response_model=CircleNotificationPreferenceResponse,
+)
+def update_circle_notification_preference(
+    circle_id: str,
+    payload: CircleNotificationPreferenceUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CircleNotificationPreferenceResponse:
+    """Mute or unmute notifications for unified Group chat."""
+    _require_approved_circle_participant(circle_id, current_user, db)
+    pref = db.scalar(
+        select(CircleNotificationPreference).where(
+            CircleNotificationPreference.circleId == circle_id,
+            CircleNotificationPreference.userId == current_user.id,
+        )
+    )
+    if pref is None:
+        pref = CircleNotificationPreference(
+            circleId=circle_id,
+            userId=current_user.id,
+            muted=payload.muted,
+        )
+        db.add(pref)
+    else:
+        pref.muted = payload.muted
+    db.commit()
+    db.refresh(pref)
+    return CircleNotificationPreferenceResponse(circleId=circle_id, muted=bool(pref.muted))

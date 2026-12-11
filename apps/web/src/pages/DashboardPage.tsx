@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Image as ImageIcon,
   Lock,
+  MessageCircle,
   Plus,
   Users,
   X,
@@ -412,7 +413,8 @@ export default function DashboardPage() {
               Your Groups ({myCircles.length})
             </h2>
             <p className="text-xs text-neutral-500 mt-0.5">
-              Form private groups and create occasions restricted exclusively to group members.
+              One shared group chat for your crew, interactive RSVP party invites, and private
+              occasion galleries.
             </p>
           </div>
           <button
@@ -502,6 +504,44 @@ export default function DashboardPage() {
           </form>
         )}
 
+        {myCircles.length === 0 && !newGroupOpen && (
+          <div className="surface-card p-5 grid sm:grid-cols-3 gap-4 bg-stone-50/50">
+            <div className="space-y-1">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-neutral-500">
+                1 · Form a Group
+              </p>
+              <p className="text-xs font-medium text-neutral-900">
+                Create a private crew and approve friends
+              </p>
+              <p className="text-[11px] text-neutral-500">
+                Keep one shared chat for trips, weddings, or friend circles.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-neutral-500">
+                2 · Drop Party Invites in Chat
+              </p>
+              <p className="text-xs font-medium text-neutral-900">
+                Every new occasion posts an invite card
+              </p>
+              <p className="text-[11px] text-neutral-500">
+                Members can Accept or Decline (with a note) and see who is coming.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-neutral-500">
+                3 · Share & Scan Private Photos
+              </p>
+              <p className="text-xs font-medium text-neutral-900">
+                Locked to your approved group only
+              </p>
+              <p className="text-[11px] text-neutral-500">
+                Browse the whole party gallery or scan a selfie to pull out your own photos.
+              </p>
+            </div>
+          </div>
+        )}
+
         {myCircles.length > 0 && (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {myCircles.map((circle) => (
@@ -519,6 +559,9 @@ export default function DashboardPage() {
                       </span>
                       <span className="text-[11px] font-mono text-neutral-500 tabular-nums">
                         {circle.memberCount} members · {circle.occasionCount} occasions
+                        {typeof circle.messageCount === 'number'
+                          ? ` · ${circle.messageCount} msgs`
+                          : ''}
                       </span>
                     </div>
                     <Link
@@ -533,13 +576,22 @@ export default function DashboardPage() {
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-3 border-t border-neutral-100">
-                    <Link
-                      to={`/circles/${circle.id}`}
-                      className="text-xs font-medium text-neutral-900 hover:text-accent inline-flex items-center gap-1 transition-colors"
-                    >
-                      Open group
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
+                    <div className="flex items-center gap-3">
+                      <Link
+                        to={`/circles/${circle.id}`}
+                        className="text-xs font-medium text-neutral-900 hover:text-accent inline-flex items-center gap-1 transition-colors"
+                      >
+                        Open
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                      <Link
+                        to={`/circles/${circle.id}?tab=chat`}
+                        className="text-xs font-medium text-neutral-600 hover:text-neutral-900 inline-flex items-center gap-1 transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Chat
+                      </Link>
+                    </div>
                     {circle.canCreateOccasion && (
                       <Link
                         to={`/occasions/new?circleId=${circle.id}`}
@@ -590,11 +642,23 @@ export default function DashboardPage() {
                   <button
                     type="button"
                     onClick={async () => {
-                      await api.groups.setNotificationPreference(
-                        item.occasionId,
-                        !item.occasionMuted
-                      );
-                      await queryClient.invalidateQueries({ queryKey: ['notifications'] });
+                      if (item.circleId) {
+                        await api.circles.setNotificationPreference(
+                          item.circleId,
+                          !item.occasionMuted
+                        );
+                        await Promise.all([
+                          queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+                          queryClient.invalidateQueries({ queryKey: ['circle-chat', item.circleId] }),
+                          queryClient.invalidateQueries({ queryKey: ['circle-detail', item.circleId] }),
+                        ]);
+                      } else {
+                        await api.groups.setNotificationPreference(
+                          item.occasionId,
+                          !item.occasionMuted
+                        );
+                        await queryClient.invalidateQueries({ queryKey: ['notifications'] });
+                      }
                     }}
                     className={`btn-secondary text-xs py-1.5 px-2.5 ${
                       item.occasionMuted ? 'bg-amber-50 border-amber-200 text-amber-900' : ''

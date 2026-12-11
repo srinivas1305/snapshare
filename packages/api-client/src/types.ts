@@ -532,6 +532,8 @@ export interface GroupNotificationPublic {
   id: string;
   occasionId: string;
   occasionName: string;
+  circleId?: string | null;
+  circleName?: string | null;
   title: string;
   message: string;
   triggerType: string;
@@ -701,6 +703,7 @@ export interface CircleSummary {
   memberCount: number;
   pendingCount: number;
   occasionCount: number;
+  messageCount?: number;
   inviteCode?: string | null;
   inviteUrl?: string | null;
   canCreateOccasion: boolean;
@@ -818,4 +821,47 @@ export interface CircleInviteEmailInput {
   email: string;
   name?: string | null;
   role?: CircleMemberRole;
+}
+
+export type CircleMessageType = 'TEXT' | 'OCCASION_INVITE';
+
+export interface CircleChatOccasionPreview {
+  id: string;
+  name: string;
+  date: string;
+  venueName?: string | null;
+  venueAddress?: string | null;
+  accentColor: string;
+  accessCode: string;
+  photoCount: number;
+  isExpired: boolean;
+  rsvp: OccasionRsvpSummary;
+}
+
+export interface CircleChatMessagePublic {
+  id: string;
+  circleId: string;
+  userId: string;
+  senderName: string;
+  senderRole: 'ADMIN' | 'MEMBER';
+  messageType: CircleMessageType;
+  body: string;
+  occasionId?: string | null;
+  occasion?: CircleChatOccasionPreview | null;
+  isMine: boolean;
+  canDelete: boolean;
+  createdAt: string;
+}
+
+export interface CircleChatListResponse {
+  circleId: string;
+  circleName: string;
+  participantCount: number;
+  notificationsMuted: boolean;
+  messages: CircleChatMessagePublic[];
+}
+
+export interface CircleNotificationPreferenceResponse {
+  circleId: string;
+  muted: boolean;
 }

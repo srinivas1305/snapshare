@@ -278,29 +278,39 @@ export default function GroupGalleryPage() {
               <ScanFace className="w-3.5 h-3.5" />
               Find my photos
             </button>
-            <button
-              type="button"
-              onClick={() => setTab('chat')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg transition-all duration-150 tabular-nums ${
-                tab === 'chat'
-                  ? 'bg-neutral-900 text-white font-medium shadow-xs'
-                  : 'text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              Group chat
-              {(liveMessageCount ?? group.messageCount ?? 0) > 0 && (
-                <span
-                  className={`px-1.5 py-0 rounded-full text-[10px] font-mono ${
-                    tab === 'chat'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-neutral-200/80 text-neutral-700'
-                  }`}
-                >
-                  {liveMessageCount ?? group.messageCount}
-                </span>
-              )}
-            </button>
+            {group.circleId ? (
+              <Link
+                to={`/circles/${group.circleId}?tab=chat`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-neutral-700 hover:text-neutral-900 hover:bg-white transition-all duration-150"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                {group.circleName ? `Chat in ${group.circleName}` : 'Open Group Chat'}
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setTab('chat')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg transition-all duration-150 tabular-nums ${
+                  tab === 'chat'
+                    ? 'bg-neutral-900 text-white font-medium shadow-xs'
+                    : 'text-neutral-600 hover:text-neutral-900'
+                }`}
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                Group chat
+                {(liveMessageCount ?? group.messageCount ?? 0) > 0 && (
+                  <span
+                    className={`px-1.5 py-0 rounded-full text-[10px] font-mono ${
+                      tab === 'chat'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-neutral-200/80 text-neutral-700'
+                    }`}
+                  >
+                    {liveMessageCount ?? group.messageCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </div>
         {(group.venueName || group.venueAddress) && (
@@ -519,6 +529,20 @@ export default function GroupGalleryPage() {
           description="Take a quick selfie or upload a portrait to pull out the photos in this group that feature you."
           deliveryUseAuth={true}
         />
+      ) : group.circleId ? (
+        <section className="surface-card p-8 text-center space-y-3">
+          <MessageCircle className="w-8 h-8 text-neutral-400 mx-auto" />
+          <h2 className="text-base font-display font-semibold text-neutral-900">
+            Conversations moved to {group.circleName || 'your Group Chat'}
+          </h2>
+          <p className="text-xs text-neutral-500 max-w-md mx-auto">
+            Your group has one unified chat for everything — talk about outfits, arrivals, photos,
+            and RSVP party invites together.
+          </p>
+          <Link to={`/circles/${group.circleId}?tab=chat`} className="btn-primary inline-flex text-xs">
+            Open Group Chat
+          </Link>
+        </section>
       ) : (
         <GroupChatPanel
           occasionId={occasionId}

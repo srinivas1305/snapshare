@@ -46,6 +46,7 @@ from app.domains.occasions.invitations import (
     OccasionRsvpRequest,
     OccasionRsvpSummary,
     build_occasion_rsvp_summary,
+    post_circle_occasion_invite_message,
     seed_occasion_invitations_for_circle,
     send_rsvp_response_notification,
 )
@@ -348,6 +349,7 @@ def create_occasion(
         notified_uids = seed_occasion_invitations_for_circle(
             db, occasion, target_circle, current_user.id
         )
+        post_circle_occasion_invite_message(db, target_circle.id, occasion, current_user)
         for uid in notified_uids:
             db.add(
                 GroupNotification(
@@ -359,7 +361,7 @@ def create_occasion(
                         f"{target_circle.name}."
                     ),
                     triggerType="CIRCLE_OCCASION",
-                    targetUrl=f"/circles/{target_circle.id}",
+                    targetUrl=f"/circles/{target_circle.id}?tab=chat",
                     emailSent=False,
                 )
             )

@@ -59,8 +59,8 @@ export default function GroupGalleryScreen() {
   const chatQuery = useQuery({
     queryKey: ['group-chat', occId],
     queryFn: () => api.groups.listMessages(occId, { limit: 80 }),
-    enabled: Boolean(occId) && tab === 'chat',
-    refetchInterval: tab === 'chat' ? 4000 : false,
+    enabled: Boolean(occId) && tab === 'chat' && !groupQuery.data?.circleId,
+    refetchInterval: tab === 'chat' && !groupQuery.data?.circleId ? 4000 : false,
   });
 
   const muteMutation = useMutation({
@@ -138,7 +138,7 @@ export default function GroupGalleryScreen() {
             refreshing={groupQuery.isRefetching}
             onRefresh={() => {
               void groupQuery.refetch();
-              if (tab === 'chat') void chatQuery.refetch();
+              if (tab === 'chat' && !groupQuery.data?.circleId) void chatQuery.refetch();
             }}
           />
         }
@@ -217,15 +217,25 @@ export default function GroupGalleryScreen() {
               My Face Scan
             </Text>
           </Pressable>
-          <Pressable
-            onPress={() => setTab('chat')}
-            style={[styles.tabBtn, tab === 'chat' && styles.tabBtnActive]}
-          >
-            <MessageSquare size={14} color={tab === 'chat' ? '#fff' : colors.inkSoft} />
-            <Text style={[styles.tabText, tab === 'chat' && styles.tabTextActive]}>
-              Group Chat
-            </Text>
-          </Pressable>
+          {gallery.circleId ? (
+            <Pressable
+              onPress={() => router.push(`/circles/${gallery.circleId}?tab=chat` as never)}
+              style={styles.tabBtn}
+            >
+              <MessageSquare size={14} color={colors.inkSoft} />
+              <Text style={styles.tabText}>Group Chat</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => setTab('chat')}
+              style={[styles.tabBtn, tab === 'chat' && styles.tabBtnActive]}
+            >
+              <MessageSquare size={14} color={tab === 'chat' ? '#fff' : colors.inkSoft} />
+              <Text style={[styles.tabText, tab === 'chat' && styles.tabTextActive]}>
+                Group Chat
+              </Text>
+            </Pressable>
+          )}
         </View>
 
         {tab === 'photos' && (
@@ -270,7 +280,25 @@ export default function GroupGalleryScreen() {
           />
         )}
 
-        {tab === 'chat' && (
+        {tab === 'chat' && gallery.circleId && (
+          <View style={[ui.card, { padding: 20, alignItems: 'center', gap: 10 }]}>
+            <MessageSquare size={24} color={colors.inkSoft} />
+            <Text style={styles.title}>
+              Chat lives in {gallery.circleName || 'your Group'}
+            </Text>
+            <Text style={[styles.sub, { textAlign: 'center' }]}>
+              Your group has one shared chat for all conversations and occasion party invites.
+            </Text>
+            <Pressable
+              onPress={() => router.push(`/circles/${gallery.circleId}?tab=chat` as never)}
+              style={ui.btnPrimary}
+            >
+              <Text style={ui.btnPrimaryText}>Open Group Chat</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {tab === 'chat' && !gallery.circleId && (
           <View style={[ui.card, styles.chatCard]}>
             <View style={styles.chatHeader}>
               <Text style={ui.kicker}>

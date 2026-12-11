@@ -75,6 +75,15 @@ class User(Base):
     occasionInvitations: Mapped[list["OccasionInvitation"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    circleMessages: Mapped[list["CircleMessage"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    circleNotificationPreferences: Mapped[list["CircleNotificationPreference"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    circleNotifications: Mapped[list["CircleNotification"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class Circle(Base):
@@ -113,6 +122,15 @@ class Circle(Base):
         back_populates="circle", cascade="all, delete-orphan"
     )
     occasions: Mapped[list["Occasion"]] = relationship(
+        back_populates="circle", cascade="all, delete-orphan"
+    )
+    messages: Mapped[list["CircleMessage"]] = relationship(
+        back_populates="circle", cascade="all, delete-orphan"
+    )
+    notificationPreferences: Mapped[list["CircleNotificationPreference"]] = relationship(
+        back_populates="circle", cascade="all, delete-orphan"
+    )
+    notifications: Mapped[list["CircleNotification"]] = relationship(
         back_populates="circle", cascade="all, delete-orphan"
     )
 
@@ -282,6 +300,9 @@ class Occasion(Base):
     )
     invitations: Mapped[list["OccasionInvitation"]] = relationship(
         back_populates="occasion", cascade="all, delete-orphan"
+    )
+    circleMessages: Mapped[list["CircleMessage"]] = relationship(
+        back_populates="occasion", passive_deletes=True
     )
 
 
@@ -727,3 +748,111 @@ class OccasionInvitation(Base):
 
     occasion: Mapped["Occasion"] = relationship(back_populates="invitations")
     user: Mapped["User"] = relationship(back_populates="occasionInvitations")
+
+
+class CircleMessage(Base):
+    """Unified Group (Circle) chat message, including interactive occasion invite cards."""
+
+    __tablename__ = "CircleMessage"
+    __table_args__ = (Index("idx_circlemessage_circle_created", "circleId", "createdAt"),)
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    circleId: Mapped[str] = mapped_column(
+        "circleId",
+        String,
+        ForeignKey("Circle.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    userId: Mapped[str] = mapped_column(
+        "userId",
+        String,
+        ForeignKey("User.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    occasionId: Mapped[str | None] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    messageType: Mapped[str] = mapped_column(
+        "messageType", String(32), nullable=False, default="TEXT"
+    )
+    body: Mapped[str] = mapped_column("body", Text, nullable=False)
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )
+
+    circle: Mapped["Circle"] = relationship(back_populates="messages")
+    user: Mapped["User"] = relationship(back_populates="circleMessages")
+    occasion: Mapped["Occasion | None"] = relationship(back_populates="circleMessages")
+
+
+class CircleNotificationPreference(Base):
+    """Per-group (Circle) notification mute setting for a member."""
+
+    __tablename__ = "CircleNotificationPreference"
+    __table_args__ = (UniqueConstraint("circleId", "userId", name="uq_circle_notif_pref_user"),)
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    circleId: Mapped[str] = mapped_column(
+        "circleId",
+        String,
+        ForeignKey("Circle.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    userId: Mapped[str] = mapped_column(
+        "userId",
+        String,
+        ForeignKey("User.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    muted: Mapped[bool] = mapped_column("muted", Boolean, nullable=False, default=False)
+    updatedAt: Mapped[datetime] = mapped_column(
+        "updatedAt", DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    circle: Mapped["Circle"] = relationship(back_populates="notificationPreferences")
+    user: Mapped["User"] = relationship(back_populates="circleNotificationPreferences")
+
+
+class CircleNotification(Base):
+    """In-app notification for unified Group (Circle) chat activity."""
+
+    __tablename__ = "CircleNotification"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    circleId: Mapped[str] = mapped_column(
+        "circleId",
+        String,
+        ForeignKey("Circle.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    userId: Mapped[str] = mapped_column(
+        "userId",
+        String,
+        ForeignKey("User.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column("title", String, nullable=False)
+    message: Mapped[str] = mapped_column("message", Text, nullable=False)
+    triggerType: Mapped[str] = mapped_column(
+        "triggerType", String, nullable=False, default="CIRCLE_CHAT"
+    )
+    targetUrl: Mapped[str | None] = mapped_column("targetUrl", String, nullable=True)
+    readAt: Mapped[datetime | None] = mapped_column(
+        "readAt", DateTime(timezone=True), nullable=True
+    )
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )
+
+    circle: Mapped["Circle"] = relationship(back_populates="notifications")
+    user: Mapped["User"] = relationship(back_populates="circleNotifications")

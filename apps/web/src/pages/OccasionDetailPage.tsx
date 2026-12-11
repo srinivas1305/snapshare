@@ -1054,6 +1054,8 @@ export default function OccasionDetailPage() {
             occasionDate={occasion.date}
             accentColor={occasion.accentColor}
             isOwner={occasion.isOwner}
+            circleId={occasion.circleId}
+            circleName={occasion.circleName}
           />
         </div>
       )}
