@@ -31,3 +31,7 @@ class AuthTokenResponse(BaseModel):
     refreshToken: str
     tokenType: str = "bearer"
     expiresIn: int
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=128)

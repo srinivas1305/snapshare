@@ -70,4 +70,20 @@ apps/web/dist/
 apps/web/.env
 apps/web/.env.*
 !apps/web/.env.example
+
+# mobile app (apps/mobile - Expo / React Native)
+apps/mobile/node_modules/
+apps/mobile/.expo/
+apps/mobile/dist/
+apps/mobile/ios/
+apps/mobile/android/
+apps/mobile/*.jks
+apps/mobile/*.p8
+apps/mobile/*.p12
+apps/mobile/*.key
+apps/mobile/*.mobileprovision
+apps/mobile/.env
+apps/mobile/.env.*
+!apps/mobile/.env.example
+
 packages/*/dist/

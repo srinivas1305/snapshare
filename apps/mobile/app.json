@@ -1,0 +1,97 @@
+{
+  "expo": {
+    "name": "SnapShare",
+    "slug": "snapshare",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "snapshare",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#faf9f7"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.snapshare.app",
+      "buildNumber": "1",
+      "associatedDomains": [
+        "applinks:snapshare-v2-web.vercel.app"
+      ],
+      "infoPlist": {
+        "NSCameraUsageDescription": "SnapShare uses your camera to scan event QR codes, take guest matching selfies, and capture event photos.",
+        "NSPhotoLibraryUsageDescription": "SnapShare accesses your photo library so photographers can upload event photos and guests can pick a selfie.",
+        "NSPhotoLibraryAddUsageDescription": "SnapShare saves matched event photos to your Photos library.",
+        "NSLocationWhenInUseUsageDescription": "SnapShare uses your approximate location only when you choose 'Near me' to improve venue autocomplete suggestions.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.snapshare.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#faf9f7"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "snapshare-v2-web.vercel.app",
+              "pathPrefix": "/gallery"
+            },
+            {
+              "scheme": "https",
+              "host": "snapshare-v2-web.vercel.app",
+              "pathPrefix": "/join"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow SnapShare to access your camera to scan event QR codes and capture selfies for face matching."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow SnapShare to access your photos so photographers can upload event galleries and guests can upload a matching selfie."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow SnapShare to access your photo library.",
+          "savePhotosPermission": "Allow SnapShare to save matched event photos to your library.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow SnapShare to improve venue suggestions near you when creating or editing an occasion."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

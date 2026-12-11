@@ -81,6 +81,27 @@ def test_auth_lifecycle_and_legacy_2a_bcrypt_compat(client, db_session_factory) 
     )
     assert dup_resp.status_code == 409
 
+    # In-app account deletion requires valid password and cleans up account + media
+    bad_del = client.request(
+        "DELETE",
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {new_access}"},
+        json={"password": "wrong-password"},
+    )
+    assert bad_del.status_code == 401
+
+    ok_del = client.request(
+        "DELETE",
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {new_access}"},
+        json={"password": "legacyPass99"},
+    )
+    assert ok_del.status_code == 200
+    assert ok_del.json() == {"deleted": True}
+
+    after_del_me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_access}"})
+    assert after_del_me.status_code == 401
+
 
 def test_occasions_branding_logo_qr_and_collaborators(client) -> None:
     owner_headers, _ = register_and_auth_headers(client, "Owner", "owner@snap.io")

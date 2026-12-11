@@ -1,7 +1,7 @@
 """Authentication routes: register, login, refresh, and current user."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -14,14 +14,16 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+from app.core.storage import storage
 from app.domains.auth.schemas import (
     AuthTokenResponse,
+    DeleteAccountRequest,
     LoginRequest,
     RefreshRequest,
     RegisterRequest,
     UserPublic,
 )
-from app.models.db_models import User
+from app.models.db_models import Collaborator, Occasion, OccasionGroupMember, Photo, User
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -109,3 +111,51 @@ def get_me(current_user: User = Depends(get_current_user)) -> UserPublic:
         name=current_user.name,
         createdAt=to_iso(current_user.createdAt) or "",
     )
+
+
+@router.delete("/me")
+def delete_my_account(
+    payload: DeleteAccountRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    """Permanently delete the authenticated account and all owned media assets."""
+    if not verify_password(payload.password, current_user.passwordHash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect password",
+        )
+
+    keys_to_delete: list[str] = []
+    owned_occasions = list(
+        db.scalars(select(Occasion).where(Occasion.userId == current_user.id)).all()
+    )
+    owned_ids = [occ.id for occ in owned_occasions]
+    for occ in owned_occasions:
+        if occ.logoUrl:
+            keys_to_delete.append(occ.logoUrl)
+
+    photos_stmt = select(Photo).where(
+        (Photo.uploadedById == current_user.id) | (Photo.occasionId.in_(owned_ids))
+        if owned_ids
+        else (Photo.uploadedById == current_user.id)
+    )
+    for photo in db.scalars(photos_stmt).all():
+        keys_to_delete.append(photo.originalPath)
+        if photo.thumbnailPath:
+            keys_to_delete.append(photo.thumbnailPath)
+
+    if keys_to_delete:
+        storage.delete_files(keys_to_delete)
+
+    db.execute(
+        update(Collaborator).where(Collaborator.userId == current_user.id).values(userId=None)
+    )
+    db.execute(
+        update(OccasionGroupMember)
+        .where(OccasionGroupMember.reviewedById == current_user.id)
+        .values(reviewedById=None)
+    )
+    db.delete(current_user)
+    db.commit()
+    return {"deleted": True}

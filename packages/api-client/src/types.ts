@@ -1,5 +1,13 @@
 import type { SensitivityLevel } from '@snapshare/shared';
 
+export interface NativeFileAsset {
+  uri: string;
+  name?: string;
+  type?: string;
+}
+
+export type UploadableFile = Blob | NativeFileAsset;
+
 export interface UserPublic {
   id: string;
   email: string;

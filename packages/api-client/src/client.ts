@@ -37,6 +37,7 @@ import type {
   OccasionQrResponse,
   OccasionSummary,
   OccasionUpdateInput,
+  UploadableFile,
   PhotoReactionSummary,
   PhotoReactionToggleResponse,
   PresignBatchResponse,
@@ -45,6 +46,23 @@ import type {
   SmartAlbumPublic,
   UserPublic,
 } from './types';
+
+function appendFormFile(
+  form: FormData,
+  field: string,
+  file: UploadableFile,
+  fallbackName: string
+): void {
+  if (typeof file === 'object' && file !== null && 'uri' in file) {
+    form.append(field, {
+      uri: file.uri,
+      name: file.name || fallbackName,
+      type: file.type || 'image/jpeg',
+    } as unknown as Blob);
+    return;
+  }
+  form.append(field, file, fallbackName);
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -234,6 +252,15 @@ export class SnapShareApiClient {
 
     me: (): Promise<UserPublic> => this.request<UserPublic>('/auth/me'),
 
+    deleteAccount: async (password: string): Promise<{ deleted: boolean }> => {
+      const res = await this.request<{ deleted: boolean }>('/auth/me', {
+        method: 'DELETE',
+        ...this.jsonBody({ password }),
+      });
+      await this.tokenStorage.clearTokens();
+      return res;
+    },
+
     logout: async (): Promise<void> => {
       await this.tokenStorage.clearTokens();
     },
@@ -305,9 +332,13 @@ export class SnapShareApiClient {
       return this.request<OccasionQrResponse>(`/occasions/${occasionId}/qr${suffix}`);
     },
 
-    uploadLogo: (occasionId: string, file: Blob, fileName = 'logo.png'): Promise<{ logoUrl: string }> => {
+    uploadLogo: (
+      occasionId: string,
+      file: UploadableFile,
+      fileName = 'logo.png'
+    ): Promise<{ logoUrl: string }> => {
       const form = new FormData();
-      form.append('file', file, fileName);
+      appendFormFile(form, 'file', file, fileName);
       return this.request<{ logoUrl: string }>(`/occasions/${occasionId}/logo`, {
         method: 'POST',
         body: form,
@@ -366,12 +397,12 @@ export class SnapShareApiClient {
 
     uploadMultipart: (
       occasionId: string,
-      files: Array<{ file: Blob; fileName: string }>,
+      files: Array<{ file: UploadableFile; fileName: string }>,
       options?: { autoIndex?: boolean }
     ): Promise<BatchUploadResponse> => {
       const form = new FormData();
       for (const item of files) {
-        form.append('files', item.file, item.fileName);
+        appendFormFile(form, 'files', item.file, item.fileName);
       }
       const suffix = options?.autoIndex ? '?autoIndex=true' : '';
       return this.request<BatchUploadResponse>(`/occasions/${occasionId}/photos${suffix}`, {
@@ -471,7 +502,7 @@ export class SnapShareApiClient {
 
     matchGuestSelfieImage: (input: {
       accessCode: string;
-      file: Blob;
+      file: UploadableFile;
       fileName?: string;
       sensitivity?: SensitivityLevel;
       useAuth?: boolean;
@@ -479,7 +510,7 @@ export class SnapShareApiClient {
       const form = new FormData();
       form.append('accessCode', input.accessCode);
       form.append('sensitivity', input.sensitivity ?? 'balanced');
-      form.append('file', input.file, input.fileName ?? 'selfie.jpg');
+      appendFormFile(form, 'file', input.file, input.fileName ?? 'selfie.jpg');
       return this.request<FaceMatchResponse>('/face/match-image', {
         method: 'POST',
         auth: input.useAuth ?? false,

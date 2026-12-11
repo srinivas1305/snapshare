@@ -33,7 +33,7 @@ main (stable baseline — untouched until v2 restructure passes full staging QA)
 | **Phase 1** | `feat/v2-restructure` (`feat(phase-1)`) | Implemented | Standalone Python 3.13 FastAPI API (`apps/api`) sharing exact Prisma Postgres/SQLite schema, JWT Access + Refresh tokens, direct-to-R2 presigned uploads, feature-sliced domain routers, pytest suite, Dockerfile | [`docs/PHASE_1_PYTHON_API.md`](./PHASE_1_PYTHON_API.md) |
 | **Phase 2** | `feat/v2-restructure` (`feat(phase-2)`) | Implemented | React 19 + Vite + Tailwind + React Router + TanStack Query (`apps/web`) + shared TypeScript OpenAPI SDK & utilities (`packages/api-client`, `packages/shared`) swapping cleanly onto `apps/api` | [`docs/PHASE_2_REACT_WEB.md`](./PHASE_2_REACT_WEB.md) |
 | **Phase 3** | `feat/v2-restructure` (`feat(phase-3)`) | Implemented | Server-side InsightFace ONNX (`SCRFD` + `ArcFace 512-d`) + `pgvector` HNSW cosine similarity search + `FaceIndexJob` worker queue + SSE real-time indexing progress + `/face/match-image` | [`docs/PHASE_3_SERVER_FACE_AI.md`](./PHASE_3_SERVER_FACE_AI.md) |
-| **Phase 4** | `feat/v2-restructure` (`feat(phase-4)`) | Planned | React Native + Expo (`apps/mobile`) for Google Play Store & Apple App Store: camera direct-to-R2 background upload, native selfie match, push alerts, offline album cache, native Share Sheet | `docs/PHASE_4_MOBILE_EXPO.md` *(to be created)* |
+| **Phase 4** | `feat/v2-restructure` (`feat(phase-4)`) | Implemented | React Native + Expo (`apps/mobile`) for Google Play Store & Apple App Store: camera roll direct-to-R2 upload, QR scanner, native selfie match, Save to Photos, group chat & reactions, in-app account deletion (`DELETE /auth/me`) | [`docs/PHASE_4_MOBILE_EXPO.md`](./PHASE_4_MOBILE_EXPO.md) |
 
 ---
 

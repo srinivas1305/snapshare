@@ -8,19 +8,20 @@
 
 | Feature | Legacy Next.js | Python API (`apps/api`) | React Web (`apps/web`) | Mobile App (`apps/mobile`) |
 | :--- | :---: | :---: | :---: | :---: |
-| **Photographer Auth & Invites** | NextAuth Cookies | JWT Access + Refresh | Phase 2 (`AuthContext`) | Planned (Phase 4) |
-| **Event Occasions & QR Codes** | Done | Phase 1 | Phase 2 | Planned (Phase 4) |
-| **Studio Branding & Logo Upload** | Done | Phase 1 | Phase 2 | Planned (Phase 4) |
-| **Bulk Direct Photo Upload** | Done | Phase 1 (Multipart + R2 Presign) | Phase 2 (`PhotoUploader`) | Planned (Phase 4 Background Upload) |
-| **Parallel Post-Upload Face Indexing** | Done | Phase 3 (`FaceIndexQueueManager` + SSE `/index/stream`) | Phase 3 (`useServerIndexProgress` + `autoIndex=true`) | Phase 3 Server Worker (`autoIndex=true`) |
-| **Single & Multi-Select Bulk Delete** | Done | Phase 1 (`DELETE`, `POST /bulk-delete`) | Phase 2 (`OccasionDetailPage`) | Planned (Phase 4) |
-| **Guest Selfie Face Matching** | Done (Browser FaceNet) | Phase 3 (`/face/match-image` ONNX + `pgvector` HNSW) | Phase 3 (`GuestGalleryPage` + `CameraCapture`) | Phase 4 Camera Selfie -> `/face/match-image` |
-| **Matched-Only Guest Downloads (Single + ZIP)** | Done (HMAC `matchToken`) | Phase 1 (`base64url` HMAC Parity) | Phase 2 | Planned (Phase 4 Camera Roll Save) |
-| **Smart Albums (Person / Portraits / Groups / Details)** | Done | Phase 1 (`/albums`) | Phase 2 (`SmartAlbumsSection`) | Planned (Phase 4) |
-| **Live Event Slideshow Mode** | Done | Phase 1 (`?mode=slideshow`) | Phase 2 (`SlideshowPage`) | TV / Kiosk Cast (Future) |
-| **Email & WhatsApp Photo Delivery Packs** | Done (Resend + wa.me) | Phase 1 (`/deliver`) | Phase 2 (`DeliveryPanel` + `DeliveryPackPage`) | Native Share Sheet (Phase 4) |
-| **Multi-Photographer Collaboration** | Done (`OWNER` / `EDITOR`) | Phase 1 | Phase 2 | Planned (Phase 4) |
-| **Engagement Analytics Dashboard** | Done | Phase 1 (`/analytics`) | Phase 2 (`AnalyticsPanel`) | Planned (Phase 4) |
+| **Photographer Auth & Invites** | NextAuth Cookies | JWT + `DELETE /auth/me` | Phase 2 (`AuthContext`) | Phase 4 (`SecureStore` + Account Delete) |
+| **Event Occasions & QR Codes** | Done | Phase 1 | Phase 2 | Phase 4 (`Explore`, QR Scanner, Venue Maps) |
+| **Studio Branding & Logo Upload** | Done | Phase 1 | Phase 2 | Phase 4 (ImagePicker Logo + Branding) |
+| **Bulk Direct Photo Upload** | Done | Phase 1 (Multipart + R2 Presign) | Phase 2 (`PhotoUploader`) | Phase 4 (Photos Picker -> R2 Put / Multipart) |
+| **Parallel Post-Upload Face Indexing** | Done | Phase 3 (`FaceIndexQueueManager` + SSE `/index/stream`) | Phase 3 (`useServerIndexProgress` + `autoIndex=true`) | Phase 4 Status Polling (`autoIndex=true`) |
+| **Single & Multi-Select Bulk Delete** | Done | Phase 1 (`DELETE`, `POST /bulk-delete`) | Phase 2 (`OccasionDetailPage`) | Phase 4 (`occasions/[id]`) |
+| **Guest Selfie Face Matching** | Done (Browser FaceNet) | Phase 3 (`/face/match-image` ONNX + `pgvector` HNSW) | Phase 3 (`GuestGalleryPage` + `CameraCapture`) | Phase 4 (`FaceScanPanel` Camera + Library) |
+| **Matched-Only Guest Downloads (Single + ZIP)** | Done (HMAC `matchToken`) | Phase 1 (`base64url` HMAC Parity) | Phase 2 | Phase 4 (`expo-media-library` Save to Photos) |
+| **Smart Albums (Person / Portraits / Groups / Details)** | Done | Phase 1 (`/albums`) | Phase 2 (`SmartAlbumsSection`) | Phase 4 (`occasions/[id]` Albums Tab) |
+| **Live Event Slideshow Mode** | Done | Phase 1 (`?mode=slideshow`) | Phase 2 (`SlideshowPage`) | Web Projector Route / TV (Future) |
+| **Email & WhatsApp Photo Delivery Packs** | Done (Resend + wa.me) | Phase 1 (`/deliver`) | Phase 2 (`DeliveryPanel` + `DeliveryPackPage`) | Phase 4 (Pack View + Share / WhatsApp / Email) |
+| **Multi-Photographer Collaboration** | Done (`OWNER` / `EDITOR`) | Phase 1 | Phase 2 | Phase 4 (Dashboard Invites & Team Tab) |
+| **Engagement Analytics Dashboard** | Done | Phase 1 (`/analytics`) | Phase 2 (`AnalyticsPanel`) | Phase 4 (`occasions/[id]` Analytics Tab) |
+| **Occasion Groups, Chat & Emoji Reactions** | — | Phase 2+ | Phase 2+ | Phase 4 (`join/[inviteCode]`, `groups/[occasionId]`, `Alerts`) |
 | **Host UPI Money Gifting** | — | Planned ([UPI Gift RFC](./UPI_GIFT_PAYMENTS_RFC.md)) | Planned ([UPI Gift RFC](./UPI_GIFT_PAYMENTS_RFC.md)) | Planned (Future) |
 
 ---

@@ -21,6 +21,7 @@ Event photo delivery platform for photographers and guests. Photographers upload
 - [docs/PHASE_1_PYTHON_API.md](./docs/PHASE_1_PYTHON_API.md) — Phase 1 standalone Python FastAPI backend (`apps/api`) specification, endpoints, and setup guide.
 - [docs/PHASE_2_REACT_WEB.md](./docs/PHASE_2_REACT_WEB.md) — Phase 2 React + Vite web client (`apps/web`) and shared packages (`packages/shared`, `packages/api-client`).
 - [docs/PHASE_3_SERVER_FACE_AI.md](./docs/PHASE_3_SERVER_FACE_AI.md) — Phase 3 server-side InsightFace ONNX engine, `pgvector` HNSW index, background indexing worker queue, and live SSE progress.
+- [docs/PHASE_4_MOBILE_EXPO.md](./docs/PHASE_4_MOBILE_EXPO.md) — Phase 4 Expo React Native mobile app (`apps/mobile`) for Google Play Store & Apple App Store.
 - [docs/DEPLOYMENT_V2.md](./docs/DEPLOYMENT_V2.md) — Deploying `feat/v2-restructure` (`apps/api` + `apps/web`) to Render, Railway, Vercel, Neon, and Cloudflare R2.
 - [docs/FEATURES_SPEC.md](./docs/FEATURES_SPEC.md) — Cross-platform feature matrix and security/privacy invariants.
 - [docs/UPI_GIFT_PAYMENTS_RFC.md](./docs/UPI_GIFT_PAYMENTS_RFC.md) — Planned specification & 7-layer security architecture for host UPI money gifting (deferred for future implementation).
