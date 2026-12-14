@@ -29,15 +29,16 @@ const friendsPartyImg = require('../../assets/showcase/friends-party.jpg');
 const sangeetDanceImg = require('../../assets/showcase/sangeet-dance.jpg');
 const groomToastImg = require('../../assets/showcase/groom-toast.jpg');
 const receptionCandlesImg = require('../../assets/showcase/reception-candles.jpg');
+const selfieScanImg = require('../../assets/showcase/selfie-scan.jpg');
 const avatarRiyaImg = require('../../assets/showcase/avatar-riya.jpg');
 const avatarKabirImg = require('../../assets/showcase/avatar-kabir.jpg');
 const avatarAnanyaImg = require('../../assets/showcase/avatar-ananya.jpg');
 
 const HERO_MOMENTS = [
-  { title: 'Couple Weddings', sub: 'QR & selfie albums', source: weddingCoupleImg },
-  { title: 'Family Gatherings', sub: 'Shared family memories', source: familyGatheringImg },
-  { title: 'Group Parties', sub: 'Chat & live RSVPs', source: friendsPartyImg },
-  { title: 'Celebration Moments', sub: 'Instant likes & saves', source: sangeetDanceImg },
+  { title: 'Couple Weddings', sub: 'QR & selfie albums', source: weddingCoupleImg, isFaceScan: false },
+  { title: 'Family Gatherings', sub: 'Shared family memories', source: familyGatheringImg, isFaceScan: false },
+  { title: 'Group Parties', sub: 'Chat & live RSVPs', source: friendsPartyImg, isFaceScan: false },
+  { title: 'AI Face Search', sub: 'Selfie unlocks your photos', source: selfieScanImg, isFaceScan: true },
 ] as const;
 
 const DEMO_GUESTS = [
@@ -143,6 +144,15 @@ export default function ExploreScreen() {
           {HERO_MOMENTS.map((item) => (
             <View key={item.title} style={styles.momentCard}>
               <Image source={item.source} style={styles.momentImg} resizeMode="cover" />
+              {item.isFaceScan && (
+                <>
+                  <View style={styles.faceReticle} pointerEvents="none" />
+                  <View style={styles.matchChip}>
+                    <ScanFace size={10} color="#fbbf24" />
+                    <Text style={styles.matchChipText}>99% Match</Text>
+                  </View>
+                </>
+              )}
               <View style={styles.momentOverlay}>
                 <Text style={styles.momentTitle}>{item.title}</Text>
                 <Text style={styles.momentSub}>{item.sub}</Text>
@@ -506,6 +516,37 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     backgroundColor: 'rgba(10, 10, 10, 0.58)',
+  },
+  faceReticle: {
+    position: 'absolute',
+    left: '40%',
+    top: '26%',
+    width: '26%',
+    height: '42%',
+    borderWidth: 1.5,
+    borderColor: '#ffffff',
+    borderRadius: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  matchChip: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(10, 10, 10, 0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  matchChipText: {
+    fontSize: 9,
+    fontFamily: monoFont,
+    fontWeight: '700',
+    color: '#ffffff',
   },
   momentTitle: {
     fontSize: 12,

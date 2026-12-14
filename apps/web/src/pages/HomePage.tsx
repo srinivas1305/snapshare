@@ -28,8 +28,16 @@ import friendsPartyImg from '@/assets/showcase/friends-party.jpg';
 import groomToastImg from '@/assets/showcase/groom-toast.jpg';
 import receptionCandlesImg from '@/assets/showcase/reception-candles.jpg';
 import sangeetDanceImg from '@/assets/showcase/sangeet-dance.jpg';
+import selfieScanImg from '@/assets/showcase/selfie-scan.jpg';
 import weddingCoupleImg from '@/assets/showcase/wedding-couple.jpg';
 import { useAuth } from '@/contexts/AuthContext';
+
+interface FaceReticleRect {
+  left: string;
+  top: string;
+  width: string;
+  height: string;
+}
 
 interface DemoGuest {
   id: 'riya' | 'kabir' | 'ananya';
@@ -45,6 +53,7 @@ interface DemoFrame {
   objectPos?: string;
   guests: Array<'riya' | 'kabir' | 'ananya'>;
   confidenceByGuest: Partial<Record<'riya' | 'kabir' | 'ananya', number>>;
+  reticleByGuest: Partial<Record<'riya' | 'kabir' | 'ananya', FaceReticleRect>>;
 }
 
 const HERO_MOMENTS = [
@@ -53,24 +62,28 @@ const HERO_MOMENTS = [
     subtitle: 'Branded galleries & QR selfie search',
     image: weddingCoupleImg,
     objectPos: 'object-[center_20%]',
+    faceReticle: null as FaceReticleRect | null,
   },
   {
     title: 'Family Gatherings',
     subtitle: 'Private multi-gen albums everyone keeps',
     image: familyGatheringImg,
     objectPos: 'object-[center_20%]',
+    faceReticle: null as FaceReticleRect | null,
   },
   {
     title: 'Group Parties',
     subtitle: 'One shared chat & live RSVP invites',
     image: friendsPartyImg,
     objectPos: 'object-[center_25%]',
+    faceReticle: null as FaceReticleRect | null,
   },
   {
-    title: 'Celebration Moments',
-    subtitle: 'Instant emoji reactions & downloads',
-    image: sangeetDanceImg,
-    objectPos: 'object-[center_25%]',
+    title: 'AI Face Search',
+    subtitle: 'Snap a selfie to pull every photo of you',
+    image: selfieScanImg,
+    objectPos: 'object-[center_35%]',
+    faceReticle: { left: '40%', top: '27%', width: '25%', height: '42%' } as FaceReticleRect,
   },
 ];
 
@@ -88,6 +101,10 @@ const DEMO_FRAMES: DemoFrame[] = [
     objectPos: 'object-[center_20%]',
     guests: ['riya', 'ananya'],
     confidenceByGuest: { riya: 98, ananya: 94 },
+    reticleByGuest: {
+      riya: { left: '43%', top: '20%', width: '11%', height: '16%' },
+      ananya: { left: '71%', top: '19%', width: '11%', height: '16%' },
+    },
   },
   {
     id: '02',
@@ -96,6 +113,10 @@ const DEMO_FRAMES: DemoFrame[] = [
     objectPos: 'object-[center_20%]',
     guests: ['riya', 'kabir'],
     confidenceByGuest: { riya: 99, kabir: 97 },
+    reticleByGuest: {
+      riya: { left: '37%', top: '21%', width: '15%', height: '24%' },
+      kabir: { left: '53%', top: '16%', width: '15%', height: '24%' },
+    },
   },
   {
     id: '03',
@@ -104,6 +125,9 @@ const DEMO_FRAMES: DemoFrame[] = [
     objectPos: 'object-[center_18%]',
     guests: ['kabir'],
     confidenceByGuest: { kabir: 96 },
+    reticleByGuest: {
+      kabir: { left: '41%', top: '16%', width: '19%', height: '33%' },
+    },
   },
   {
     id: '04',
@@ -112,6 +136,11 @@ const DEMO_FRAMES: DemoFrame[] = [
     objectPos: 'object-[center_22%]',
     guests: ['riya', 'kabir', 'ananya'],
     confidenceByGuest: { riya: 93, kabir: 95, ananya: 97 },
+    reticleByGuest: {
+      riya: { left: '31%', top: '27%', width: '11%', height: '17%' },
+      kabir: { left: '55%', top: '22%', width: '11%', height: '17%' },
+      ananya: { left: '14%', top: '30%', width: '11%', height: '17%' },
+    },
   },
   {
     id: '05',
@@ -120,6 +149,7 @@ const DEMO_FRAMES: DemoFrame[] = [
     objectPos: 'object-center',
     guests: [],
     confidenceByGuest: {},
+    reticleByGuest: {},
   },
   {
     id: '06',
@@ -128,8 +158,26 @@ const DEMO_FRAMES: DemoFrame[] = [
     objectPos: 'object-[center_20%]',
     guests: ['ananya'],
     confidenceByGuest: { ananya: 96 },
+    reticleByGuest: {
+      ananya: { left: '34%', top: '15%', width: '28%', height: '40%' },
+    },
   },
 ];
+
+function FaceReticleOverlay({ rect }: { rect: FaceReticleRect }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute rounded-sm bg-white/5 shadow-[0_0_0_1px_rgba(255,255,255,0.28)] transition-all duration-300"
+      style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
+    >
+      <span className="absolute -top-0.5 -left-0.5 w-2.5 h-2.5 border-t-2 border-l-2 border-white rounded-tl-xs" />
+      <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 border-t-2 border-r-2 border-white rounded-tr-xs" />
+      <span className="absolute -bottom-0.5 -left-0.5 w-2.5 h-2.5 border-b-2 border-l-2 border-white rounded-bl-xs" />
+      <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 border-b-2 border-r-2 border-white rounded-br-xs" />
+    </div>
+  );
+}
 
 const FAQ_ITEMS = [
   {
@@ -301,6 +349,15 @@ export default function HomePage() {
                   className={`w-full h-full object-cover ${item.objectPos} group-hover:scale-[1.03] transition-transform duration-300`}
                   loading="eager"
                 />
+                {item.faceReticle && (
+                  <>
+                    <FaceReticleOverlay rect={item.faceReticle} />
+                    <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-neutral-950/85 text-white text-[10px] font-mono border border-white/20 backdrop-blur-xs">
+                      <ScanFace className="w-3 h-3 text-amber-400" />
+                      99% Match
+                    </span>
+                  </>
+                )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
                 <div className="absolute inset-x-0 bottom-0 p-3 sm:p-3.5 text-white">
                   <p className="text-xs sm:text-sm font-display font-semibold leading-tight">
@@ -644,6 +701,7 @@ export default function HomePage() {
                         const pct = selectedGuest
                           ? frame.confidenceByGuest[selectedGuest]
                           : undefined;
+                        const rect = selectedGuest ? frame.reticleByGuest[selectedGuest] : undefined;
 
                         return (
                           <div
@@ -659,6 +717,7 @@ export default function HomePage() {
                               alt={frame.label}
                               className={`w-full h-full object-cover ${frame.objectPos ?? 'object-center'}`}
                             />
+                            {isMatch && rect && <FaceReticleOverlay rect={rect} />}
                             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
 
                             <span className="absolute top-2 left-2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/90 text-neutral-800 shadow-xs">
