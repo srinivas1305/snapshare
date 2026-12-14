@@ -42,7 +42,7 @@ describe('Phase 2 React web UI', () => {
     );
 
     expect(
-      await screen.findByText(/One QR code for guests to find every photo they are in/i)
+      await screen.findByText(/One place for your group chat, party invites, and the photos/i)
     ).toBeInTheDocument();
 
     fireEvent.change(screen.getByPlaceholderText('e.g. A7K9M2P4'), {
@@ -193,9 +193,15 @@ describe('Phase 2 React web UI', () => {
     matchSpy.mockRestore();
   });
 
-  it('switches interactive guest preview personas on HomePage', async () => {
+  it('switches interactive group invite and selfie preview modes on HomePage', async () => {
     renderWithProviders(<HomePage />);
 
+    expect(await screen.findByText('Beach Sunset Party')).toBeInTheDocument();
+    expect(screen.getByText(/4 attending/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    expect(await screen.findByText(/3 attending/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Selfie Finder/i }));
     expect(await screen.findByText('Unlocked 3 photos for Riya')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Kabir/i }));
@@ -257,15 +263,15 @@ describe('Phase 2 React web UI', () => {
   });
 
   it('lets photographer pick occasion planned time, expiry duration, and notification trigger on NewOccasionPage', async () => {
-    const expectedDateIso = combineDateAndTimeToIso('2026-12-10', '19:30');
-    const expectedNotifyIso = combineDateAndTimeToIso('2026-12-10', '09:30');
+    const expectedDateIso = combineDateAndTimeToIso('2027-12-10', '19:30');
+    const expectedNotifyIso = combineDateAndTimeToIso('2027-12-10', '09:30');
     const createSpy = vi.spyOn(api.occasions, 'create').mockResolvedValue({
       id: 'occ-new-1',
       name: 'Winter Gala',
       description: null,
       date: expectedDateIso,
       durationDays: 3,
-      expiresAt: '2026-12-13T14:00:00Z',
+      expiresAt: '2027-12-13T14:00:00Z',
       isExpired: false,
       notificationAt: expectedNotifyIso,
       notificationMessage: 'Doors open at 7:30 PM',
@@ -279,8 +285,8 @@ describe('Phase 2 React web UI', () => {
       photographerBio: null,
       slideshowEnabled: false,
       slideshowInterval: 5,
-      createdAt: '2026-12-07T10:00:00Z',
-      updatedAt: '2026-12-07T10:00:00Z',
+      createdAt: '2027-12-07T10:00:00Z',
+      updatedAt: '2027-12-07T10:00:00Z',
       role: 'OWNER',
       isOwner: true,
       photoCount: 0,
@@ -300,7 +306,7 @@ describe('Phase 2 React web UI', () => {
       target: { value: 'Winter Gala' },
     });
     fireEvent.change(screen.getByLabelText(/Event Date/i), {
-      target: { value: '2026-12-10' },
+      target: { value: '2027-12-10' },
     });
     fireEvent.change(screen.getByLabelText(/Planned Time/i), {
       target: { value: '19:30' },
@@ -313,12 +319,12 @@ describe('Phase 2 React web UI', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: '4 days' }));
-    expect(screen.getByText('Expires Dec 14, 2026')).toBeInTheDocument();
+    expect(screen.getByText('Expires Dec 14, 2027')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Custom expiry days'), {
       target: { value: '3' },
     });
-    expect(screen.getByText('Expires Dec 13, 2026')).toBeInTheDocument();
+    expect(screen.getByText('Expires Dec 13, 2027')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Create occasion/i }));
 
