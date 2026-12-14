@@ -1,10 +1,8 @@
 import type { PhotoPublic } from '@snapshare/api-client';
-import { ApiError } from '@snapshare/api-client';
-import { MAX_UPLOAD_BYTES } from '@snapshare/shared';
 import { CheckCircle2, CloudUpload, Sparkles, Upload } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
-import { api } from '@/lib/api';
+import { uploadWebEventPhoto } from '@/lib/uploadPhoto';
 
 interface PhotoUploaderProps {
   occasionId: string;
@@ -33,72 +31,14 @@ export default function PhotoUploader({
 
   const uploadSingleFile = useCallback(
     async (file: File) => {
-      if (file.size > MAX_UPLOAD_BYTES) {
-        throw new Error(`${file.name}: exceeds 50 MB limit`);
-      }
-
-      if (useMultipartFallbackRef.current !== true) {
-        try {
-          const presigned = await api.photos.presignUploads(occasionId, [
-            {
-              fileName: file.name,
-              contentType: file.type || 'image/jpeg',
-              fileSize: file.size,
-            },
-          ]);
-          const target = presigned.targets[0];
-          if (target) {
-            let putResp: Response;
-            try {
-              putResp = await fetch(target.uploadUrl, {
-                method: target.method,
-                headers: target.headers,
-                body: file,
-              });
-            } catch {
-              useMultipartFallbackRef.current = true;
-              throw new ApiError(501, 'Direct bucket PUT blocked, falling back to multipart');
-            }
-            if (!putResp.ok) {
-              throw new Error(`Direct upload failed (${putResp.status})`);
-            }
-            const completed = await api.photos.completeUploads(
-              occasionId,
-              [
-                {
-                  key: target.key,
-                  fileName: file.name,
-                  contentType: file.type || 'image/jpeg',
-                },
-              ],
-              { autoIndex }
-            );
-            if (completed.uploaded[0]) {
-              useMultipartFallbackRef.current = false;
-              onPhotoUploaded(completed.uploaded[0], file, completed.mediaToken);
-              return;
-            }
-          }
-        } catch (err) {
-          if (err instanceof ApiError && err.status === 501) {
-            useMultipartFallbackRef.current = true;
-          } else {
-            throw err;
-          }
-        }
-      }
-
-      const batch = await api.photos.uploadMultipart(
+      const result = await uploadWebEventPhoto({
         occasionId,
-        [{ file, fileName: file.name }],
-        { autoIndex }
-      );
-      if (batch.errors.length > 0 && batch.uploaded.length === 0) {
-        throw new Error(`${file.name}: ${batch.errors[0].error}`);
-      }
-      for (const uploaded of batch.uploaded) {
-        onPhotoUploaded(uploaded, file, batch.mediaToken);
-      }
+        file,
+        autoIndex,
+        preferMultipart: useMultipartFallbackRef.current === true,
+      });
+      useMultipartFallbackRef.current = result.usedMultipartFallback;
+      onPhotoUploaded(result.photo, file, result.mediaToken);
     },
     [autoIndex, occasionId, onPhotoUploaded]
   );

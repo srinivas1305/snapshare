@@ -9,7 +9,6 @@ import {
 } from '@snapshare/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
-import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -55,6 +54,7 @@ import {
 import BrandMark from '@/components/BrandMark';
 import DurationPicker from '@/components/DurationPicker';
 import { FaceReticleOverlay, projectFaceBoxForCover } from '@/components/FaceReticleOverlay';
+import LiveAlbumSyncCard from '@/components/LiveAlbumSyncCard';
 import LocationAutocompleteField, { type MobileVenueValue } from '@/components/LocationAutocompleteField';
 import OccasionRsvpCard from '@/components/OccasionRsvpCard';
 import PeopleFilterStrip, { type MobilePeopleFilterMode } from '@/components/PeopleFilterStrip';
@@ -62,6 +62,7 @@ import PhotoLightboxModal from '@/components/PhotoLightboxModal';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import VenueLocationCard from '@/components/VenueLocationCard';
 import { api, resolveMediaUrl, resolveWebBaseUrl } from '@/lib/api';
+import { uploadMobilePhotos } from '@/lib/uploadPhoto';
 import { colors, monoFont, ui } from '@/theme';
 
 type StudioTab = 'catalog' | 'albums' | 'group' | 'branding' | 'team' | 'analytics';
@@ -208,73 +209,24 @@ export default function OccasionDetailScreen() {
     if (assets.length === 0) return;
     setUploading(true);
     try {
-      const descriptors = assets.map((a, idx) => ({
-        uri: a.uri,
-        fileName: a.fileName || `photo_${Date.now()}_${idx}.jpg`,
-        contentType: a.mimeType || 'image/jpeg',
-        fileSize: a.fileSize ?? 1_000_000,
-      }));
-
-      let completedViaPresign = false;
-      try {
-        setUploadProgress(`Preparing ${descriptors.length} photo upload(s)...`);
-        const presigned = await api.photos.presignUploads(
-          occasionId,
-          descriptors.map((d) => ({
-            fileName: d.fileName,
-            contentType: d.contentType,
-            fileSize: d.fileSize,
-          }))
-        );
-        const completedItems: Array<{ key: string; fileName: string; contentType: string }> = [];
-        for (let i = 0; i < presigned.targets.length; i++) {
-          const t = presigned.targets[i];
-          const src = descriptors[i];
-          if (!t || !src) continue;
-          setUploadProgress(`Uploading ${i + 1} / ${presigned.targets.length} to R2...`);
-          const res = await FileSystem.uploadAsync(t.uploadUrl, src.uri, {
-            httpMethod: (t.method as 'PUT') || 'PUT',
-            uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-            headers: t.headers,
-          });
-          if (res.status < 200 || res.status >= 300) {
-            throw new Error(`Direct upload failed (${res.status})`);
-          }
-          completedItems.push({
-            key: t.key,
-            fileName: src.fileName,
-            contentType: src.contentType,
-          });
-        }
-        await api.photos.completeUploads(occasionId, completedItems, { autoIndex: true });
-        completedViaPresign = true;
-      } catch {
-        // Fallback smoothly to multipart API upload when R2 isn't configured
-      }
-
-      if (!completedViaPresign) {
-        for (let i = 0; i < descriptors.length; i++) {
-          const d = descriptors[i];
-          setUploadProgress(`Uploading ${i + 1} / ${descriptors.length}...`);
-          await api.photos.uploadMultipart(
-            occasionId,
-            [
-              {
-                file: { uri: d.uri, name: d.fileName, type: d.contentType },
-                fileName: d.fileName,
-              },
-            ],
-            { autoIndex: true }
-          );
-        }
-      }
+      await uploadMobilePhotos({
+        occasionId,
+        assets: assets.map((a, idx) => ({
+          uri: a.uri,
+          fileName: a.fileName || `photo_${Date.now()}_${idx}.jpg`,
+          mimeType: a.mimeType,
+          fileSize: a.fileSize ?? undefined,
+        })),
+        autoIndex: true,
+        onProgress: setUploadProgress,
+      });
 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['occasion-photos', occasionId] }),
         queryClient.invalidateQueries({ queryKey: ['index-status', occasionId] }),
         queryClient.invalidateQueries({ queryKey: ['occasion', occasionId] }),
       ]);
-      Alert.alert('Uploaded', `${descriptors.length} photo(s) added and queued for Face AI.`);
+      Alert.alert('Uploaded', `${assets.length} photo(s) added and queued for Face AI.`);
     } catch (err) {
       Alert.alert('Upload failed', err instanceof Error ? err.message : 'Unable to upload photos');
     } finally {
@@ -681,6 +633,18 @@ export default function OccasionDetailScreen() {
               </Pressable>
             )}
           </View>
+
+          <LiveAlbumSyncCard
+            occasionId={occasion.id}
+            existingFileNames={photos.map((p) => p.fileName)}
+            onPhotosSynced={() => {
+              void Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['occasion-photos', occasionId] }),
+                queryClient.invalidateQueries({ queryKey: ['index-status', occasionId] }),
+                queryClient.invalidateQueries({ queryKey: ['occasion', occasionId] }),
+              ]);
+            }}
+          />
 
           {photos.length > 0 && ((indexSnapshot?.indexedPhotos ?? occasion.faceProcessedCount) > 0 || personAlbums.length > 0) && (
             <PeopleFilterStrip

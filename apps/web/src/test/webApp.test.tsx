@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import FaceScanSection from '@/components/FaceScanSection';
+import LiveFolderSyncPanel from '@/components/LiveFolderSyncPanel';
 import Navbar from '@/components/Navbar';
 import OccasionGroupPanel from '@/components/OccasionGroupPanel';
 import PhotoUploader from '@/components/PhotoUploader';
@@ -1734,5 +1735,106 @@ describe('Phase 2 React web UI', () => {
     expect(screen.getByText('riya-portrait.jpg')).toBeInTheDocument();
 
     gallerySpy.mockRestore();
+  });
+
+  it('watches a tethered camera folder on LiveFolderSyncPanel and skips RAW + baseline files', async () => {
+    const olderShot = new File(['old-bytes'], 'OLD_001.jpg', {
+      type: 'image/jpeg',
+      lastModified: Date.now() - 60_000,
+    });
+    const rawSidecar = new File(['raw-bytes'], 'IMG_9001.CR3', {
+      type: 'application/octet-stream',
+      lastModified: Date.now() - 5_000,
+    });
+
+    const folderEntries: Array<{ kind: 'file'; name: string; getFile: () => Promise<File> }> = [
+      { kind: 'file', name: 'OLD_001.jpg', getFile: async () => olderShot },
+      { kind: 'file', name: 'IMG_9001.CR3', getFile: async () => rawSidecar },
+    ];
+
+    const originalPicker = (window as { showDirectoryPicker?: unknown }).showDirectoryPicker;
+    (window as { showDirectoryPicker?: unknown }).showDirectoryPicker = vi.fn(async () => ({
+      kind: 'directory' as const,
+      name: 'Sony_Tether',
+      values: async function* () {
+        for (const item of folderEntries) {
+          yield item;
+        }
+      },
+    }));
+
+    const presignSpy = vi
+      .spyOn(api.photos, 'presignUploads')
+      .mockRejectedValue(new ApiError(501, 'Not configured'));
+    const uploadSpy = vi.spyOn(api.photos, 'uploadMultipart').mockResolvedValue({
+      uploaded: [
+        {
+          id: 'p-live-1',
+          fileName: 'IMG_9002.jpg',
+          fileSize: 24,
+          mimeType: 'image/jpeg',
+          width: 1200,
+          height: 800,
+          faceProcessed: false,
+          faceCount: 0,
+          occasionId: 'occ-live-1',
+          uploadedById: 'u1',
+          thumbnailUrl: '/api/v1/photos/p-live-1/serve?type=thumb',
+          serveUrl: '/api/v1/photos/p-live-1/serve',
+          createdAt: '2026-12-14T18:00:00Z',
+        },
+      ],
+      errors: [],
+      mediaToken: 'live-tok',
+    });
+
+    const uploadedCallback = vi.fn();
+    const batchFinished = vi.fn();
+
+    try {
+      renderWithProviders(
+        <LiveFolderSyncPanel
+          occasionId="occ-live-1"
+          autoIndex={true}
+          existingFileNames={[]}
+          onPhotoUploaded={uploadedCallback}
+          onSyncBatchFinished={batchFinished}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Watch camera folder/i }));
+      expect(await screen.findByTestId('live-folder-sync-active')).toBeInTheDocument();
+      expect(screen.getByText('Sony_Tether')).toBeInTheDocument();
+      expect(uploadSpy).not.toHaveBeenCalled();
+
+      // Simulate camera writing a fresh JPEG, then size stabilizing across two directory checks
+      const liveJpeg = new File(['fresh-dslr-jpeg-payload!'], 'IMG_9002.jpg', {
+        type: 'image/jpeg',
+        lastModified: Date.now() + 100,
+      });
+      folderEntries.push({ kind: 'file', name: 'IMG_9002.jpg', getFile: async () => liveJpeg });
+
+      fireEvent.click(screen.getByRole('button', { name: /Scan now/i }));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(uploadSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: /Scan now/i }));
+
+      await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(1));
+      expect(uploadedCallback).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'p-live-1', fileName: 'IMG_9002.jpg' }),
+        liveJpeg,
+        'live-tok'
+      );
+      expect(await screen.findByText(/1 beamed/i)).toBeInTheDocument();
+      expect(screen.getByText(/1 RAW\/sidecar kept local/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Stop/i }));
+      expect(screen.queryByTestId('live-folder-sync-active')).not.toBeInTheDocument();
+    } finally {
+      (window as { showDirectoryPicker?: unknown }).showDirectoryPicker = originalPicker;
+      presignSpy.mockRestore();
+      uploadSpy.mockRestore();
+    }
   });
 });

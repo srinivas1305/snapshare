@@ -31,6 +31,33 @@ export const ALLOWED_PHOTO_MIME_TYPES = new Set([
   'image/avif',
 ]);
 
+export const SUPPORTED_IMAGE_EXTENSIONS: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  avif: 'image/avif',
+};
+
+/**
+ * Returns a normalized MIME type supported by SnapShare if `fileName` or `declaredType`
+ * represents a camera/browser image, or `null` for unsupported files (e.g. RAW `.cr3`, `.nef`, `.arw`, `.xmp`).
+ */
+export function resolveSupportedPhotoMimeType(
+  fileName: string,
+  declaredType?: string | null
+): string | null {
+  const cleanType = (declaredType || '').trim().toLowerCase();
+  if (cleanType && ALLOWED_PHOTO_MIME_TYPES.has(cleanType)) {
+    return cleanType === 'image/jpg' ? 'image/jpeg' : cleanType;
+  }
+  const dotIdx = fileName.lastIndexOf('.');
+  if (dotIdx <= 0 || dotIdx === fileName.length - 1) return null;
+  const ext = fileName.slice(dotIdx + 1).toLowerCase();
+  return SUPPORTED_IMAGE_EXTENSIONS[ext] ?? null;
+}
+
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 export const PHOTO_REACTION_OPTIONS = [

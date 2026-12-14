@@ -14,6 +14,7 @@ import {
   isValidFaceNetVector,
   isValidHexColor,
   PHOTO_REACTION_OPTIONS,
+  resolveSupportedPhotoMimeType,
   shiftTimeHm,
 } from '@snapshare/shared';
 import { describe, expect, it, vi } from 'vitest';
@@ -80,6 +81,12 @@ describe('@snapshare/shared utilities', () => {
       buildGoogleMapsUrl({ venueName: 'Grand Hall', venueAddress: 'Hyderabad' })
     ).toBe('https://www.google.com/maps/search/?api=1&query=Grand%20Hall%2C%20Hyderabad');
     expect(buildOsmEmbedUrl(17.3313, 78.4675)).toContain('openstreetmap.org/export/embed.html');
+
+    expect(resolveSupportedPhotoMimeType('IMG_4021.JPG')).toBe('image/jpeg');
+    expect(resolveSupportedPhotoMimeType('portrait.heic')).toBe('image/heic');
+    expect(resolveSupportedPhotoMimeType('IMG_4021.CR3')).toBeNull();
+    expect(resolveSupportedPhotoMimeType('DSC_1102.NEF')).toBeNull();
+    expect(resolveSupportedPhotoMimeType('notes.xmp')).toBeNull();
   });
 });
 

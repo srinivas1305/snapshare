@@ -46,6 +46,7 @@ import AnalyticsPanel from '@/components/AnalyticsPanel';
 import BrandMark from '@/components/BrandMark';
 import DurationPicker from '@/components/DurationPicker';
 import LocationAutocompleteInput, { type VenueLocationValue } from '@/components/LocationAutocompleteInput';
+import LiveFolderSyncPanel from '@/components/LiveFolderSyncPanel';
 import OccasionGroupPanel from '@/components/OccasionGroupPanel';
 import OccasionRsvpWidget from '@/components/OccasionRsvpWidget';
 import PeopleFilterBar, { type PeopleFilterMode } from '@/components/PeopleFilterBar';
@@ -746,6 +747,14 @@ export default function OccasionDetailPage() {
             onAutoIndexChange={setAutoIndex}
             onPhotoUploaded={handlePhotoUploaded}
             onUploadBatchFinished={() => invalidateCatalog()}
+          />
+
+          <LiveFolderSyncPanel
+            occasionId={occasion.id}
+            autoIndex={autoIndex}
+            existingFileNames={photos.map((p) => p.fileName)}
+            onPhotoUploaded={handlePhotoUploaded}
+            onSyncBatchFinished={() => invalidateCatalog()}
           />
 
           <div className="surface-card p-4 space-y-3.5">
