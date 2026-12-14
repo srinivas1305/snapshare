@@ -41,9 +41,7 @@ describe('Phase 2 React web UI', () => {
       </Routes>
     );
 
-    expect(
-      await screen.findByText(/One place for your group chat, party invites, and the photos/i)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Every Moment Shared\./i)).toBeInTheDocument();
 
     fireEvent.change(screen.getByPlaceholderText('e.g. A7K9M2P4'), {
       target: { value: 'wed2026' },
@@ -193,7 +191,7 @@ describe('Phase 2 React web UI', () => {
     matchSpy.mockRestore();
   });
 
-  it('switches interactive group invite and selfie preview modes on HomePage', async () => {
+  it('switches interactive group invite, selfie, delivery modes and FAQ on HomePage', async () => {
     renderWithProviders(<HomePage />);
 
     expect(await screen.findByText('Beach Sunset Party')).toBeInTheDocument();
@@ -209,6 +207,16 @@ describe('Phase 2 React web UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Show all \(6\)/i }));
     expect(await screen.findByText('Showing all 6 sample event photos')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Event Delivery/i }));
+    expect(await screen.findByText(/Riya & Kabir Reception/i)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /How do Private Groups and Unified Group Chat work/i })
+    );
+    expect(
+      await screen.findByText(/drops an interactive Party Invite card right into chat/i)
+    ).toBeInTheDocument();
   });
 
   it('renders photo collages with mediaToken on DashboardPage', async () => {

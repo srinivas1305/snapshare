@@ -48,7 +48,7 @@ export default function RegisterPage() {
           <p className="text-xs text-neutral-500 leading-relaxed">
             {isJoiningGroup
               ? 'Use your real name so the occasion host can recognize and approve your request.'
-              : 'Create a photographer workspace or join an occasion group via an invite link.'}
+              : 'Start private friend groups with shared chat & RSVPs, or host event photo galleries.'}
           </p>
         </div>
 

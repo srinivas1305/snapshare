@@ -4,6 +4,7 @@ import {
   Calendar,
   Check,
   Heart,
+  Image as ImageIcon,
   Lock,
   MapPin,
   MessageCircle,
@@ -11,6 +12,7 @@ import {
   QrCode,
   ScanFace,
   ScanLine,
+  Sparkles,
   Users,
 } from 'lucide-react-native';
 import { useState } from 'react';
@@ -32,7 +34,7 @@ export default function ExploreScreen() {
   const router = useRouter();
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
-  const [previewMode, setPreviewMode] = useState<'group' | 'selfie'>('group');
+  const [previewMode, setPreviewMode] = useState<'group' | 'selfie' | 'delivery'>('group');
   const [demoRsvp, setDemoRsvp] = useState<'ACCEPTED' | 'DECLINED'>('ACCEPTED');
   const [demoHearted, setDemoHearted] = useState(true);
   const [selectedDemo, setSelectedDemo] = useState<(typeof DEMO_GUESTS)[number]['id']>('riya');
@@ -53,18 +55,19 @@ export default function ExploreScreen() {
     <SafeAreaView style={ui.screen} edges={['top']}>
       <BrandHeader />
       <ScrollView contentContainerStyle={ui.scrollContent}>
-        {/* Clean Friendly Hero */}
+        {/* Grand Editorial Hero */}
         <View style={styles.heroBlock}>
-          <View style={styles.kickerPill}>
-            <View style={styles.liveDot} />
-            <Text style={ui.kicker}>Groups · Party Invites · Selfie Photos</Text>
+          <View style={styles.kickerBadge}>
+            <Sparkles size={12} color={colors.accent} />
+            <Text style={styles.kickerText}>Groups · Party Invites · AI Face Search</Text>
           </View>
           <Text style={styles.heroTitle}>
-            One home for your group chat, party invites, and the photos you&apos;re in.
+            Every Moment Shared.{'\n'}
+            <Text style={{ color: colors.accent }}>Every Face Found.</Text>
           </Text>
           <Text style={styles.heroSub}>
-            Plan occasions with friends, RSVP right in chat, or scan an event code to pull out your
-            photos with a selfie.
+            One private place for your group chat, RSVP party invites, venue maps, and instant
+            selfie photo discovery.
           </Text>
 
           <View style={styles.heroCtas}>
@@ -73,7 +76,7 @@ export default function ExploreScreen() {
               style={[ui.btnPrimary, { flex: 1 }]}
             >
               <Text style={ui.btnPrimaryText}>
-                {user ? 'My Groups & Studio' : 'Get Started'}
+                {user ? 'Open Workspace' : 'Get Started'}
               </Text>
               <ArrowRight size={15} color="#ffffff" />
             </Pressable>
@@ -87,18 +90,15 @@ export default function ExploreScreen() {
           </View>
         </View>
 
-        {/* Quick Code / Invite Opener */}
+        {/* Spotlight Quick-Open Bar */}
         <View style={[ui.card, styles.guestCard]}>
           <View style={styles.guestHead}>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={ui.kicker}>Quick Join</Text>
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={ui.kicker}>Instant Access</Text>
               <Text style={styles.cardHeading}>Enter an event code or invite link</Text>
-              <Text style={styles.cardDesc}>
-                Open a party gallery or request to join a private friend group.
-              </Text>
             </View>
             <View style={styles.qrBadge}>
-              <QrCode size={22} color={colors.ink} />
+              <QrCode size={20} color={colors.ink} />
             </View>
           </View>
 
@@ -124,170 +124,227 @@ export default function ExploreScreen() {
           {codeError && <Text style={styles.errText}>{codeError}</Text>}
         </View>
 
-        {/* Interactive 2-Mode Product Preview */}
-        <View style={[ui.card, styles.previewCard]}>
-          <View style={styles.previewHead}>
-            <View>
-              <Text style={ui.kicker}>Interactive Preview</Text>
-              <Text style={styles.cardHeading}>See how SnapShare works</Text>
+        {/* Interactive 3-Tab Live App Showcase */}
+        <View style={[ui.card, styles.showcaseCard]}>
+          <View style={styles.showcaseChrome}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <View style={styles.chromeDot} />
+              <View style={styles.chromeDot} />
+              <View style={styles.chromeDot} />
+              <Text style={styles.chromeLabel}>Live Interactive Preview</Text>
             </View>
           </View>
 
-          <View style={styles.modeRow}>
-            <Pressable
-              onPress={() => setPreviewMode('group')}
-              style={[styles.modeBtn, previewMode === 'group' && styles.modeBtnActive]}
-            >
-              <MessageCircle
-                size={13}
-                color={previewMode === 'group' ? '#ffffff' : colors.inkSoft}
-              />
-              <Text style={[styles.modeText, previewMode === 'group' && styles.modeTextActive]}>
-                Group &amp; Invite
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setPreviewMode('selfie')}
-              style={[styles.modeBtn, previewMode === 'selfie' && styles.modeBtnActive]}
-            >
-              <ScanFace
-                size={13}
-                color={previewMode === 'selfie' ? '#ffffff' : colors.inkSoft}
-              />
-              <Text style={[styles.modeText, previewMode === 'selfie' && styles.modeTextActive]}>
-                Selfie Finder
-              </Text>
-            </Pressable>
-          </View>
-
-          {previewMode === 'group' ? (
-            <View style={[ui.well, styles.demoGroupBox]}>
-              <View style={styles.inviteHeader}>
-                <View style={styles.invitePill}>
-                  <PartyPopper size={11} color={colors.accent} />
-                  <Text style={styles.invitePillText}>Party Invite in Chat</Text>
-                </View>
-                <Text style={styles.metaText}>Goa Reunion Crew</Text>
-              </View>
-
-              <Text style={styles.inviteTitle}>Beach Sunset Party</Text>
-              <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Calendar size={12} color={colors.muted} />
-                  <Text style={styles.metaText}>Sat, 6:30 PM</Text>
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <MapPin size={12} color={colors.muted} />
-                  <Text style={styles.metaText}>Vagator Cliffhouse</Text>
-                </View>
-              </View>
-
-              <View style={styles.rsvpRow}>
-                <Text style={styles.rsvpText}>
-                  {demoRsvp === 'ACCEPTED'
-                    ? 'Going (4): Rohan, Ananya, Kabir, You'
-                    : 'Going (3): Rohan, Ananya, Kabir'}
+          <View style={{ padding: 14, gap: 12 }}>
+            <View style={styles.modeRow}>
+              <Pressable
+                onPress={() => setPreviewMode('group')}
+                style={[styles.modeBtn, previewMode === 'group' && styles.modeBtnActive]}
+              >
+                <MessageCircle
+                  size={12}
+                  color={previewMode === 'group' ? '#ffffff' : colors.inkSoft}
+                />
+                <Text style={[styles.modeText, previewMode === 'group' && styles.modeTextActive]}>
+                  Group Invite
                 </Text>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  <Pressable
-                    onPress={() => setDemoRsvp('ACCEPTED')}
-                    style={[
-                      styles.rsvpChip,
-                      demoRsvp === 'ACCEPTED' && styles.rsvpChipActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.rsvpChipText,
-                        demoRsvp === 'ACCEPTED' && styles.rsvpChipTextActive,
-                      ]}
-                    >
-                      Accept
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setDemoRsvp('DECLINED')}
-                    style={[
-                      styles.rsvpChip,
-                      demoRsvp === 'DECLINED' && styles.rsvpChipActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.rsvpChipText,
-                        demoRsvp === 'DECLINED' && styles.rsvpChipTextActive,
-                      ]}
-                    >
-                      Decline
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Pressable
-                  onPress={() => setDemoHearted((h) => !h)}
-                  style={styles.likePill}
+              </Pressable>
+              <Pressable
+                onPress={() => setPreviewMode('selfie')}
+                style={[styles.modeBtn, previewMode === 'selfie' && styles.modeBtnActive]}
+              >
+                <ScanFace
+                  size={12}
+                  color={previewMode === 'selfie' ? '#ffffff' : colors.inkSoft}
+                />
+                <Text style={[styles.modeText, previewMode === 'selfie' && styles.modeTextActive]}>
+                  Selfie AI
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setPreviewMode('delivery')}
+                style={[styles.modeBtn, previewMode === 'delivery' && styles.modeBtnActive]}
+              >
+                <ImageIcon
+                  size={12}
+                  color={previewMode === 'delivery' ? '#ffffff' : colors.inkSoft}
+                />
+                <Text
+                  style={[styles.modeText, previewMode === 'delivery' && styles.modeTextActive]}
                 >
-                  <Heart
-                    size={12}
-                    color={demoHearted ? colors.dangerText : colors.muted}
-                    fill={demoHearted ? colors.dangerText : 'transparent'}
-                  />
-                  <Text style={styles.metaText}>{demoHearted ? '9 likes' : '8 likes'}</Text>
-                </Pressable>
-                <Pressable onPress={() => setPreviewMode('selfie')}>
-                  <Text style={styles.switchLink}>Try Selfie Finder →</Text>
-                </Pressable>
-              </View>
+                  Gallery
+                </Text>
+              </Pressable>
             </View>
-          ) : (
-            <View style={{ gap: 10 }}>
-              <View style={styles.demoRow}>
-                {DEMO_GUESTS.map((guest) => {
-                  const active = guest.id === selectedDemo;
-                  return (
-                    <Pressable
-                      key={guest.id}
-                      onPress={() => setSelectedDemo(guest.id)}
-                      style={[
-                        styles.demoPill,
-                        active && { borderColor: guest.accent, backgroundColor: guest.tone },
-                      ]}
-                    >
-                      <Text style={styles.demoName}>{guest.name}</Text>
-                      <Text style={styles.demoRole}>{guest.role}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
 
-              <View style={[ui.well, styles.demoSummary]}>
-                <View style={styles.demoStatRow}>
-                  <Lock size={14} color={colors.accent} />
-                  <Text style={styles.demoSummaryTitle}>
-                    Found {activeGuest.matches} photos for {activeGuest.name}
-                  </Text>
-                </View>
-                <View style={styles.demoChecks}>
-                  <View style={styles.checkItem}>
-                    <Check size={12} color={colors.emeraldText} />
-                    <Text style={styles.checkText}>Only your photos appear — clutter skipped</Text>
+            {previewMode === 'group' && (
+              <View style={[ui.well, styles.demoGroupBox]}>
+                <View style={styles.inviteHeader}>
+                  <View style={styles.invitePill}>
+                    <PartyPopper size={11} color={colors.accent} />
+                    <Text style={styles.invitePillText}>Party Invite in Chat</Text>
                   </View>
-                  <View style={styles.checkItem}>
-                    <Check size={12} color={colors.emeraldText} />
-                    <Text style={styles.checkText}>Save originals to Photos or react in group chat</Text>
+                  <Text style={styles.metaText}>Goa Reunion Crew</Text>
+                </View>
+
+                <Text style={styles.inviteTitle}>Beach Sunset Party</Text>
+                <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Calendar size={12} color={colors.muted} />
+                    <Text style={styles.metaText}>Sat, 6:30 PM</Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <MapPin size={12} color={colors.muted} />
+                    <Text style={styles.metaText}>Vagator Cliffhouse</Text>
+                  </View>
+                </View>
+
+                <View style={styles.rsvpRow}>
+                  <Text style={styles.rsvpText}>
+                    {demoRsvp === 'ACCEPTED'
+                      ? 'Going (4): Rohan, Ananya, Kabir, You'
+                      : 'Going (3): Rohan, Ananya, Kabir'}
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <Pressable
+                      onPress={() => setDemoRsvp('ACCEPTED')}
+                      style={[styles.rsvpChip, demoRsvp === 'ACCEPTED' && styles.rsvpChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.rsvpChipText,
+                          demoRsvp === 'ACCEPTED' && styles.rsvpChipTextActive,
+                        ]}
+                      >
+                        Accept
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => setDemoRsvp('DECLINED')}
+                      style={[styles.rsvpChip, demoRsvp === 'DECLINED' && styles.rsvpChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.rsvpChipText,
+                          demoRsvp === 'DECLINED' && styles.rsvpChipTextActive,
+                        ]}
+                      >
+                        Decline
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}
+                >
+                  <Pressable onPress={() => setDemoHearted((h) => !h)} style={styles.likePill}>
+                    <Heart
+                      size={12}
+                      color={demoHearted ? colors.dangerText : colors.muted}
+                      fill={demoHearted ? colors.dangerText : 'transparent'}
+                    />
+                    <Text style={styles.metaText}>{demoHearted ? '9 likes' : '8 likes'}</Text>
+                  </Pressable>
+                  <Pressable onPress={() => setPreviewMode('selfie')}>
+                    <Text style={styles.switchLink}>Try Selfie AI →</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+
+            {previewMode === 'selfie' && (
+              <View style={{ gap: 10 }}>
+                <View style={styles.demoRow}>
+                  {DEMO_GUESTS.map((guest) => {
+                    const active = guest.id === selectedDemo;
+                    return (
+                      <Pressable
+                        key={guest.id}
+                        onPress={() => setSelectedDemo(guest.id)}
+                        style={[
+                          styles.demoPill,
+                          active && { borderColor: guest.accent, backgroundColor: guest.tone },
+                        ]}
+                      >
+                        <Text style={styles.demoName}>{guest.name}</Text>
+                        <Text style={styles.demoRole}>{guest.role}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <View style={[ui.well, styles.demoSummary]}>
+                  <View style={styles.demoStatRow}>
+                    <Lock size={14} color={colors.accent} />
+                    <Text style={styles.demoSummaryTitle}>
+                      Found {activeGuest.matches} photos for {activeGuest.name}
+                    </Text>
+                  </View>
+                  <View style={styles.demoChecks}>
+                    <View style={styles.checkItem}>
+                      <Check size={12} color={colors.emeraldText} />
+                      <Text style={styles.checkText}>Only your photos appear — clutter skipped</Text>
+                    </View>
+                    <View style={styles.checkItem}>
+                      <Check size={12} color={colors.emeraldText} />
+                      <Text style={styles.checkText}>Save full-res photos directly to Camera Roll</Text>
+                    </View>
                   </View>
                 </View>
               </View>
-            </View>
-          )}
+            )}
+
+            {previewMode === 'delivery' && (
+              <View style={[ui.well, styles.demoGroupBox]}>
+                <Text style={ui.kicker}>Custom Branded Delivery</Text>
+                <Text style={styles.inviteTitle}>Riya &amp; Kabir Reception</Text>
+                <Text style={styles.cardDesc}>
+                  Smart People Albums, pinned venue directions in Google Maps, auto-expiry control,
+                  and WhatsApp / Email photo pack sharing.
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                  <View style={ui.badgeMono}>
+                    <Text style={ui.badgeMonoText}>480 High-Res</Text>
+                  </View>
+                  <View style={ui.badgeMono}>
+                    <Text style={ui.badgeMonoText}>Live Slideshow</Text>
+                  </View>
+                  <View style={ui.badgeMono}>
+                    <Text style={ui.badgeMonoText}>Maps Pinned</Text>
+                  </View>
+                </View>
+              </View>
+            )}
+          </View>
         </View>
 
-        {/* Glance Feature Tiles */}
+        {/* High-Contrast Dark 3-Step Strip */}
+        <View style={styles.darkBand}>
+          <Text style={styles.darkKicker}>HOW IT WORKS</Text>
+          <Text style={styles.darkTitle}>From invite to photo delivery in 3 steps.</Text>
+          <View style={styles.darkSteps}>
+            {[
+              { step: '01', label: 'Start a Group or Event with chat & venue map' },
+              { step: '02', label: 'Invite friends & upload full-res photos together' },
+              { step: '03', label: 'RSVP in chat, match faces via selfie & download' },
+            ].map((s) => (
+              <View key={s.step} style={styles.darkStepRow}>
+                <Text style={styles.darkStepNum}>{s.step}</Text>
+                <Text style={styles.darkStepText}>{s.label}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+
+        {/* Feature Glance Grid */}
         <View style={styles.featureGrid}>
           {[
-            { icon: Users, title: 'One Group Chat', sub: 'Plans & photos together' },
+            { icon: Users, title: 'One Group Chat', sub: 'Plans & albums together' },
             { icon: PartyPopper, title: 'Party RSVPs', sub: 'Reply in one tap' },
             { icon: ScanFace, title: 'Selfie Finder', sub: 'Pull only your shots' },
             { icon: MapPin, title: 'Venue Maps', sub: 'Directions & likes' },
@@ -306,26 +363,32 @@ export default function ExploreScreen() {
 
 const styles = StyleSheet.create({
   heroBlock: {
-    gap: 11,
+    gap: 12,
     paddingTop: 6,
   },
-  kickerPill: {
+  kickerBadge: {
     flexDirection: 'row',
     alignItems: 'center',
+    alignSelf: 'flex-start',
     gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
-  liveDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: colors.accent,
+  kickerText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.inkSoft,
   },
   heroTitle: {
-    fontSize: 27,
+    fontSize: 30,
     fontWeight: '800',
     color: colors.ink,
-    letterSpacing: -0.7,
-    lineHeight: 32,
+    letterSpacing: -0.9,
+    lineHeight: 35,
   },
   heroSub: {
     fontSize: 14,
@@ -335,21 +398,21 @@ const styles = StyleSheet.create({
   heroCtas: {
     flexDirection: 'row',
     gap: 10,
-    paddingTop: 4,
+    paddingTop: 2,
   },
   guestCard: {
-    padding: 16,
-    gap: 12,
+    padding: 15,
+    gap: 10,
   },
   guestHead: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 12,
   },
   qrBadge: {
-    width: 42,
-    height: 42,
-    borderRadius: 11,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.stone50,
@@ -357,10 +420,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cardHeading: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
     color: colors.ink,
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
   },
   cardDesc: {
     fontSize: 12,
@@ -380,14 +443,27 @@ const styles = StyleSheet.create({
     color: colors.dangerText,
     fontSize: 12,
   },
-  previewCard: {
-    padding: 16,
-    gap: 12,
+  showcaseCard: {
+    overflow: 'hidden',
   },
-  previewHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  showcaseChrome: {
+    backgroundColor: colors.stone50,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderSubtle,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  chromeDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: colors.border,
+  },
+  chromeLabel: {
+    fontSize: 11,
+    fontFamily: monoFont,
+    color: colors.muted,
+    marginLeft: 4,
   },
   modeRow: {
     flexDirection: 'row',
@@ -403,7 +479,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
     paddingVertical: 8,
     borderRadius: 7,
   },
@@ -411,7 +487,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ink,
   },
   modeText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
     color: colors.inkSoft,
   },
@@ -546,6 +622,48 @@ const styles = StyleSheet.create({
   checkText: {
     fontSize: 11,
     color: colors.muted,
+  },
+  darkBand: {
+    backgroundColor: '#0a0a0a',
+    borderRadius: 16,
+    padding: 18,
+    gap: 10,
+  },
+  darkKicker: {
+    fontSize: 10,
+    fontFamily: monoFont,
+    letterSpacing: 1.4,
+    color: '#fbbf24',
+  },
+  darkTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#ffffff',
+    letterSpacing: -0.4,
+  },
+  darkSteps: {
+    gap: 8,
+    marginTop: 2,
+  },
+  darkStepRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: 10,
+    padding: 10,
+  },
+  darkStepNum: {
+    fontSize: 11,
+    fontFamily: monoFont,
+    color: '#fbbf24',
+    fontWeight: '700',
+  },
+  darkStepText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#e5e5e5',
+    lineHeight: 17,
   },
   featureGrid: {
     flexDirection: 'row',

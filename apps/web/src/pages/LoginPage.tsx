@@ -48,10 +48,10 @@ export default function LoginPage() {
     <div className="max-w-md mx-auto px-4 py-14 sm:py-20">
       <div className="surface-card p-6 sm:p-8 space-y-6">
         <div className="space-y-1.5 border-b border-neutral-100 pb-5">
-          <span className="section-kicker">Photographer Studio</span>
-          <h1 className="text-2xl font-display font-bold text-neutral-900">Sign in</h1>
+          <span className="section-kicker">Welcome Back</span>
+          <h1 className="text-2xl font-display font-bold text-neutral-900">Sign in to SnapShare</h1>
           <p className="text-xs text-neutral-500 leading-relaxed">
-            Access your occasions, uploads, Smart Albums, and team invitations.
+            Open your private group chats, party RSVPs, event galleries, and Smart Albums.
           </p>
         </div>
 
