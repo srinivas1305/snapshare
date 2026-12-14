@@ -19,95 +19,115 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import ananyaPortraitImg from '@/assets/showcase/ananya-portrait.jpg';
+import avatarAnanyaImg from '@/assets/showcase/avatar-ananya.jpg';
+import avatarKabirImg from '@/assets/showcase/avatar-kabir.jpg';
+import avatarRiyaImg from '@/assets/showcase/avatar-riya.jpg';
+import familyGatheringImg from '@/assets/showcase/family-gathering.jpg';
+import friendsPartyImg from '@/assets/showcase/friends-party.jpg';
+import groomToastImg from '@/assets/showcase/groom-toast.jpg';
+import receptionCandlesImg from '@/assets/showcase/reception-candles.jpg';
+import sangeetDanceImg from '@/assets/showcase/sangeet-dance.jpg';
+import weddingCoupleImg from '@/assets/showcase/wedding-couple.jpg';
 import { useAuth } from '@/contexts/AuthContext';
 
 interface DemoGuest {
   id: 'riya' | 'kabir' | 'ananya';
   name: string;
   role: string;
-  tone: string;
-  accent: string;
+  avatar: string;
 }
 
 interface DemoFrame {
   id: string;
   label: string;
+  image: string;
+  objectPos?: string;
   guests: Array<'riya' | 'kabir' | 'ananya'>;
   confidenceByGuest: Partial<Record<'riya' | 'kabir' | 'ananya', number>>;
-  backdrop: string;
-  subjects: Array<{
-    guest?: 'riya' | 'kabir' | 'ananya';
-    cx: number;
-    cy: number;
-    r: number;
-    tone: string;
-  }>;
 }
 
+const HERO_MOMENTS = [
+  {
+    title: 'Couple Weddings',
+    subtitle: 'Branded galleries & QR selfie search',
+    image: weddingCoupleImg,
+    objectPos: 'object-[center_20%]',
+  },
+  {
+    title: 'Family Gatherings',
+    subtitle: 'Private multi-gen albums everyone keeps',
+    image: familyGatheringImg,
+    objectPos: 'object-[center_20%]',
+  },
+  {
+    title: 'Group Parties',
+    subtitle: 'One shared chat & live RSVP invites',
+    image: friendsPartyImg,
+    objectPos: 'object-[center_25%]',
+  },
+  {
+    title: 'Celebration Moments',
+    subtitle: 'Instant emoji reactions & downloads',
+    image: sangeetDanceImg,
+    objectPos: 'object-[center_25%]',
+  },
+];
+
 const DEMO_GUESTS: DemoGuest[] = [
-  { id: 'riya', name: 'Riya', role: 'Bride', tone: '#fde7dc', accent: '#c2410c' },
-  { id: 'kabir', name: 'Kabir', role: 'Groom', tone: '#e6ece8', accent: '#1f2937' },
-  { id: 'ananya', name: 'Ananya', role: 'Friend', tone: '#ede9fe', accent: '#4c1d95' },
+  { id: 'riya', name: 'Riya', role: 'Bride', avatar: avatarRiyaImg },
+  { id: 'kabir', name: 'Kabir', role: 'Groom', avatar: avatarKabirImg },
+  { id: 'ananya', name: 'Ananya', role: 'Friend', avatar: avatarAnanyaImg },
 ];
 
 const DEMO_FRAMES: DemoFrame[] = [
   {
     id: '01',
-    label: 'Ceremony Entrance',
+    label: 'Family Courtyard',
+    image: familyGatheringImg,
+    objectPos: 'object-[center_20%]',
     guests: ['riya', 'ananya'],
     confidenceByGuest: { riya: 98, ananya: 94 },
-    backdrop: 'from-amber-100/80 via-stone-100 to-orange-100/70',
-    subjects: [
-      { guest: 'riya', cx: 38, cy: 40, r: 16, tone: '#c2410c' },
-      { guest: 'ananya', cx: 66, cy: 44, r: 14, tone: '#4c1d95' },
-    ],
   },
   {
     id: '02',
-    label: 'Stage Portrait',
+    label: 'Mandap Couple',
+    image: weddingCoupleImg,
+    objectPos: 'object-[center_20%]',
     guests: ['riya', 'kabir'],
     confidenceByGuest: { riya: 99, kabir: 97 },
-    backdrop: 'from-stone-200/80 via-amber-50 to-stone-100',
-    subjects: [
-      { guest: 'riya', cx: 36, cy: 38, r: 16, tone: '#c2410c' },
-      { guest: 'kabir', cx: 64, cy: 36, r: 17, tone: '#1f2937' },
-    ],
   },
   {
     id: '03',
     label: 'Groom Toast',
+    image: groomToastImg,
+    objectPos: 'object-[center_18%]',
     guests: ['kabir'],
     confidenceByGuest: { kabir: 96 },
-    backdrop: 'from-slate-200/70 via-stone-100 to-neutral-200/70',
-    subjects: [{ guest: 'kabir', cx: 50, cy: 38, r: 18, tone: '#1f2937' }],
   },
   {
     id: '04',
     label: 'Sangeet Dance',
+    image: sangeetDanceImg,
+    objectPos: 'object-[center_22%]',
     guests: ['riya', 'kabir', 'ananya'],
     confidenceByGuest: { riya: 93, kabir: 95, ananya: 97 },
-    backdrop: 'from-orange-100/80 via-rose-50 to-amber-100/60',
-    subjects: [
-      { guest: 'ananya', cx: 25, cy: 42, r: 13, tone: '#4c1d95' },
-      { guest: 'riya', cx: 50, cy: 38, r: 14, tone: '#c2410c' },
-      { guest: 'kabir', cx: 75, cy: 41, r: 14, tone: '#1f2937' },
-    ],
   },
   {
     id: '05',
     label: 'Table Candlelight',
+    image: receptionCandlesImg,
+    objectPos: 'object-center',
     guests: [],
     confidenceByGuest: {},
-    backdrop: 'from-stone-200 via-stone-100 to-amber-50',
-    subjects: [],
   },
   {
     id: '06',
-    label: 'Evening Candids',
+    label: 'Villa Party Candid',
+    image: ananyaPortraitImg,
+    objectPos: 'object-[center_20%]',
     guests: ['ananya'],
     confidenceByGuest: { ananya: 96 },
-    backdrop: 'from-violet-100/70 via-stone-100 to-slate-100',
-    subjects: [{ guest: 'ananya', cx: 50, cy: 40, r: 17, tone: '#4c1d95' }],
   },
 ];
 
@@ -198,7 +218,7 @@ export default function HomePage() {
     <div className="text-neutral-900">
       {/* Grand Editorial Hero */}
       <section className="relative overflow-hidden bg-[radial-gradient(ellipse_at_top,_rgba(194,65,12,0.09),_transparent_58%)]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-12 sm:pt-16 sm:pb-14">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-12 sm:pt-16 sm:pb-16">
           <div className="text-center max-w-3xl mx-auto space-y-6">
             <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white border border-neutral-200/90 shadow-xs text-xs font-medium text-neutral-700">
               <Sparkles className="w-3.5 h-3.5 text-accent" />
@@ -212,7 +232,7 @@ export default function HomePage() {
 
             <p className="text-base sm:text-lg text-neutral-600 max-w-2xl mx-auto leading-relaxed">
               One private home for group chats, party RSVPs, venue maps, and instant AI selfie photo
-              discovery — built for friend crews and event photographers.
+              discovery — built for friend crews, families, and event photographers.
             </p>
 
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
@@ -268,8 +288,34 @@ export default function HomePage() {
             </form>
           </div>
 
+          {/* Real Photography Strip — Visual Story At A Glance */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mt-10">
+            {HERO_MOMENTS.map((item) => (
+              <div
+                key={item.title}
+                className="group relative aspect-[3/2] rounded-2xl overflow-hidden border border-neutral-200/90 bg-stone-200 shadow-sm"
+              >
+                <img
+                  src={item.image}
+                  alt={item.title}
+                  className={`w-full h-full object-cover ${item.objectPos} group-hover:scale-[1.03] transition-transform duration-300`}
+                  loading="eager"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 p-3 sm:p-3.5 text-white">
+                  <p className="text-xs sm:text-sm font-display font-semibold leading-tight">
+                    {item.title}
+                  </p>
+                  <p className="text-[10px] sm:text-[11px] text-white/80 line-clamp-1 mt-0.5">
+                    {item.subtitle}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+
           {/* Grand Centerpiece Interactive Product Stage */}
-          <div className="max-w-5xl mx-auto mt-10 sm:mt-12">
+          <div className="max-w-5xl mx-auto mt-10">
             <div className="rounded-2xl border border-neutral-200/90 bg-white shadow-[0_20px_50px_-15px_rgba(23,23,23,0.12)] overflow-hidden">
               {/* Showcase Window Chrome + Interactive Mode Switcher */}
               <div className="px-4 sm:px-6 py-3.5 bg-stone-50/90 border-b border-neutral-200/80 flex flex-wrap items-center justify-between gap-3">
@@ -338,33 +384,56 @@ export default function HomePage() {
               <div className="p-5 sm:p-7 bg-white">
                 {previewMode === 'group' && (
                   <div className="grid md:grid-cols-12 gap-6 items-start">
-                    {/* Sidebar Preview */}
+                    {/* Sidebar Preview with Real Group Thumbnails */}
                     <div className="md:col-span-4 space-y-2.5">
                       <p className="section-kicker px-1">Your Private Groups</p>
-                      <div className="rounded-xl border border-neutral-900 bg-stone-50/70 p-3.5 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-neutral-900">
-                            Goa Reunion Crew
-                          </span>
-                          <span className="w-2 h-2 rounded-full bg-accent" />
+                      <div className="rounded-xl border border-neutral-900 bg-stone-50/70 p-3 flex items-center gap-3">
+                        <img
+                          src={friendsPartyImg}
+                          alt="Goa Reunion Crew"
+                          className="w-10 h-10 rounded-lg object-cover shrink-0 border border-black/10"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-semibold text-neutral-900 truncate">
+                              Goa Reunion Crew
+                            </span>
+                            <span className="w-2 h-2 rounded-full bg-accent shrink-0" />
+                          </div>
+                          <p className="text-[11px] text-neutral-500">6 members · 1 shared chat</p>
                         </div>
-                        <p className="text-[11px] text-neutral-500">6 members · 1 shared chat</p>
                       </div>
-                      <div className="rounded-xl border border-neutral-200/80 bg-white p-3.5 space-y-1 opacity-75">
-                        <span className="text-xs font-medium text-neutral-800">
-                          Kapoor Family Events
-                        </span>
-                        <p className="text-[11px] text-neutral-500">14 members · 3 occasions</p>
+
+                      <div className="rounded-xl border border-neutral-200/80 bg-white p-3 flex items-center gap-3 opacity-85">
+                        <img
+                          src={familyGatheringImg}
+                          alt="Kapoor Family Events"
+                          className="w-10 h-10 rounded-lg object-cover shrink-0 border border-black/10"
+                        />
+                        <div className="min-w-0">
+                          <span className="text-xs font-medium text-neutral-800 block truncate">
+                            Kapoor Family Events
+                          </span>
+                          <p className="text-[11px] text-neutral-500">14 members · 3 occasions</p>
+                        </div>
                       </div>
-                      <div className="rounded-xl border border-neutral-200/80 bg-white p-3.5 space-y-1 opacity-75">
-                        <span className="text-xs font-medium text-neutral-800">
-                          Campus Fest 2026
-                        </span>
-                        <p className="text-[11px] text-neutral-500">28 members · 2 occasions</p>
+
+                      <div className="rounded-xl border border-neutral-200/80 bg-white p-3 flex items-center gap-3 opacity-85">
+                        <img
+                          src={weddingCoupleImg}
+                          alt="Riya & Kabir Wedding"
+                          className="w-10 h-10 rounded-lg object-cover shrink-0 border border-black/10"
+                        />
+                        <div className="min-w-0">
+                          <span className="text-xs font-medium text-neutral-800 block truncate">
+                            Riya &amp; Kabir Wedding
+                          </span>
+                          <p className="text-[11px] text-neutral-500">42 members · 4 occasions</p>
+                        </div>
                       </div>
                     </div>
 
-                    {/* Unified Chat + Live Party Invite Card */}
+                    {/* Unified Chat + Live Party Invite Card with Real Party Photo */}
                     <div className="md:col-span-8 space-y-3.5">
                       <div className="flex items-center justify-between border-b border-neutral-100 pb-2.5">
                         <div>
@@ -382,110 +451,116 @@ export default function HomePage() {
                       </div>
 
                       <div className="flex items-start gap-2.5">
-                        <span className="w-7 h-7 rounded-full bg-amber-100 text-amber-900 text-[11px] font-semibold flex items-center justify-center shrink-0">
-                          AV
-                        </span>
+                        <img
+                          src={avatarAnanyaImg}
+                          alt="Ananya"
+                          className="w-7 h-7 rounded-full object-cover shrink-0 border border-black/10"
+                        />
                         <div className="rounded-2xl rounded-tl-sm bg-stone-100 border border-neutral-200/60 px-3.5 py-2 text-xs text-neutral-800">
                           Just created our Saturday plan below — tap Accept so we lock the table!
                         </div>
                       </div>
 
                       <div
-                        className="rounded-2xl border border-neutral-200 bg-gradient-to-br from-amber-50/50 via-white to-stone-50 p-4 sm:p-5 space-y-3"
+                        className="rounded-2xl border border-neutral-200 bg-gradient-to-br from-amber-50/50 via-white to-stone-50 overflow-hidden"
                         style={{ borderTop: '3px solid #c2410c' }}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-accent/10 text-accent border border-accent/20 text-[11px] font-medium">
-                            <PartyPopper className="w-3 h-3" />
-                            Party Invite
-                          </span>
-                          <span className="text-[11px] font-mono text-neutral-400">
-                            Auto-posted in chat
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <h2 className="text-base font-display font-semibold text-neutral-900">
+                        <div className="relative h-36 sm:h-40 w-full overflow-hidden">
+                          <img
+                            src={friendsPartyImg}
+                            alt="Friends celebrating at sunset beach villa dinner party"
+                            className="w-full h-full object-cover object-[center_35%]"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+                          <div className="absolute top-3 left-3">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/90 text-accent text-[11px] font-medium shadow-xs">
+                              <PartyPopper className="w-3 h-3" />
+                              Party Invite
+                            </span>
+                          </div>
+                          <div className="absolute bottom-3 left-4 right-4 text-white">
+                            <h2 className="text-base sm:text-lg font-display font-semibold leading-tight">
                               Beach Sunset Party
                             </h2>
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-600 mt-1">
-                              <span className="inline-flex items-center gap-1.5">
-                                <Calendar className="w-3.5 h-3.5 text-neutral-400" />
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/90 mt-0.5">
+                              <span className="inline-flex items-center gap-1">
+                                <Calendar className="w-3.5 h-3.5" />
                                 Sat, 6:30 PM
                               </span>
-                              <span className="inline-flex items-center gap-1.5">
-                                <MapPin className="w-3.5 h-3.5 text-neutral-400" />
-                                Vagator Cliffhouse · Google Maps pinned
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin className="w-3.5 h-3.5" />
+                                Vagator Cliffhouse
                               </span>
                             </div>
                           </div>
                         </div>
 
-                        <div className="rounded-xl border border-neutral-200/80 bg-stone-50/80 p-3 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 text-xs">
-                            <span
-                              className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${
-                                demoRsvp === 'ACCEPTED'
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                  : 'bg-stone-100 text-neutral-600 border-neutral-200'
-                              }`}
-                            >
-                              {demoRsvp === 'ACCEPTED' ? 'Going' : 'Declined'}
-                            </span>
-                            <span className="text-neutral-700 font-medium tabular-nums">
-                              {goingNames.length} attending: {goingNames.join(', ')}
-                            </span>
+                        <div className="p-4 space-y-3">
+                          <div className="rounded-xl border border-neutral-200/80 bg-stone-50/80 p-3 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs">
+                              <span
+                                className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${
+                                  demoRsvp === 'ACCEPTED'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-stone-100 text-neutral-600 border-neutral-200'
+                                }`}
+                              >
+                                {demoRsvp === 'ACCEPTED' ? 'Going' : 'Declined'}
+                              </span>
+                              <span className="text-neutral-700 font-medium tabular-nums">
+                                {goingNames.length} attending: {goingNames.join(', ')}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setDemoRsvp('ACCEPTED')}
+                                className={`text-xs px-3 py-1 rounded-lg border transition-colors ${
+                                  demoRsvp === 'ACCEPTED'
+                                    ? 'bg-neutral-900 text-white border-neutral-900 font-medium'
+                                    : 'bg-white text-neutral-700 border-neutral-200 hover:border-neutral-300'
+                                }`}
+                              >
+                                Accept
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDemoRsvp('DECLINED')}
+                                className={`text-xs px-3 py-1 rounded-lg border transition-colors ${
+                                  demoRsvp === 'DECLINED'
+                                    ? 'bg-neutral-900 text-white border-neutral-900 font-medium'
+                                    : 'bg-white text-neutral-700 border-neutral-200 hover:border-neutral-300'
+                                }`}
+                              >
+                                Decline
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1.5">
+
+                          <div className="flex items-center justify-between gap-2 text-xs">
                             <button
                               type="button"
-                              onClick={() => setDemoRsvp('ACCEPTED')}
-                              className={`text-xs px-3 py-1 rounded-lg border transition-colors ${
-                                demoRsvp === 'ACCEPTED'
-                                  ? 'bg-neutral-900 text-white border-neutral-900 font-medium'
-                                  : 'bg-white text-neutral-700 border-neutral-200 hover:border-neutral-300'
+                              onClick={() => setDemoHearted((h) => !h)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border transition-colors ${
+                                demoHearted
+                                  ? 'bg-rose-50 border-rose-200 text-rose-700 font-medium'
+                                  : 'bg-white border-neutral-200 text-neutral-600'
                               }`}
                             >
-                              Accept
+                              <Heart className={`w-3.5 h-3.5 ${demoHearted ? 'fill-current' : ''}`} />
+                              {demoHearted ? 9 : 8} likes
                             </button>
+
                             <button
                               type="button"
-                              onClick={() => setDemoRsvp('DECLINED')}
-                              className={`text-xs px-3 py-1 rounded-lg border transition-colors ${
-                                demoRsvp === 'DECLINED'
-                                  ? 'bg-neutral-900 text-white border-neutral-900 font-medium'
-                                  : 'bg-white text-neutral-700 border-neutral-200 hover:border-neutral-300'
-                              }`}
+                              onClick={() => setPreviewMode('selfie')}
+                              className="inline-flex items-center gap-1.5 font-medium text-neutral-800 hover:text-accent transition-colors"
                             >
-                              Decline
+                              <ScanFace className="w-3.5 h-3.5 text-accent" />
+                              Next: Try Selfie Finder
+                              <ArrowRight className="w-3.5 h-3.5" />
                             </button>
                           </div>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
-                          <button
-                            type="button"
-                            onClick={() => setDemoHearted((h) => !h)}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border transition-colors ${
-                              demoHearted
-                                ? 'bg-rose-50 border-rose-200 text-rose-700 font-medium'
-                                : 'bg-white border-neutral-200 text-neutral-600'
-                            }`}
-                          >
-                            <Heart className={`w-3.5 h-3.5 ${demoHearted ? 'fill-current' : ''}`} />
-                            {demoHearted ? 9 : 8} likes
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setPreviewMode('selfie')}
-                            className="inline-flex items-center gap-1.5 font-medium text-neutral-800 hover:text-accent transition-colors"
-                          >
-                            <ScanFace className="w-3.5 h-3.5 text-accent" />
-                            Next: Try Selfie Finder
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
                         </div>
                       </div>
                     </div>
@@ -532,18 +607,12 @@ export default function HomePage() {
                             }`}
                           >
                             <div className="flex items-center gap-3">
-                              <div
-                                className="relative w-11 h-11 rounded-full flex items-center justify-center shrink-0 overflow-hidden border border-black/10"
-                                style={{ backgroundColor: guest.tone }}
-                              >
-                                <svg viewBox="0 0 40 40" className="w-full h-full" aria-hidden="true">
-                                  <circle cx="20" cy="15" r="7" fill={guest.accent} opacity="0.88" />
-                                  <path
-                                    d="M7 38c2-8 24-8 26 0"
-                                    fill={guest.accent}
-                                    opacity="0.72"
-                                  />
-                                </svg>
+                              <div className="relative w-11 h-11 rounded-full shrink-0 overflow-hidden border border-black/15">
+                                <img
+                                  src={guest.avatar}
+                                  alt={guest.name}
+                                  className="w-full h-full object-cover"
+                                />
                                 {active && scanning && (
                                   <span className="absolute inset-x-0 h-0.5 bg-accent animate-scan-sweep" />
                                 )}
@@ -568,7 +637,7 @@ export default function HomePage() {
                       })}
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                       {DEMO_FRAMES.map((frame) => {
                         const isMatch =
                           selectedGuest === null || frame.guests.includes(selectedGuest);
@@ -581,67 +650,26 @@ export default function HomePage() {
                             key={frame.id}
                             className={`relative aspect-[4/3] rounded-xl overflow-hidden border transition-all duration-300 ${
                               isMatch
-                                ? 'opacity-100 scale-100 border-neutral-200'
+                                ? 'opacity-100 scale-100 border-neutral-300 shadow-xs'
                                 : 'opacity-25 scale-[0.97] border-neutral-100 grayscale'
                             }`}
                           >
-                            <div
-                              className={`w-full h-full bg-gradient-to-br ${frame.backdrop} relative`}
-                            >
-                              <svg viewBox="0 0 100 75" className="w-full h-full" aria-hidden="true">
-                                {frame.subjects.length === 0 ? (
-                                  <g opacity="0.45">
-                                    <rect x="34" y="34" width="32" height="22" rx="3" fill="#78716c" />
-                                    <circle cx="44" cy="42" r="3" fill="#fafaf9" />
-                                    <path d="M37 53l10-8 7 5 6-4 4 7H37z" fill="#fafaf9" />
-                                  </g>
-                                ) : (
-                                  frame.subjects.map((sub, idx) => {
-                                    const focused = selectedGuest && sub.guest === selectedGuest;
-                                    return (
-                                      <g key={idx}>
-                                        <circle
-                                          cx={sub.cx}
-                                          cy={sub.cy}
-                                          r={sub.r}
-                                          fill={sub.tone}
-                                          opacity={focused ? 0.92 : 0.45}
-                                        />
-                                        <path
-                                          d={`M${sub.cx - sub.r * 1.35} 75c3-${sub.r * 1.2} ${
-                                            sub.r * 2.4
-                                          }-${sub.r * 1.2} ${sub.r * 2.7} 0`}
-                                          fill={sub.tone}
-                                          opacity={focused ? 0.8 : 0.35}
-                                        />
-                                        {focused && (
-                                          <rect
-                                            x={sub.cx - sub.r - 3}
-                                            y={sub.cy - sub.r - 3}
-                                            width={(sub.r + 3) * 2}
-                                            height={(sub.r + 3) * 2}
-                                            rx="3"
-                                            fill="none"
-                                            stroke="#ffffff"
-                                            strokeWidth="2"
-                                          />
-                                        )}
-                                      </g>
-                                    );
-                                  })
-                                )}
-                              </svg>
+                            <img
+                              src={frame.image}
+                              alt={frame.label}
+                              className={`w-full h-full object-cover ${frame.objectPos ?? 'object-center'}`}
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
 
-                              <span className="absolute top-1.5 left-1.5 text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/85 text-neutral-700">
-                                {frame.id}
+                            <span className="absolute top-2 left-2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/90 text-neutral-800 shadow-xs">
+                              {frame.id} · {frame.label}
+                            </span>
+
+                            {pct !== undefined && (
+                              <span className="absolute bottom-2 right-2 text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-neutral-950/90 text-white border border-white/15">
+                                {pct}% match
                               </span>
-
-                              {pct !== undefined && (
-                                <span className="absolute bottom-1.5 right-1.5 text-[9px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-neutral-900 text-white">
-                                  {pct}% match
-                                </span>
-                              )}
-                            </div>
+                            )}
                           </div>
                         );
                       })}
@@ -683,34 +711,64 @@ export default function HomePage() {
                       </div>
 
                       <div className="flex flex-wrap gap-2">
-                        {['All Guests (480)', 'Riya · Bride (84)', 'Kabir · Groom (79)', 'Family Group (112)'].map(
-                          (pill, idx) => (
-                            <span
-                              key={pill}
-                              className={`px-3 py-1 rounded-full text-xs border ${
-                                idx === 0
-                                  ? 'bg-neutral-900 text-white border-neutral-900 font-medium'
-                                  : 'bg-white text-neutral-700 border-neutral-200'
-                              }`}
-                            >
-                              {pill}
-                            </span>
-                          )
-                        )}
+                        {[
+                          'All Guests (480)',
+                          'Riya · Bride (84)',
+                          'Kabir · Groom (79)',
+                          'Family Group (112)',
+                        ].map((pill, idx) => (
+                          <span
+                            key={pill}
+                            className={`px-3 py-1 rounded-full text-xs border ${
+                              idx === 0
+                                ? 'bg-neutral-900 text-white border-neutral-900 font-medium'
+                                : 'bg-white text-neutral-700 border-neutral-200'
+                            }`}
+                          >
+                            {pill}
+                          </span>
+                        ))}
                       </div>
 
                       <div className="grid grid-cols-3 gap-2.5 pt-1">
-                        {DEMO_FRAMES.slice(0, 3).map((f) => (
+                        {[
+                          {
+                            id: 'd1',
+                            label: 'Couple Mandap',
+                            img: weddingCoupleImg,
+                            likes: 28,
+                          },
+                          {
+                            id: 'd2',
+                            label: 'Family Group',
+                            img: familyGatheringImg,
+                            likes: 19,
+                          },
+                          {
+                            id: 'd3',
+                            label: 'Candlelight',
+                            img: receptionCandlesImg,
+                            likes: 14,
+                          },
+                        ].map((tile) => (
                           <div
-                            key={f.id}
-                            className={`aspect-[4/3] rounded-lg bg-gradient-to-br ${f.backdrop} border border-neutral-200/80 p-2 flex items-end justify-between`}
+                            key={tile.id}
+                            className="relative aspect-[4/3] rounded-lg overflow-hidden border border-neutral-200/90"
                           >
-                            <span className="text-[10px] font-medium text-neutral-700 bg-white/85 px-1.5 py-0.5 rounded">
-                              {f.label}
-                            </span>
-                            <span className="text-[10px] text-rose-600 bg-white/90 px-1.5 py-0.5 rounded inline-flex items-center gap-0.5">
-                              <Heart className="w-2.5 h-2.5 fill-current" /> 14
-                            </span>
+                            <img
+                              src={tile.img}
+                              alt={tile.label}
+                              className="w-full h-full object-cover object-[center_22%]"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent" />
+                            <div className="absolute inset-x-1.5 bottom-1.5 flex items-center justify-between gap-1">
+                              <span className="text-[10px] font-medium text-white truncate">
+                                {tile.label}
+                              </span>
+                              <span className="text-[10px] text-rose-600 bg-white/95 px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 shrink-0">
+                                <Heart className="w-2.5 h-2.5 fill-current" /> {tile.likes}
+                              </span>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -723,8 +781,8 @@ export default function HomePage() {
                           Pinned Venue Directions
                         </div>
                         <p className="text-xs text-neutral-500">
-                          Guests tap once from the gallery or invite card to open Google Maps to your
-                          banquet hall or party villa.
+                          Guests tap once from the gallery or invite card to open Google Maps to
+                          your banquet hall or party villa.
                         </p>
                       </div>
 
@@ -734,8 +792,8 @@ export default function HomePage() {
                           Live Venue Slideshow &amp; ZIP Packs
                         </div>
                         <p className="text-xs text-neutral-500">
-                          Run real-time venue screen slideshows, expire links automatically, and deliver
-                          selected originals via WhatsApp or Email.
+                          Run real-time venue screen slideshows, expire links automatically, and
+                          deliver selected originals via WhatsApp or Email.
                         </p>
                       </div>
                     </div>
@@ -801,61 +859,89 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Two Audiences Showcase */}
+      {/* Two Audiences Visual Bento Showcase */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16">
         <div className="grid md:grid-cols-2 gap-6">
-          <div className="surface-card p-6 sm:p-8 space-y-5">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 text-accent flex items-center justify-center">
-                <Users className="w-4 h-4" />
-              </div>
-              <div>
-                <p className="section-kicker">For Friends &amp; Family</p>
-                <h2 className="text-xl font-display font-bold text-neutral-900">
-                  Private Groups &amp; Party Planning
-                </h2>
-              </div>
+          <div className="surface-card overflow-hidden">
+            <div className="grid grid-cols-2 gap-1 h-44 bg-stone-100">
+              <img
+                src={familyGatheringImg}
+                alt="Multi-generational family gathering"
+                className="w-full h-full object-cover object-[center_20%]"
+              />
+              <img
+                src={friendsPartyImg}
+                alt="Friends villa sunset party"
+                className="w-full h-full object-cover object-[center_30%]"
+              />
             </div>
-            <ul className="space-y-2.5 text-sm text-neutral-600">
-              {[
-                'One unified group chat for plans, photos, and updates',
-                'Interactive party invite cards with Accept / Decline + note',
-                'Live attending guest roster & pinned venue Google Maps links',
-                'Mute notifications anytime with emoji likes & host alerts',
-              ].map((line) => (
-                <li key={line} className="flex items-start gap-2.5">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="p-6 sm:p-7 space-y-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 text-accent flex items-center justify-center">
+                  <Users className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="section-kicker">For Friends &amp; Family</p>
+                  <h2 className="text-xl font-display font-bold text-neutral-900">
+                    Private Groups &amp; Party Planning
+                  </h2>
+                </div>
+              </div>
+              <ul className="space-y-2.5 text-sm text-neutral-600">
+                {[
+                  'One unified group chat for plans, photos, and updates',
+                  'Interactive party invite cards with Accept / Decline + note',
+                  'Live attending guest roster & pinned venue Google Maps links',
+                  'Mute notifications anytime with emoji likes & host alerts',
+                ].map((line) => (
+                  <li key={line} className="flex items-start gap-2.5">
+                    <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
 
-          <div className="surface-card p-6 sm:p-8 space-y-5">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-stone-100 border border-neutral-200 text-neutral-900 flex items-center justify-center">
-                <ShieldCheck className="w-4 h-4" />
-              </div>
-              <div>
-                <p className="section-kicker">For Photographers &amp; Hosts</p>
-                <h2 className="text-xl font-display font-bold text-neutral-900">
-                  Studio-Grade Event Delivery
-                </h2>
-              </div>
+          <div className="surface-card overflow-hidden">
+            <div className="grid grid-cols-2 gap-1 h-44 bg-stone-100">
+              <img
+                src={weddingCoupleImg}
+                alt="Couple wedding portrait"
+                className="w-full h-full object-cover object-[center_20%]"
+              />
+              <img
+                src={sangeetDanceImg}
+                alt="Wedding sangeet dance celebration"
+                className="w-full h-full object-cover object-[center_20%]"
+              />
             </div>
-            <ul className="space-y-2.5 text-sm text-neutral-600">
-              {[
-                'Instant AI face matching from a single guest selfie — no app install',
-                'Smart People Albums, Live Venue Slideshow & custom brand colors/logos',
-                'Direct cloud uploads for full-resolution photos & ZIP packs',
-                'Automatic gallery expiry timer, analytics & studio team collaborators',
-              ].map((line) => (
-                <li key={line} className="flex items-start gap-2.5">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="p-6 sm:p-7 space-y-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-stone-100 border border-neutral-200 text-neutral-900 flex items-center justify-center">
+                  <ShieldCheck className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="section-kicker">For Photographers &amp; Hosts</p>
+                  <h2 className="text-xl font-display font-bold text-neutral-900">
+                    Studio-Grade Event Delivery
+                  </h2>
+                </div>
+              </div>
+              <ul className="space-y-2.5 text-sm text-neutral-600">
+                {[
+                  'Instant AI face matching from a single guest selfie — no app install',
+                  'Smart People Albums, Live Venue Slideshow & custom brand colors/logos',
+                  'Direct cloud uploads for full-resolution photos & ZIP packs',
+                  'Automatic gallery expiry timer, analytics & studio team collaborators',
+                ].map((line) => (
+                  <li key={line} className="flex items-start gap-2.5">
+                    <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </div>
       </section>
@@ -900,7 +986,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Grand Closing CTA & Clean Footer */}
+      {/* Grand Closing CTA */}
       <section className="bg-stone-100/80 border-t border-neutral-200/80 py-12">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="space-y-1 text-center sm:text-left">

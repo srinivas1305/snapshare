@@ -16,17 +16,61 @@ import {
   Users,
 } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import BrandHeader from '@/components/BrandHeader';
 import { useAuth } from '@/contexts/AuthContext';
 import { destinationToHref, parseSnapShareInput } from '@/lib/deepLinks';
 import { colors, monoFont, ui } from '@/theme';
 
+const weddingCoupleImg = require('../../assets/showcase/wedding-couple.jpg');
+const familyGatheringImg = require('../../assets/showcase/family-gathering.jpg');
+const friendsPartyImg = require('../../assets/showcase/friends-party.jpg');
+const sangeetDanceImg = require('../../assets/showcase/sangeet-dance.jpg');
+const groomToastImg = require('../../assets/showcase/groom-toast.jpg');
+const receptionCandlesImg = require('../../assets/showcase/reception-candles.jpg');
+const avatarRiyaImg = require('../../assets/showcase/avatar-riya.jpg');
+const avatarKabirImg = require('../../assets/showcase/avatar-kabir.jpg');
+const avatarAnanyaImg = require('../../assets/showcase/avatar-ananya.jpg');
+
+const HERO_MOMENTS = [
+  { title: 'Couple Weddings', sub: 'QR & selfie albums', source: weddingCoupleImg },
+  { title: 'Family Gatherings', sub: 'Shared family memories', source: familyGatheringImg },
+  { title: 'Group Parties', sub: 'Chat & live RSVPs', source: friendsPartyImg },
+  { title: 'Celebration Moments', sub: 'Instant likes & saves', source: sangeetDanceImg },
+] as const;
+
 const DEMO_GUESTS = [
-  { id: 'riya', name: 'Riya', role: 'Bride', matches: 3, tone: '#fde7dc', accent: '#c2410c' },
-  { id: 'kabir', name: 'Kabir', role: 'Groom', matches: 2, tone: '#e6ece8', accent: '#1f2937' },
-  { id: 'ananya', name: 'Ananya', role: 'Friend', matches: 3, tone: '#ede9fe', accent: '#4c1d95' },
+  {
+    id: 'riya',
+    name: 'Riya',
+    role: 'Bride',
+    matches: 3,
+    avatar: avatarRiyaImg,
+    preview: [weddingCoupleImg, sangeetDanceImg, familyGatheringImg],
+    tone: '#fde7dc',
+    accent: '#c2410c',
+  },
+  {
+    id: 'kabir',
+    name: 'Kabir',
+    role: 'Groom',
+    matches: 3,
+    avatar: avatarKabirImg,
+    preview: [weddingCoupleImg, groomToastImg, sangeetDanceImg],
+    tone: '#e6ece8',
+    accent: '#1f2937',
+  },
+  {
+    id: 'ananya',
+    name: 'Ananya',
+    role: 'Friend',
+    matches: 3,
+    avatar: avatarAnanyaImg,
+    preview: [friendsPartyImg, sangeetDanceImg, familyGatheringImg],
+    tone: '#ede9fe',
+    accent: '#4c1d95',
+  },
 ] as const;
 
 export default function ExploreScreen() {
@@ -89,6 +133,23 @@ export default function ExploreScreen() {
             </Pressable>
           </View>
         </View>
+
+        {/* Visual Moments Photo Strip */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.momentsStrip}
+        >
+          {HERO_MOMENTS.map((item) => (
+            <View key={item.title} style={styles.momentCard}>
+              <Image source={item.source} style={styles.momentImg} resizeMode="cover" />
+              <View style={styles.momentOverlay}>
+                <Text style={styles.momentTitle}>{item.title}</Text>
+                <Text style={styles.momentSub}>{item.sub}</Text>
+              </View>
+            </View>
+          ))}
+        </ScrollView>
 
         {/* Spotlight Quick-Open Bar */}
         <View style={[ui.card, styles.guestCard]}>
@@ -178,81 +239,84 @@ export default function ExploreScreen() {
             </View>
 
             {previewMode === 'group' && (
-              <View style={[ui.well, styles.demoGroupBox]}>
-                <View style={styles.inviteHeader}>
-                  <View style={styles.invitePill}>
-                    <PartyPopper size={11} color={colors.accent} />
-                    <Text style={styles.invitePillText}>Party Invite in Chat</Text>
+              <View style={[ui.well, { overflow: 'hidden' }]}>
+                <Image source={friendsPartyImg} style={styles.partyBanner} resizeMode="cover" />
+                <View style={{ padding: 14, gap: 8 }}>
+                  <View style={styles.inviteHeader}>
+                    <View style={styles.invitePill}>
+                      <PartyPopper size={11} color={colors.accent} />
+                      <Text style={styles.invitePillText}>Party Invite in Chat</Text>
+                    </View>
+                    <Text style={styles.metaText}>Goa Reunion Crew</Text>
                   </View>
-                  <Text style={styles.metaText}>Goa Reunion Crew</Text>
-                </View>
 
-                <Text style={styles.inviteTitle}>Beach Sunset Party</Text>
-                <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                    <Calendar size={12} color={colors.muted} />
-                    <Text style={styles.metaText}>Sat, 6:30 PM</Text>
+                  <Text style={styles.inviteTitle}>Beach Sunset Party</Text>
+                  <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <Calendar size={12} color={colors.muted} />
+                      <Text style={styles.metaText}>Sat, 6:30 PM</Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <MapPin size={12} color={colors.muted} />
+                      <Text style={styles.metaText}>Vagator Cliffhouse</Text>
+                    </View>
                   </View>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                    <MapPin size={12} color={colors.muted} />
-                    <Text style={styles.metaText}>Vagator Cliffhouse</Text>
-                  </View>
-                </View>
 
-                <View style={styles.rsvpRow}>
-                  <Text style={styles.rsvpText}>
-                    {demoRsvp === 'ACCEPTED'
-                      ? 'Going (4): Rohan, Ananya, Kabir, You'
-                      : 'Going (3): Rohan, Ananya, Kabir'}
-                  </Text>
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
-                    <Pressable
-                      onPress={() => setDemoRsvp('ACCEPTED')}
-                      style={[styles.rsvpChip, demoRsvp === 'ACCEPTED' && styles.rsvpChipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.rsvpChipText,
-                          demoRsvp === 'ACCEPTED' && styles.rsvpChipTextActive,
-                        ]}
+                  <View style={styles.rsvpRow}>
+                    <Text style={styles.rsvpText}>
+                      {demoRsvp === 'ACCEPTED'
+                        ? 'Going (4): Rohan, Ananya, Kabir, You'
+                        : 'Going (3): Rohan, Ananya, Kabir'}
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <Pressable
+                        onPress={() => setDemoRsvp('ACCEPTED')}
+                        style={[styles.rsvpChip, demoRsvp === 'ACCEPTED' && styles.rsvpChipActive]}
                       >
-                        Accept
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => setDemoRsvp('DECLINED')}
-                      style={[styles.rsvpChip, demoRsvp === 'DECLINED' && styles.rsvpChipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.rsvpChipText,
-                          demoRsvp === 'DECLINED' && styles.rsvpChipTextActive,
-                        ]}
+                        <Text
+                          style={[
+                            styles.rsvpChipText,
+                            demoRsvp === 'ACCEPTED' && styles.rsvpChipTextActive,
+                          ]}
+                        >
+                          Accept
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setDemoRsvp('DECLINED')}
+                        style={[styles.rsvpChip, demoRsvp === 'DECLINED' && styles.rsvpChipActive]}
                       >
-                        Decline
-                      </Text>
+                        <Text
+                          style={[
+                            styles.rsvpChipText,
+                            demoRsvp === 'DECLINED' && styles.rsvpChipTextActive,
+                          ]}
+                        >
+                          Decline
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Pressable onPress={() => setDemoHearted((h) => !h)} style={styles.likePill}>
+                      <Heart
+                        size={12}
+                        color={demoHearted ? colors.dangerText : colors.muted}
+                        fill={demoHearted ? colors.dangerText : 'transparent'}
+                      />
+                      <Text style={styles.metaText}>{demoHearted ? '9 likes' : '8 likes'}</Text>
+                    </Pressable>
+                    <Pressable onPress={() => setPreviewMode('selfie')}>
+                      <Text style={styles.switchLink}>Try Selfie AI →</Text>
                     </Pressable>
                   </View>
-                </View>
-
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
-                >
-                  <Pressable onPress={() => setDemoHearted((h) => !h)} style={styles.likePill}>
-                    <Heart
-                      size={12}
-                      color={demoHearted ? colors.dangerText : colors.muted}
-                      fill={demoHearted ? colors.dangerText : 'transparent'}
-                    />
-                    <Text style={styles.metaText}>{demoHearted ? '9 likes' : '8 likes'}</Text>
-                  </Pressable>
-                  <Pressable onPress={() => setPreviewMode('selfie')}>
-                    <Text style={styles.switchLink}>Try Selfie AI →</Text>
-                  </Pressable>
                 </View>
               </View>
             )}
@@ -271,6 +335,7 @@ export default function ExploreScreen() {
                           active && { borderColor: guest.accent, backgroundColor: guest.tone },
                         ]}
                       >
+                        <Image source={guest.avatar} style={styles.demoAvatar} />
                         <Text style={styles.demoName}>{guest.name}</Text>
                         <Text style={styles.demoRole}>{guest.role}</Text>
                       </Pressable>
@@ -278,11 +343,22 @@ export default function ExploreScreen() {
                   })}
                 </View>
 
+                <View style={styles.matchedRow}>
+                  {activeGuest.preview.map((src, idx) => (
+                    <Image
+                      key={idx}
+                      source={src}
+                      style={styles.matchedThumb}
+                      resizeMode="cover"
+                    />
+                  ))}
+                </View>
+
                 <View style={[ui.well, styles.demoSummary]}>
                   <View style={styles.demoStatRow}>
                     <Lock size={14} color={colors.accent} />
                     <Text style={styles.demoSummaryTitle}>
-                      Found {activeGuest.matches} photos for {activeGuest.name}
+                      Unlocked {activeGuest.matches} matched photos for {activeGuest.name}
                     </Text>
                   </View>
                   <View style={styles.demoChecks}>
@@ -303,6 +379,11 @@ export default function ExploreScreen() {
               <View style={[ui.well, styles.demoGroupBox]}>
                 <Text style={ui.kicker}>Custom Branded Delivery</Text>
                 <Text style={styles.inviteTitle}>Riya &amp; Kabir Reception</Text>
+                <View style={styles.matchedRow}>
+                  <Image source={weddingCoupleImg} style={styles.matchedThumb} resizeMode="cover" />
+                  <Image source={familyGatheringImg} style={styles.matchedThumb} resizeMode="cover" />
+                  <Image source={receptionCandlesImg} style={styles.matchedThumb} resizeMode="cover" />
+                </View>
                 <Text style={styles.cardDesc}>
                   Smart People Albums, pinned venue directions in Google Maps, auto-expiry control,
                   and WhatsApp / Email photo pack sharing.
@@ -400,6 +481,41 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingTop: 2,
   },
+  momentsStrip: {
+    gap: 10,
+    paddingVertical: 2,
+  },
+  momentCard: {
+    width: 196,
+    height: 132,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.well,
+  },
+  momentImg: {
+    width: '100%',
+    height: '100%',
+  },
+  momentOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(10, 10, 10, 0.58)',
+  },
+  momentTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  momentSub: {
+    fontSize: 10,
+    color: '#e5e5e5',
+  },
   guestCard: {
     padding: 15,
     gap: 10,
@@ -494,6 +610,11 @@ const styles = StyleSheet.create({
   modeTextActive: {
     color: '#ffffff',
   },
+  partyBanner: {
+    width: '100%',
+    height: 128,
+    backgroundColor: colors.well,
+  },
   demoGroupBox: {
     padding: 14,
     gap: 8,
@@ -585,17 +706,34 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 10,
-    padding: 10,
+    padding: 8,
+    alignItems: 'center',
     backgroundColor: colors.stone50,
+    gap: 3,
+  },
+  demoAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
   },
   demoName: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     color: colors.ink,
   },
   demoRole: {
-    fontSize: 11,
+    fontSize: 10,
     color: colors.muted,
+  },
+  matchedRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  matchedThumb: {
+    flex: 1,
+    height: 74,
+    borderRadius: 9,
+    backgroundColor: colors.well,
   },
   demoSummary: {
     padding: 12,
