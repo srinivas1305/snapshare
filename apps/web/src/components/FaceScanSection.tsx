@@ -25,7 +25,7 @@ import {
   projectFaceBoxToObjectCover,
 } from '@/components/FaceReticleBox';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
-import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
+import { api, resolveDisplayMediaUrl, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
 
 interface FaceScanSectionProps {
   accessCode: string;
@@ -541,12 +541,23 @@ export default function FaceScanSection({
                 </button>
               </div>
             </div>
-            <div className="relative flex items-center justify-center">
-              <div className="relative inline-block">
+            <div className="relative flex items-center justify-center min-h-[240px]">
+              <div className="relative inline-block rounded-lg overflow-hidden bg-neutral-900/70">
                 <img
-                  src={resolveMediaUrl(lightboxPhoto.serveUrl, matchResult.matchToken)}
+                  key={lightboxPhoto.id}
+                  src={resolveDisplayMediaUrl(lightboxPhoto.serveUrl, matchResult.matchToken)}
                   alt={lightboxPhoto.fileName}
-                  className="block max-h-[76vh] max-w-full w-auto h-auto rounded-lg object-contain"
+                  width={lightboxPhoto.width ?? undefined}
+                  height={lightboxPhoto.height ?? undefined}
+                  onError={(e) => {
+                    if (e.currentTarget.dataset.fallbackUsed) return;
+                    e.currentTarget.dataset.fallbackUsed = '1';
+                    e.currentTarget.src = resolveMediaUrl(
+                      lightboxPhoto.thumbnailUrl,
+                      matchResult.matchToken
+                    );
+                  }}
+                  className="block max-h-[76vh] max-w-[92vw] w-auto h-auto rounded-lg object-contain"
                 />
                 {showFaceBoxes && lightboxPhoto.matchedFace && (
                   <FaceReticleBox

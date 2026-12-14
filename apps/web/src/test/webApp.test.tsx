@@ -1,7 +1,7 @@
 import { ApiError } from '@snapshare/api-client';
 import { combineDateAndTimeToIso } from '@snapshare/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import FaceScanSection from '@/components/FaceScanSection';
@@ -1734,6 +1734,18 @@ describe('Phase 2 React web UI', () => {
     expect(screen.queryByText('kabir-toast.jpg')).not.toBeInTheDocument();
     expect(screen.getByText('riya-portrait.jpg')).toBeInTheDocument();
 
+    // Switch back to Show all and toggle individual person's photos cleanly
+    fireEvent.click(screen.getByText('Show all (2)'));
+    expect(screen.getByText('kabir-toast.jpg')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Select Riya photos' }));
+    expect(await screen.findByText('1 selected')).toBeInTheDocument();
+
+    // Opening a photo in fullscreen uses display transcode URL (?type=display)
+    fireEvent.click(screen.getByAltText('riya-portrait.jpg'));
+    const lightboxImgs = screen.getAllByAltText('riya-portrait.jpg');
+    const fullscreenImg = lightboxImgs[lightboxImgs.length - 1] as HTMLImageElement;
+    expect(fullscreenImg.src).toContain('type=display');
+
     gallerySpy.mockRestore();
   });
 
@@ -1815,7 +1827,9 @@ describe('Phase 2 React web UI', () => {
       folderEntries.push({ kind: 'file', name: 'IMG_9002.jpg', getFile: async () => liveJpeg });
 
       fireEvent.click(screen.getByRole('button', { name: /Scan now/i }));
-      await new Promise((r) => setTimeout(r, 20));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
       expect(uploadSpy).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByRole('button', { name: /Scan now/i }));
@@ -1828,6 +1842,19 @@ describe('Phase 2 React web UI', () => {
       );
       expect(await screen.findByText(/1 beamed/i)).toBeInTheDocument();
       expect(screen.getByText(/1 RAW\/sidecar kept local/i)).toBeInTheDocument();
+
+      // Copying a Finder/SD photo with an older capture timestamp into the folder must STILL upload!
+      const copiedOlderTimestampShot = new File(['copied-sd-jpeg!'], 'SD_9003.jpg', {
+        type: 'image/jpeg',
+        lastModified: Date.now() - 3_600_000,
+      });
+      folderEntries.push({
+        kind: 'file',
+        name: 'SD_9003.jpg',
+        getFile: async () => copiedOlderTimestampShot,
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Scan now/i }));
+      await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(2));
 
       fireEvent.click(screen.getByRole('button', { name: /Stop/i }));
       expect(screen.queryByTestId('live-folder-sync-active')).not.toBeInTheDocument();

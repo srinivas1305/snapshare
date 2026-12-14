@@ -3,6 +3,9 @@
 import io
 from unittest.mock import MagicMock
 
+import pillow_heif
+from PIL import Image
+
 from app.core.config import get_settings
 from app.core.storage import storage
 from tests.conftest import make_test_image_bytes, register_and_auth_headers
@@ -69,6 +72,39 @@ def test_bulk_direct_upload_no_face_gate_and_deletes(client) -> None:
 
     final_list = client.get(f"/api/v1/occasions/{occ_id}/photos", headers=headers).json()
     assert final_list["total"] == 0
+
+
+def test_heic_display_transcoding_and_original_preservation(client) -> None:
+    pillow_heif.register_heif_opener()
+    headers, _ = register_and_auth_headers(client, email="heic@snap.io")
+    occ_id = client.post(
+        "/api/v1/occasions",
+        headers=headers,
+        json={"name": "HEIC Test", "date": "2026-12-20T18:00:00Z"},
+    ).json()["id"]
+
+    buf = io.BytesIO()
+    Image.new("RGB", (640, 480), color=(210, 100, 60)).save(buf, format="HEIF")
+    heic_bytes = buf.getvalue()
+
+    upload = client.post(
+        f"/api/v1/occasions/{occ_id}/photos",
+        headers=headers,
+        files=[("files", ("IMG_4898.heic", heic_bytes, "image/heic"))],
+    )
+    assert upload.status_code == 201, upload.text
+    photo_id = upload.json()["uploaded"][0]["id"]
+
+    display_resp = client.get(f"/api/v1/photos/{photo_id}/serve?type=display", headers=headers)
+    assert display_resp.status_code == 200
+    assert display_resp.headers["content-type"].startswith("image/jpeg")
+    with Image.open(io.BytesIO(display_resp.content)) as rendered:
+        assert rendered.format == "JPEG"
+        assert rendered.size == (640, 480)
+
+    orig_resp = client.get(f"/api/v1/photos/{photo_id}/serve", headers=headers)
+    assert orig_resp.status_code == 200
+    assert orig_resp.content == heic_bytes
 
 
 def test_presigned_r2_upload_flow(client, monkeypatch) -> None:

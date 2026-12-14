@@ -59,7 +59,7 @@ import {
   projectFaceBoxToObjectCover,
 } from '@/components/FaceReticleBox';
 import { useServerIndexProgress } from '@/hooks/useServerIndexProgress';
-import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
+import { api, resolveDisplayMediaUrl, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
 
 type StudioTab = 'catalog' | 'albums' | 'group' | 'branding' | 'team' | 'analytics';
 type CatalogFilter = 'all' | 'people' | 'groups' | 'scenery' | 'pending';
@@ -922,6 +922,18 @@ export default function OccasionDetailPage() {
               onSelectPerson={(album) => setSelectedAlbum(album)}
               filterMode={peopleFilterMode}
               onFilterModeChange={setPeopleFilterMode}
+              selectedPhotoIds={selectedIds}
+              onToggleSelectPersonPhotos={(ids) =>
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  const allIn = ids.length > 0 && ids.every((id) => next.has(id));
+                  for (const id of ids) {
+                    if (allIn) next.delete(id);
+                    else next.add(id);
+                  }
+                  return next;
+                })
+              }
               onSelectMatchedPhotos={(ids) => setSelectedIds(new Set(ids))}
               onGenerate={async () => {
                 setGeneratingAlbums(true);
@@ -1051,7 +1063,7 @@ export default function OccasionDetailPage() {
                         className={`absolute top-2.5 left-2.5 w-6 h-6 rounded-md border flex items-center justify-center text-xs transition-all duration-150 ${
                           isSelected
                             ? 'bg-neutral-900 border-neutral-900 text-white shadow-sm'
-                            : 'bg-white/90 backdrop-blur-sm border-neutral-300 text-transparent hover:border-neutral-800 group-hover:opacity-100 sm:opacity-0'
+                            : 'bg-white/90 backdrop-blur-sm border-neutral-300 text-transparent hover:border-neutral-800 opacity-85 group-hover:opacity-100'
                         }`}
                         aria-label={`Select ${photo.fileName}`}
                       >
@@ -1649,12 +1661,20 @@ export default function OccasionDetailPage() {
               </div>
             </div>
 
-            <div className="relative flex items-center justify-center">
-              <div className="relative inline-block">
+            <div className="relative flex items-center justify-center min-h-[240px]">
+              <div className="relative inline-block rounded-lg overflow-hidden bg-neutral-900/70">
                 <img
-                  src={resolveMediaUrl(lightboxPhoto.serveUrl, mediaToken)}
+                  key={lightboxPhoto.id}
+                  src={resolveDisplayMediaUrl(lightboxPhoto.serveUrl, mediaToken)}
                   alt={lightboxPhoto.fileName}
-                  className="block max-h-[80vh] max-w-full w-auto h-auto rounded-lg object-contain"
+                  width={lightboxPhoto.width ?? undefined}
+                  height={lightboxPhoto.height ?? undefined}
+                  onError={(e) => {
+                    if (e.currentTarget.dataset.fallbackUsed) return;
+                    e.currentTarget.dataset.fallbackUsed = '1';
+                    e.currentTarget.src = resolveMediaUrl(lightboxPhoto.thumbnailUrl, mediaToken);
+                  }}
+                  className="block max-h-[78vh] max-w-[92vw] w-auto h-auto rounded-lg object-contain"
                 />
                 {showFaceBoxes &&
                   (lightboxPhoto.faces ?? []).map((face, idx) => {

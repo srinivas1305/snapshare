@@ -7,7 +7,8 @@ interface SseProgressPayload extends ServerIndexStatusResponse {
 }
 
 /**
- * Tracks real-time server-side InsightFace indexing progress via SSE + initial status fetch.
+ * Tracks real-time server-side InsightFace indexing progress via SSE with automatic polling fallback
+ * whenever background jobs remain queued/running so UI progress never freezes if SSE drops.
  */
 export function useServerIndexProgress(
   occasionId: string,
@@ -25,6 +26,8 @@ export function useServerIndexProgress(
   callbackRef.current = onCompletedOrProgressed;
 
   const hasMediaToken = Boolean(mediaToken);
+  const isRunning =
+    snapshot !== null && (snapshot.queuedJobs > 0 || snapshot.runningJobs > 0);
 
   useEffect(() => {
     if (!occasionId) return;
@@ -84,8 +87,31 @@ export function useServerIndexProgress(
     };
   }, [hasMediaToken, occasionId]);
 
-  const isRunning =
-    snapshot !== null && (snapshot.queuedJobs > 0 || snapshot.runningJobs > 0);
+  useEffect(() => {
+    if (!occasionId || !isRunning) return;
+    let cancelled = false;
+
+    const timer = window.setInterval(() => {
+      void api.faces
+        .getIndexStatus(occasionId)
+        .then((res) => {
+          if (cancelled) return;
+          const prevIndexed = lastIndexedCountRef.current;
+          const finished = res.queuedJobs === 0 && res.runningJobs === 0;
+          lastIndexedCountRef.current = res.indexedPhotos;
+          setSnapshot(res);
+          if (finished || (prevIndexed !== null && res.indexedPhotos > prevIndexed)) {
+            callbackRef.current?.();
+          }
+        })
+        .catch(() => {});
+    }, connected ? 5000 : 2500);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [occasionId, isRunning, connected]);
 
   return {
     snapshot,

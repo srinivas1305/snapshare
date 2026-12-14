@@ -95,6 +95,22 @@ def _generate_thumbnail_and_dimensions(
         return None, None, None
 
 
+def transcode_to_display_jpeg(image_bytes: bytes, max_dim: int = 2400) -> bytes | None:
+    """Convert HEIC/HEIF or exotic photos into a browser-universal EXIF-oriented JPEG."""
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            transposed = ImageOps.exif_transpose(img)
+            if max_dim > 0 and max(transposed.size) > max_dim:
+                transposed.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+            if transposed.mode not in ("RGB", "L"):
+                transposed = transposed.convert("RGB")
+            buf = io.BytesIO()
+            transposed.save(buf, format="JPEG", quality=91)
+            return buf.getvalue()
+    except (UnidentifiedImageError, OSError, ValueError):
+        return None
+
+
 def _normalize_logo_png(image_bytes: bytes) -> bytes:
     """Resize and convert a studio branding logo into <=256px RGBA PNG."""
     with Image.open(io.BytesIO(image_bytes)) as img:

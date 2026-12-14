@@ -21,6 +21,22 @@ export function resolveMediaUrl(path: string | null | undefined, token?: string 
   return api.resolveUrl(withToken);
 }
 
+/**
+ * Resolves a browser-displayable photo URL (`?type=display`), converting HEIC/HEIF
+ * originals on the backend while leaving downloads untouched.
+ */
+export function resolveDisplayMediaUrl(
+  path: string | null | undefined,
+  token?: string | null
+): string {
+  if (!path) return '';
+  const hasType = /[?&]type=/.test(path);
+  const displayPath = hasType
+    ? path
+    : `${path}${path.includes('?') ? '&' : '?'}type=display`;
+  return resolveMediaUrl(displayPath, token);
+}
+
 export function triggerBlobDownload(blob: Blob, fileName: string): void {
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');

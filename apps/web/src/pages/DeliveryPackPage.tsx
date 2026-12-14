@@ -5,7 +5,7 @@ import { CalendarClock, CheckSquare, Download, Sparkles, X } from 'lucide-react'
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
-import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
+import { api, resolveDisplayMediaUrl, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
 
 export default function DeliveryPackPage() {
   const { code = '', deliveryId = '' } = useParams();
@@ -230,11 +230,21 @@ export default function DeliveryPackPage() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <img
-              src={resolveMediaUrl(activePhoto.serveUrl)}
-              alt={activePhoto.fileName}
-              className="max-h-[82vh] mx-auto rounded-lg object-contain"
-            />
+            <div className="relative flex items-center justify-center min-h-[240px]">
+              <img
+                key={activePhoto.id}
+                src={resolveDisplayMediaUrl(activePhoto.serveUrl)}
+                alt={activePhoto.fileName}
+                width={activePhoto.width ?? undefined}
+                height={activePhoto.height ?? undefined}
+                onError={(e) => {
+                  if (e.currentTarget.dataset.fallbackUsed) return;
+                  e.currentTarget.dataset.fallbackUsed = '1';
+                  e.currentTarget.src = resolveMediaUrl(activePhoto.thumbnailUrl);
+                }}
+                className="max-h-[82vh] max-w-[92vw] mx-auto rounded-lg object-contain"
+              />
+            </div>
           </div>
         </div>
       )}

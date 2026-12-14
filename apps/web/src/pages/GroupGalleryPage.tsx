@@ -40,7 +40,7 @@ import OccasionRsvpWidget from '@/components/OccasionRsvpWidget';
 import PeopleFilterBar, { type PeopleFilterMode } from '@/components/PeopleFilterBar';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import VenueLocationCard from '@/components/VenueLocationCard';
-import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
+import { api, resolveDisplayMediaUrl, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
 
 type GroupTab = 'all' | 'scan' | 'chat';
 
@@ -417,6 +417,18 @@ export default function GroupGalleryPage() {
               onSelectPerson={(album) => setSelectedPersonId(album?.id ?? null)}
               filterMode={peopleFilterMode}
               onFilterModeChange={setPeopleFilterMode}
+              selectedPhotoIds={selectedIds}
+              onToggleSelectPersonPhotos={(ids) =>
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  const allIn = ids.length > 0 && ids.every((id) => next.has(id));
+                  for (const id of ids) {
+                    if (allIn) next.delete(id);
+                    else next.add(id);
+                  }
+                  return next;
+                })
+              }
               onSelectMatchedPhotos={(ids) => setSelectedIds(new Set(ids))}
             />
           )}
@@ -755,12 +767,23 @@ export default function GroupGalleryPage() {
                 </button>
               </div>
             </div>
-            <div className="relative flex items-center justify-center">
-              <div className="relative inline-block">
+            <div className="relative flex items-center justify-center min-h-[240px]">
+              <div className="relative inline-block rounded-lg overflow-hidden bg-neutral-900/70">
                 <img
-                  src={resolveMediaUrl(lightboxPhoto.serveUrl, group.mediaToken)}
+                  key={lightboxPhoto.id}
+                  src={resolveDisplayMediaUrl(lightboxPhoto.serveUrl, group.mediaToken)}
                   alt={lightboxPhoto.fileName}
-                  className="block max-h-[78vh] max-w-full w-auto h-auto rounded-lg object-contain"
+                  width={lightboxPhoto.width ?? undefined}
+                  height={lightboxPhoto.height ?? undefined}
+                  onError={(e) => {
+                    if (e.currentTarget.dataset.fallbackUsed) return;
+                    e.currentTarget.dataset.fallbackUsed = '1';
+                    e.currentTarget.src = resolveMediaUrl(
+                      lightboxPhoto.thumbnailUrl,
+                      group.mediaToken
+                    );
+                  }}
+                  className="block max-h-[78vh] max-w-[92vw] w-auto h-auto rounded-lg object-contain"
                 />
                 {showFaceBoxes &&
                   selectedPerson?.faceBoxesByPhoto?.[lightboxPhoto.id] && (

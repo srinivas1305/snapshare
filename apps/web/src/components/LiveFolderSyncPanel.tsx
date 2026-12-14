@@ -22,7 +22,7 @@ export interface BrowserFileHandleLike {
 export interface BrowserDirectoryHandleLike {
   kind: 'directory';
   name: string;
-  values: () => AsyncIterable<BrowserFileHandleLike | { kind: 'directory'; name: string }>;
+  values: () => AsyncIterable<BrowserFileHandleLike | BrowserDirectoryHandleLike>;
 }
 
 type WindowWithDirectoryPicker = Window & {
@@ -33,6 +33,7 @@ interface QueuedFolderFile {
   signature: string;
   file: File;
   retries: number;
+  lastError?: string;
 }
 
 interface LiveFolderSyncPanelProps {
@@ -45,6 +46,27 @@ interface LiveFolderSyncPanelProps {
 
 function makeFileSignature(file: File): string {
   return `${file.name}::${file.size}`;
+}
+
+async function collectFileEntries(
+  dir: BrowserDirectoryHandleLike,
+  depth = 0
+): Promise<BrowserFileHandleLike[]> {
+  const results: BrowserFileHandleLike[] = [];
+  for await (const entry of dir.values()) {
+    if (entry.name.startsWith('.')) continue;
+    if (entry.kind === 'file') {
+      results.push(entry);
+    } else if (entry.kind === 'directory' && depth < 2) {
+      try {
+        const nested = await collectFileEntries(entry, depth + 1);
+        results.push(...nested);
+      } catch {
+        // Skip unreadable subdirectory
+      }
+    }
+  }
+  return results;
 }
 
 export default function LiveFolderSyncPanel({
@@ -65,6 +87,7 @@ export default function LiveFolderSyncPanel({
   const [syncedCount, setSyncedCount] = useState(0);
   const [queuedCount, setQueuedCount] = useState(0);
   const [skippedRawCount, setSkippedRawCount] = useState(0);
+  const [alreadyCatalogCount, setAlreadyCatalogCount] = useState(0);
   const [failedItems, setFailedItems] = useState<QueuedFolderFile[]>([]);
   const [lastSyncedName, setLastSyncedName] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
@@ -75,12 +98,13 @@ export default function LiveFolderSyncPanel({
     [existingFileNames]
   );
 
-  const startedAtRef = useRef<number>(0);
-  const baselineNamesRef = useRef<Set<string>>(new Set());
+  const baselineSignaturesRef = useRef<Set<string>>(new Set());
   const processedSignaturesRef = useRef<Set<string>>(new Set());
+  const queuedSignaturesRef = useRef<Set<string>>(new Set());
+  const failedSignaturesRef = useRef<Set<string>>(new Set());
   const pendingSizesRef = useRef<Map<string, { size: number; firstSeenAt: number }>>(new Map());
   const uploadQueueRef = useRef<QueuedFolderFile[]>([]);
-  const processingRef = useRef(false);
+  const activeWorkersRef = useRef(0);
   const useMultipartFallbackRef = useRef(false);
   const onlyNewRef = useRef(onlyNewAfterStart);
   const autoIndexRef = useRef(autoIndex);
@@ -99,56 +123,77 @@ export default function LiveFolderSyncPanel({
   }, [existingNameSet]);
 
   const flushUploadQueue = useCallback(async () => {
-    if (processingRef.current || uploadQueueRef.current.length === 0) return;
-    processingRef.current = true;
-    let uploadedAny = false;
+    if (activeWorkersRef.current >= 2 || uploadQueueRef.current.length === 0) return;
 
-    try {
-      while (uploadQueueRef.current.length > 0) {
-        const nextItem = uploadQueueRef.current.shift()!;
+    const runWorker = async () => {
+      activeWorkersRef.current += 1;
+      let uploadedAny = false;
+      try {
+        while (uploadQueueRef.current.length > 0) {
+          const nextItem = uploadQueueRef.current.shift()!;
+          queuedSignaturesRef.current.delete(nextItem.signature);
+          setQueuedCount(uploadQueueRef.current.length);
+          try {
+            const res = await uploadWebEventPhoto({
+              occasionId,
+              file: nextItem.file,
+              autoIndex: autoIndexRef.current,
+              preferMultipart: useMultipartFallbackRef.current,
+            });
+            useMultipartFallbackRef.current = res.usedMultipartFallback;
+            processedSignaturesRef.current.add(nextItem.signature);
+            failedSignaturesRef.current.delete(nextItem.signature);
+            onPhotoUploaded(res.photo, nextItem.file, res.mediaToken);
+            uploadedAny = true;
+            setSyncedCount((c) => c + 1);
+            setLastSyncedName(nextItem.file.name);
+            setErrorMsg(null);
+            setStatusNote(null);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : `${nextItem.file.name}: upload failed`;
+            if (nextItem.retries < 1) {
+              // Transparent single auto-retry before surfacing in the manual Retry bar
+              await new Promise((resolve) => setTimeout(resolve, 900));
+              queuedSignaturesRef.current.add(nextItem.signature);
+              uploadQueueRef.current.push({
+                ...nextItem,
+                retries: nextItem.retries + 1,
+                lastError: msg,
+              });
+              setQueuedCount(uploadQueueRef.current.length);
+            } else {
+              failedSignaturesRef.current.add(nextItem.signature);
+              setFailedItems((prev) => {
+                if (prev.some((p) => p.signature === nextItem.signature)) return prev;
+                return [...prev, { ...nextItem, retries: nextItem.retries + 1, lastError: msg }];
+              });
+              setErrorMsg(msg);
+            }
+          }
+        }
+      } finally {
+        activeWorkersRef.current -= 1;
         setQueuedCount(uploadQueueRef.current.length);
-        try {
-          const res = await uploadWebEventPhoto({
-            occasionId,
-            file: nextItem.file,
-            autoIndex: autoIndexRef.current,
-            preferMultipart: useMultipartFallbackRef.current,
-          });
-          useMultipartFallbackRef.current = res.usedMultipartFallback;
-          processedSignaturesRef.current.add(nextItem.signature);
-          onPhotoUploaded(res.photo, nextItem.file, res.mediaToken);
-          uploadedAny = true;
-          setSyncedCount((c) => c + 1);
-          setLastSyncedName(nextItem.file.name);
-          setStatusNote(null);
-        } catch {
-          processedSignaturesRef.current.delete(nextItem.signature);
-          setFailedItems((prev) => {
-            if (prev.some((p) => p.signature === nextItem.signature)) return prev;
-            return [...prev, { ...nextItem, retries: nextItem.retries + 1 }];
-          });
+        if (uploadedAny) {
+          onSyncBatchFinished();
         }
       }
-    } finally {
-      processingRef.current = false;
-      setQueuedCount(uploadQueueRef.current.length);
-      if (uploadedAny) {
-        onSyncBatchFinished();
-      }
-    }
+    };
+
+    const workersNeeded = Math.min(2 - activeWorkersRef.current, uploadQueueRef.current.length);
+    await Promise.all(Array.from({ length: workersNeeded }, () => runWorker()));
   }, [occasionId, onPhotoUploaded, onSyncBatchFinished]);
 
   const scanDirectory = useCallback(async () => {
     if (!dirHandle || paused) return;
     try {
       let skippedRaw = 0;
+      let alreadyPresent = 0;
       const now = Date.now();
       const nextQueued: QueuedFolderFile[] = [];
+      const entries = await collectFileEntries(dirHandle);
 
-      for await (const entry of dirHandle.values()) {
-        if (entry.kind !== 'file') continue;
-        if (entry.name.startsWith('.')) continue;
-
+      for (const entry of entries) {
         const mime = resolveSupportedPhotoMimeType(entry.name);
         if (!mime) {
           skippedRaw += 1;
@@ -164,20 +209,27 @@ export default function LiveFolderSyncPanel({
 
         if (file.size === 0 || file.size > MAX_UPLOAD_BYTES) continue;
 
-        const lowerName = file.name.toLowerCase();
-        if (existingNamesRef.current.has(lowerName)) continue;
-
         const signature = makeFileSignature(file);
-        if (processedSignaturesRef.current.has(signature)) continue;
-
-        if (onlyNewRef.current && baselineNamesRef.current.has(signature)) {
+        if (
+          processedSignaturesRef.current.has(signature) ||
+          queuedSignaturesRef.current.has(signature) ||
+          failedSignaturesRef.current.has(signature)
+        ) {
           continue;
         }
-        if (onlyNewRef.current && file.lastModified && file.lastModified + 500 < startedAtRef.current) {
+
+        const lowerName = file.name.toLowerCase();
+        if (existingNamesRef.current.has(lowerName)) {
+          alreadyPresent += 1;
           continue;
         }
 
-        // Wait for camera tether / Lightroom export write to stabilize before reading bytes.
+        // Only compare against folder baseline snapshot — never reject copied/SD shots with older capture timestamps.
+        if (onlyNewRef.current && baselineSignaturesRef.current.has(signature)) {
+          continue;
+        }
+
+        // Wait for camera tether / Lightroom export write size to stabilize before reading bytes.
         const prevSnap = pendingSizesRef.current.get(signature);
         if (!prevSnap) {
           pendingSizesRef.current.set(signature, { size: file.size, firstSeenAt: now });
@@ -190,11 +242,12 @@ export default function LiveFolderSyncPanel({
         }
 
         pendingSizesRef.current.delete(signature);
-        processedSignaturesRef.current.add(signature);
+        queuedSignaturesRef.current.add(signature);
         nextQueued.push({ signature, file, retries: 0 });
       }
 
       setSkippedRawCount(skippedRaw);
+      setAlreadyCatalogCount(alreadyPresent);
       if (nextQueued.length > 0) {
         uploadQueueRef.current.push(...nextQueued);
         setQueuedCount(uploadQueueRef.current.length);
@@ -228,32 +281,34 @@ export default function LiveFolderSyncPanel({
     try {
       const handle = await picker({ mode: 'read' });
       const baseline = new Set<string>();
-      for await (const entry of handle.values()) {
-        if (entry.kind !== 'file') continue;
+      const initialEntries = await collectFileEntries(handle);
+      for (const entry of initialEntries) {
         if (!resolveSupportedPhotoMimeType(entry.name)) continue;
         try {
           const f = await entry.getFile();
           baseline.add(makeFileSignature(f));
         } catch {
-          // Ignore unreadable transient entry during initial snapshot
+          // Ignore transient unreadable file during initial snapshot
         }
       }
 
-      startedAtRef.current = Date.now();
-      baselineNamesRef.current = baseline;
+      baselineSignaturesRef.current = baseline;
       processedSignaturesRef.current = new Set();
+      queuedSignaturesRef.current = new Set();
+      failedSignaturesRef.current = new Set();
       pendingSizesRef.current.clear();
       uploadQueueRef.current = [];
 
       setDirHandle(handle);
       setSyncedCount(0);
       setQueuedCount(0);
+      setAlreadyCatalogCount(0);
       setFailedItems([]);
       setPaused(false);
       setWatching(true);
       setStatusNote(
         onlyNewAfterStart && baseline.size > 0
-          ? `Watching "${handle.name}" — skipped ${baseline.size} existing file(s); new shots will beam live.`
+          ? `Watching "${handle.name}" — ignoring ${baseline.size} older file(s); any photo added or saved now will beam live.`
           : `Watching "${handle.name}" — scanning & beaming shots live.`
       );
     } catch (err) {
@@ -266,10 +321,12 @@ export default function LiveFolderSyncPanel({
     if (failedItems.length === 0) return;
     const toRetry = [...failedItems];
     setFailedItems([]);
+    setErrorMsg(null);
     for (const item of toRetry) {
-      processedSignaturesRef.current.add(item.signature);
+      failedSignaturesRef.current.delete(item.signature);
+      queuedSignaturesRef.current.add(item.signature);
     }
-    uploadQueueRef.current.push(...toRetry);
+    uploadQueueRef.current.push(...toRetry.map((item) => ({ ...item, retries: 0 })));
     setQueuedCount(uploadQueueRef.current.length);
     void flushUploadQueue();
   };
@@ -279,6 +336,8 @@ export default function LiveFolderSyncPanel({
     setPaused(false);
     setDirHandle(null);
     uploadQueueRef.current = [];
+    queuedSignaturesRef.current.clear();
+    failedSignaturesRef.current.clear();
     setQueuedCount(0);
     setStatusNote(null);
   };
@@ -365,6 +424,7 @@ export default function LiveFolderSyncPanel({
             </p>
             <p className="text-[11px] text-neutral-400 tabular-nums">
               {syncedCount} beamed · {queuedCount} queued
+              {alreadyCatalogCount > 0 ? ` · ${alreadyCatalogCount} already in catalog` : ''}
               {skippedRawCount > 0 ? ` · ${skippedRawCount} RAW/sidecar kept local` : ''}
               {lastSyncedName ? ` · Latest: ${lastSyncedName}` : ''}
             </p>

@@ -296,7 +296,7 @@ class FaceIndexQueueManager:
                 job.facesDetected = len(saved_rows)
                 job.completedAt = datetime.now(UTC)
                 db.commit()
-            except (OSError, ValueError, RuntimeError, SQLAlchemyError) as exc:
+            except Exception as exc:
                 logger.exception(
                     "Background face indexing failed for job %s (%s)", job_id, debug_ctx
                 )

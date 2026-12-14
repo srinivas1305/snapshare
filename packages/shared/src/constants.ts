@@ -37,6 +37,7 @@ export const SUPPORTED_IMAGE_EXTENSIONS: Record<string, string> = {
   png: 'image/png',
   webp: 'image/webp',
   heic: 'image/heic',
+  heif: 'image/heic',
   avif: 'image/avif',
 };
 

@@ -33,7 +33,7 @@ from app.core.security import (
     verify_photo_access_token,
     verify_studio_media_token,
 )
-from app.core.storage import storage
+from app.core.storage import storage, transcode_to_display_jpeg
 from app.domains.faces.jobs import face_index_queue
 from app.domains.photos.reactions import (
     PhotoReactionSummary,
@@ -462,21 +462,39 @@ def serve_photo(
     use_thumb = asset_type == "thumb" and bool(photo.thumbnailPath)
     key = photo.thumbnailPath if use_thumb and photo.thumbnailPath else photo.originalPath
     data = storage.get_file_bytes(key)
+    fell_back_from_thumb = False
     if data is None and use_thumb:
         data = storage.get_file_bytes(photo.originalPath)
+        fell_back_from_thumb = True
     if data is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image bytes not found")
 
     media_type = photo.mimeType or "image/jpeg"
-    if use_thumb and photo.thumbnailPath and photo.thumbnailPath.endswith(".jpg"):
+    ext = Path(photo.originalPath).suffix.lower()
+    is_heif = media_type.lower() in {"image/heic", "image/heif"} or ext in {".heic", ".heif"}
+    out_filename = Path(photo.fileName).name
+
+    if (
+        use_thumb
+        and not fell_back_from_thumb
+        and photo.thumbnailPath
+        and photo.thumbnailPath.endswith(".jpg")
+    ):
         media_type = "image/jpeg"
+    elif (asset_type in ("display", "thumb")) and is_heif:
+        max_dim = 400 if asset_type == "thumb" else 2400
+        converted = transcode_to_display_jpeg(data, max_dim=max_dim)
+        if converted is not None:
+            data = converted
+            media_type = "image/jpeg"
+            out_filename = f"{Path(photo.fileName).stem}.jpg"
 
     return Response(
         content=data,
         media_type=media_type,
         headers={
             "Cache-Control": "private, max-age=3600",
-            "Content-Disposition": f'inline; filename="{Path(photo.fileName).name}"',
+            "Content-Disposition": f'inline; filename="{out_filename}"',
         },
     )
 

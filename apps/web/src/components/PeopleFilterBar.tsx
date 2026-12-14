@@ -14,6 +14,8 @@ interface PeopleFilterBarProps {
   onSelectPerson: (album: SmartAlbumPublic | null) => void;
   filterMode: PeopleFilterMode;
   onFilterModeChange: (mode: PeopleFilterMode) => void;
+  selectedPhotoIds?: Set<string>;
+  onToggleSelectPersonPhotos?: (photoIds: string[]) => void;
   onSelectMatchedPhotos?: (photoIds: string[]) => void;
   onGenerate?: () => Promise<void> | void;
   generating?: boolean;
@@ -30,12 +32,14 @@ export default function PeopleFilterBar({
   onSelectPerson,
   filterMode,
   onFilterModeChange,
+  selectedPhotoIds,
+  onToggleSelectPersonPhotos,
   onSelectMatchedPhotos,
   onGenerate,
   generating = false,
   onRename,
   title = 'Tap any guest face to pull out only their photos',
-  subtitle = 'Instant face clustering — pick a guest to highlight their frames or isolate their photos.',
+  subtitle = 'Click a face to highlight their photos, or tap Select on any person card — even while viewing Show all.',
 }: PeopleFilterBarProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
@@ -158,10 +162,16 @@ export default function PeopleFilterBar({
         {personAlbums.map((person) => {
           const isActive = selectedPersonId === person.id;
           const isEditing = editingId === person.id;
+          const allPersonSelected = Boolean(
+            selectedPhotoIds &&
+              person.photoIds.length > 0 &&
+              person.photoIds.every((id) => selectedPhotoIds.has(id))
+          );
+
           return (
             <div
               key={person.id}
-              className={`group relative rounded-2xl border p-2.5 flex items-center gap-3 transition-all duration-150 ${
+              className={`group relative rounded-2xl border p-2.5 flex items-center gap-2.5 transition-all duration-150 ${
                 isActive
                   ? 'border-neutral-900 bg-white ring-2 ring-neutral-900/10 shadow-sm'
                   : 'border-neutral-200/90 bg-white hover:border-neutral-300 hover:bg-stone-50/50'
@@ -171,7 +181,7 @@ export default function PeopleFilterBar({
                 type="button"
                 onClick={() => onSelectPerson(isActive ? null : person)}
                 aria-pressed={isActive}
-                className="flex items-center gap-3 flex-1 min-w-0 text-left"
+                className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
               >
                 <div className="w-10 h-10 rounded-full overflow-hidden bg-stone-100 border border-neutral-200/90 shrink-0 relative">
                   {person.coverUrl ? (
@@ -188,7 +198,7 @@ export default function PeopleFilterBar({
                   )}
                 </div>
 
-                <div className="min-w-0 flex-1 pr-6">
+                <div className="min-w-0 flex-1">
                   {!isEditing ? (
                     <>
                       <p className="text-xs font-display font-semibold text-neutral-900 truncate">
@@ -237,7 +247,7 @@ export default function PeopleFilterBar({
                   </button>
                 </form>
               ) : (
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   {onRename && (
                     <button
                       type="button"
@@ -246,23 +256,57 @@ export default function PeopleFilterBar({
                         setEditingId(person.id);
                         setDraftName(person.name);
                       }}
-                      className="p-1 rounded-md text-neutral-400 hover:text-neutral-900 hover:bg-stone-100 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                      className="p-1 rounded-md text-neutral-400 hover:text-neutral-900 hover:bg-stone-100 sm:opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                       title={`Rename ${person.name}`}
                       aria-label={`Rename ${person.name}`}
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
                   )}
-                  <span
-                    className={`w-5 h-5 rounded-full flex items-center justify-center transition-all ${
-                      isActive
-                        ? 'bg-neutral-900 text-white'
-                        : 'border border-neutral-200 text-transparent'
-                    }`}
-                    aria-hidden="true"
-                  >
-                    <Check className="w-3 h-3" />
-                  </span>
+
+                  {onToggleSelectPersonPhotos ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleSelectPersonPhotos(person.photoIds);
+                      }}
+                      aria-label={
+                        allPersonSelected
+                          ? `Deselect ${person.name} photos`
+                          : `Select ${person.name} photos`
+                      }
+                      aria-pressed={allPersonSelected}
+                      title={
+                        allPersonSelected
+                          ? `Deselect ${person.name}'s photos`
+                          : `Select all ${person.photoCount} photos of ${person.name}`
+                      }
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                        allPersonSelected
+                          ? 'bg-neutral-900 border-neutral-900 text-white'
+                          : 'bg-stone-50 border-neutral-200 text-neutral-700 hover:border-neutral-400 hover:bg-stone-100'
+                      }`}
+                    >
+                      {allPersonSelected ? (
+                        <Check className="w-3 h-3" />
+                      ) : (
+                        <CheckSquare className="w-3 h-3" />
+                      )}
+                      <span>{allPersonSelected ? 'Selected' : 'Select'}</span>
+                    </button>
+                  ) : (
+                    <span
+                      className={`w-5 h-5 rounded-full flex items-center justify-center transition-all ${
+                        isActive
+                          ? 'bg-neutral-900 text-white'
+                          : 'border border-neutral-200 text-transparent'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      <Check className="w-3 h-3" />
+                    </span>
+                  )}
                 </div>
               )}
             </div>
