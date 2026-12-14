@@ -48,10 +48,15 @@ import DurationPicker from '@/components/DurationPicker';
 import LocationAutocompleteInput, { type VenueLocationValue } from '@/components/LocationAutocompleteInput';
 import OccasionGroupPanel from '@/components/OccasionGroupPanel';
 import OccasionRsvpWidget from '@/components/OccasionRsvpWidget';
+import PeopleFilterBar, { type PeopleFilterMode } from '@/components/PeopleFilterBar';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import PhotoUploader from '@/components/PhotoUploader';
 import SmartAlbumsSection from '@/components/SmartAlbumsSection';
 import VenueLocationCard from '@/components/VenueLocationCard';
+import {
+  FaceReticleBox,
+  projectFaceBoxToObjectCover,
+} from '@/components/FaceReticleBox';
 import { useServerIndexProgress } from '@/hooks/useServerIndexProgress';
 import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
 
@@ -81,6 +86,7 @@ export default function OccasionDetailPage() {
   const [catalogFilter, setCatalogFilter] = useState<CatalogFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showFaceBoxes, setShowFaceBoxes] = useState(true);
+  const [peopleFilterMode, setPeopleFilterMode] = useState<PeopleFilterMode>('highlight');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedAlbum, setSelectedAlbum] = useState<SmartAlbumPublic | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<PhotoPublic | null>(null);
@@ -244,11 +250,26 @@ export default function OccasionDetailPage() {
     }
   }, [autoIndex, invalidateCatalog, occasionId, setIndexSnapshot]);
 
+  const smartAlbums = albumsQuery.data ?? [];
+  const personAlbums = useMemo(
+    () => smartAlbums.filter((a) => a.type === 'PERSON' && a.photoCount > 0),
+    [smartAlbums]
+  );
+  const activePersonAlbum =
+    selectedAlbum && selectedAlbum.type === 'PERSON' ? selectedAlbum : null;
+  const activePersonPhotoIds = useMemo(
+    () => new Set(activePersonAlbum?.photoIds ?? []),
+    [activePersonAlbum]
+  );
+
   const albumScopedPhotos = useMemo(() => {
     if (!selectedAlbum) return photos;
+    if (selectedAlbum.type === 'PERSON' && peopleFilterMode === 'highlight') {
+      return photos;
+    }
     const allowed = new Set(selectedAlbum.photoIds);
     return photos.filter((p) => allowed.has(p.id));
-  }, [photos, selectedAlbum]);
+  }, [photos, selectedAlbum, peopleFilterMode]);
 
   const filterCounts = useMemo(() => {
     let people = 0;
@@ -531,10 +552,15 @@ export default function OccasionDetailPage() {
   const previewExpiresIso = computeExpiryIso(previewBaseIso, durationDays);
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
-      <div className="surface-card overflow-hidden">
-        <div className="h-1 w-full" style={{ backgroundColor: occasion.accentColor }} />
-        <div className="p-5 sm:p-6 flex flex-wrap items-start justify-between gap-4">
+    <div className="relative overflow-x-clip">
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_at_top,rgba(200,90,50,0.08),transparent_70%)]"
+        aria-hidden="true"
+      />
+      <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
+        <div className="surface-card overflow-hidden shadow-[0_24px_60px_-28px_rgba(24,20,16,0.16)]">
+          <div className="h-1.5 w-full" style={{ backgroundColor: occasion.accentColor }} />
+          <div className="p-5 sm:p-6 flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
             <BrandMark
               logoUrl={occasion.logoUrl}
@@ -629,8 +655,26 @@ export default function OccasionDetailPage() {
           </div>
         </div>
 
+        <div className="bg-neutral-950 text-white px-5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs border-t border-neutral-800/80">
+          <div className="flex flex-wrap items-center gap-4 tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-neutral-200">
+              <Sparkles className="w-3.5 h-3.5 text-[#FF9B71]" />
+              {photos.length} Photos
+            </span>
+            <span className="text-neutral-600">·</span>
+            <span className="text-neutral-300">{indexedTotal} AI-indexed</span>
+            <span className="text-neutral-600">·</span>
+            <span className="text-neutral-300">
+              {personAlbums.length} {personAlbums.length === 1 ? 'Person' : 'People'} clustered
+            </span>
+          </div>
+          <span className="font-mono text-[11px] text-neutral-400">
+            {occasion.durationDays ? `${occasion.durationDays}-day guest window` : 'Open guest window'}
+          </span>
+        </div>
+
         <nav
-          className="flex items-center gap-1 overflow-x-auto border-t border-neutral-200/80 px-4 sm:px-6 bg-stone-50/60"
+          className="flex items-center gap-1 overflow-x-auto border-t border-neutral-200/80 px-4 sm:px-6 bg-stone-50/70"
           aria-label="Occasion sections"
         >
           {tabs.map(({ id, label, icon: Icon, badge }) => (
@@ -797,7 +841,7 @@ export default function OccasionDetailPage() {
                       </button>
                     );
                   })}
-                  {selectedAlbum && (
+                  {selectedAlbum && selectedAlbum.type !== 'PERSON' && (
                     <button
                       type="button"
                       onClick={() => setSelectedAlbum(null)}
@@ -810,6 +854,24 @@ export default function OccasionDetailPage() {
                 </div>
 
                 <div className="flex items-center gap-2 w-full sm:w-auto">
+                  {activePersonAlbum && (
+                    <button
+                      type="button"
+                      onClick={() => setShowFaceBoxes((prev) => !prev)}
+                      className={`text-xs py-1.5 px-2.5 rounded-lg border inline-flex items-center gap-1.5 transition-colors shrink-0 ${
+                        showFaceBoxes
+                          ? 'bg-neutral-900 border-neutral-900 text-white'
+                          : 'bg-white border-neutral-200 text-neutral-700 hover:border-neutral-300'
+                      }`}
+                    >
+                      {showFaceBoxes ? (
+                        <Eye className="w-3.5 h-3.5" />
+                      ) : (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      )}
+                      Reticles
+                    </button>
+                  )}
                   <div className="relative flex-1 sm:w-48">
                     <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
@@ -842,6 +904,38 @@ export default function OccasionDetailPage() {
             )}
           </div>
 
+          {photos.length > 0 && (indexedTotal > 0 || personAlbums.length > 0) && (
+            <PeopleFilterBar
+              albums={smartAlbums}
+              mediaToken={mediaToken}
+              totalPhotoCount={photos.length}
+              selectedPersonId={activePersonAlbum?.id ?? null}
+              onSelectPerson={(album) => setSelectedAlbum(album)}
+              filterMode={peopleFilterMode}
+              onFilterModeChange={setPeopleFilterMode}
+              onSelectMatchedPhotos={(ids) => setSelectedIds(new Set(ids))}
+              onGenerate={async () => {
+                setGeneratingAlbums(true);
+                setActionError(null);
+                try {
+                  await api.albums.generate(occasion.id);
+                  await queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
+                } catch (err) {
+                  setActionError(
+                    err instanceof Error ? err.message : 'Unable to generate smart albums'
+                  );
+                } finally {
+                  setGeneratingAlbums(false);
+                }
+              }}
+              onRename={async (albumId, name) => {
+                await api.albums.rename(occasion.id, albumId, name);
+                await queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
+              }}
+              generating={generatingAlbums}
+            />
+          )}
+
           {displayedPhotos.length === 0 ? (
             <div className="surface-well p-12 text-center space-y-2 text-xs text-neutral-500">
               <p>
@@ -868,6 +962,26 @@ export default function OccasionDetailPage() {
               {displayedPhotos.map((photo, index) => {
                 const live = serverJobByPhotoId.get(photo.id);
                 const isSelected = selectedIds.has(photo.id);
+                const isPersonMatch = activePersonAlbum
+                  ? activePersonPhotoIds.has(photo.id)
+                  : true;
+                const dimUnmatched = Boolean(
+                  activePersonAlbum && peopleFilterMode === 'highlight' && !isPersonMatch
+                );
+                const rawPersonBox =
+                  activePersonAlbum && isPersonMatch
+                    ? activePersonAlbum.faceBoxesByPhoto?.[photo.id] ?? photo.faces?.[0]
+                    : undefined;
+                const projectedFace = projectFaceBoxToObjectCover(
+                  rawPersonBox,
+                  photo.width,
+                  photo.height,
+                  1
+                );
+                const personConfidence =
+                  activePersonAlbum && isPersonMatch
+                    ? activePersonAlbum.confidenceByPhoto?.[photo.id]
+                    : undefined;
                 const statusLabel =
                   live?.status === 'RUNNING'
                     ? 'Indexing…'
@@ -884,11 +998,13 @@ export default function OccasionDetailPage() {
                 return (
                   <div
                     key={photo.id}
-                    className={`group rounded-xl border overflow-hidden bg-white transition-all duration-150 ${
+                    className={`group rounded-2xl border overflow-hidden bg-white transition-all duration-200 ${
                       isSelected
                         ? 'border-neutral-900 ring-2 ring-neutral-900/15 shadow-sm'
+                        : activePersonAlbum && isPersonMatch
+                        ? 'border-neutral-900/70 ring-1 ring-neutral-900/10 shadow-sm'
                         : 'border-neutral-200/90 hover:border-neutral-300'
-                    }`}
+                    } ${dimUnmatched ? 'opacity-30 grayscale contrast-75 hover:opacity-70' : ''}`}
                   >
                     <div className="relative aspect-square bg-stone-100 overflow-hidden">
                       <button
@@ -899,10 +1015,25 @@ export default function OccasionDetailPage() {
                         <img
                           src={resolveMediaUrl(photo.thumbnailUrl, mediaToken)}
                           alt={photo.fileName}
+                          style={
+                            projectedFace
+                              ? { objectPosition: projectedFace.objectPosition }
+                              : undefined
+                          }
                           className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                           loading="lazy"
                         />
                       </button>
+
+                      {showFaceBoxes && projectedFace && (
+                        <FaceReticleBox box={projectedFace} tone="white" animated={true} />
+                      )}
+
+                      {typeof personConfidence === 'number' && (
+                        <span className="absolute bottom-2.5 right-2.5 text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-neutral-950/85 backdrop-blur-sm text-white border border-white/15 shadow-sm">
+                          {personConfidence}% match
+                        </span>
+                      )}
 
                       <button
                         type="button"
@@ -1517,22 +1648,31 @@ export default function OccasionDetailPage() {
                   className="block max-h-[80vh] max-w-full w-auto h-auto rounded-lg object-contain"
                 />
                 {showFaceBoxes &&
-                  (lightboxPhoto.faces ?? []).map((face, idx) => (
-                    <div
-                      key={`${lightboxPhoto.id}-face-${idx}`}
-                      className="pointer-events-none absolute rounded-lg border-2 border-[#C85A32] shadow-[0_0_0_1px_rgba(255,255,255,0.45)] transition-opacity duration-150"
-                      style={{
-                        left: `${Math.max(0, Math.min(1, face.x)) * 100}%`,
-                        top: `${Math.max(0, Math.min(1, face.y)) * 100}%`,
-                        width: `${Math.max(0.02, Math.min(1, face.width)) * 100}%`,
-                        height: `${Math.max(0.02, Math.min(1, face.height)) * 100}%`,
-                      }}
-                    >
-                      <span className="absolute -top-5 left-0 px-1.5 py-0.5 rounded text-[10px] font-mono bg-[#C85A32] text-white whitespace-nowrap shadow-sm">
-                        Face {idx + 1}
-                      </span>
-                    </div>
-                  ))}
+                  (lightboxPhoto.faces ?? []).map((face, idx) => {
+                    const personMatchedBox = activePersonAlbum?.faceBoxesByPhoto?.[lightboxPhoto.id];
+                    const isActivePersonFace =
+                      Boolean(personMatchedBox) &&
+                      Math.abs(face.x - personMatchedBox!.x) < 0.03 &&
+                      Math.abs(face.y - personMatchedBox!.y) < 0.03;
+                    return (
+                      <FaceReticleBox
+                        key={`${lightboxPhoto.id}-face-${idx}`}
+                        box={{
+                          leftPct: Math.max(0, Math.min(1, face.x)) * 100,
+                          topPct: Math.max(0, Math.min(1, face.y)) * 100,
+                          widthPct: Math.max(0.02, Math.min(1, face.width)) * 100,
+                          heightPct: Math.max(0.02, Math.min(1, face.height)) * 100,
+                        }}
+                        tone={isActivePersonFace ? 'accent' : 'white'}
+                        label={
+                          isActivePersonFace && activePersonAlbum
+                            ? `${activePersonAlbum.confidenceByPhoto?.[lightboxPhoto.id] ?? 99}% ${activePersonAlbum.name}`
+                            : `Face ${idx + 1}`
+                        }
+                        animated={isActivePersonFace}
+                      />
+                    );
+                  })}
               </div>
             </div>
 
@@ -1550,6 +1690,7 @@ export default function OccasionDetailPage() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

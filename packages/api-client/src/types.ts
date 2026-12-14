@@ -269,6 +269,13 @@ export interface SaveFacesResponse {
   savedCount: number;
 }
 
+export interface MatchedFaceBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface MatchedPhotoItem {
   id: string;
   fileName: string;
@@ -276,6 +283,7 @@ export interface MatchedPhotoItem {
   height: number | null;
   distance: number;
   confidence: number;
+  matchedFace?: MatchedFaceBox | null;
   thumbnailUrl: string;
   serveUrl: string;
   createdAt: string;
@@ -299,6 +307,9 @@ export interface SmartAlbumPublic {
   type: string;
   coverPhotoId: string | null;
   coverUrl: string | null;
+  faceBox?: MatchedFaceBox | null;
+  faceBoxesByPhoto?: Record<string, MatchedFaceBox>;
+  confidenceByPhoto?: Record<string, number>;
   photoCount: number;
   photoIds: string[];
   createdAt: string;
@@ -625,6 +636,7 @@ export interface GroupGalleryResponse {
   isStudioTeam: boolean;
   membership: GroupMemberPublic | null;
   rsvp?: OccasionRsvpSummary | null;
+  smartAlbums?: SmartAlbumPublic[];
   photos: GroupGalleryPhotoItem[];
 }
 

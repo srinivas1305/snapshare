@@ -96,7 +96,7 @@ export default function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-neutral-200/80">
+    <header className="sticky top-0 z-40 bg-[#faf9f7]/85 backdrop-blur-md border-b border-neutral-200/75">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <div className="flex items-center justify-between h-16">
           <Link
@@ -120,20 +120,20 @@ export default function Navbar() {
               <>
                 <Link
                   to="/dashboard"
-                  className={`text-sm px-3 py-1.5 rounded-lg transition-all duration-150 ${
+                  className={`text-sm px-3.5 py-1.5 rounded-full transition-all duration-150 ${
                     pathname === '/dashboard'
-                      ? 'text-neutral-900 font-medium bg-stone-100 border border-neutral-200/70'
-                      : 'text-neutral-500 hover:text-neutral-900 hover:bg-stone-50'
+                      ? 'text-neutral-900 font-medium bg-white shadow-xs border border-neutral-200/80'
+                      : 'text-neutral-500 hover:text-neutral-900 hover:bg-white/70'
                   }`}
                 >
                   Dashboard
                 </Link>
                 <Link
                   to="/occasions/new"
-                  className={`text-sm px-3 py-1.5 rounded-lg transition-all duration-150 ${
+                  className={`text-sm px-3.5 py-1.5 rounded-full transition-all duration-150 ${
                     pathname === '/occasions/new'
-                      ? 'text-neutral-900 font-medium bg-stone-100 border border-neutral-200/70'
-                      : 'text-neutral-500 hover:text-neutral-900 hover:bg-stone-50'
+                      ? 'text-neutral-900 font-medium bg-white shadow-xs border border-neutral-200/80'
+                      : 'text-neutral-500 hover:text-neutral-900 hover:bg-white/70'
                   }`}
                 >
                   New occasion

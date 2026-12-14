@@ -6,7 +6,7 @@ import {
   shiftTimeHm,
   toDateInputValue,
 } from '@snapshare/shared';
-import { ArrowLeft, Bell, Lock } from 'lucide-react';
+import { ArrowLeft, Bell, Calendar, Lock, MapPin, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -106,28 +106,36 @@ export default function NewOccasionPage() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-6">
-      <div className="space-y-2 border-b border-neutral-200/80 pb-5">
-        <Link
-          to={initialCircleId ? `/circles/${initialCircleId}` : '/dashboard'}
-          className="inline-flex items-center gap-1.5 text-xs font-mono text-neutral-500 hover:text-neutral-900 transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          {initialCircleId && activeCircle
-            ? `Back to ${activeCircle.name}`
-            : initialCircleId
-            ? 'Back to group'
-            : 'Back to occasions'}
-        </Link>
-        <div>
-          <span className="section-kicker">
-            {activeCircle ? `Group Occasion · ${activeCircle.name}` : 'New Event Gallery'}
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-display font-bold text-neutral-900 mt-0.5">
-            {activeCircle ? `Create Occasion in ${activeCircle.name}` : 'Create Occasion'}
-          </h1>
+    <div className="relative overflow-x-clip">
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top,rgba(200,90,50,0.08),transparent_70%)]"
+        aria-hidden="true"
+      />
+      <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-6">
+        <div className="space-y-2 border-b border-neutral-200/80 pb-5">
+          <Link
+            to={initialCircleId ? `/circles/${initialCircleId}` : '/dashboard'}
+            className="inline-flex items-center gap-1.5 text-xs font-mono text-neutral-500 hover:text-neutral-900 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            {initialCircleId && activeCircle
+              ? `Back to ${activeCircle.name}`
+              : initialCircleId
+              ? 'Back to group'
+              : 'Back to occasions'}
+          </Link>
+          <div>
+            <span className="section-kicker">
+              {activeCircle ? `Group Occasion · ${activeCircle.name}` : 'New Event Gallery'}
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-neutral-900 mt-0.5">
+              {activeCircle ? `Create Occasion in ${activeCircle.name}` : 'Create Occasion'}
+            </h1>
+          </div>
         </div>
-      </div>
+
+        <div className="grid lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-8 space-y-6">
 
       {selectedCircleId && (
         <div className="surface-card border-l-4 border-l-accent p-4 flex items-start gap-3 text-xs">
@@ -417,6 +425,68 @@ export default function NewOccasionPage() {
           </button>
         </div>
       </form>
+          </div>
+
+          <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-4">
+            <div className="surface-card overflow-hidden shadow-[0_24px_60px_-28px_rgba(24,20,16,0.16)]">
+              <div className="h-1.5 w-full" style={{ backgroundColor: accentColor }} />
+              <div className="px-4 py-3 bg-stone-50/80 border-b border-neutral-200/70 flex items-center justify-between text-[11px] font-mono text-neutral-500">
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-accent" />
+                  Live Guest Preview
+                </span>
+                <span>{selectedCircleId ? 'Group Only' : 'QR + Selfie'}</span>
+              </div>
+              <div className="p-5 space-y-4">
+                <div className="space-y-1">
+                  <p className="text-[11px] font-mono uppercase tracking-wider text-neutral-400">
+                    {brandName.trim() || 'Studio Gallery'}
+                  </p>
+                  <h2 className="text-lg font-display font-bold text-neutral-900">
+                    {name.trim() || 'Meera & Rohan Wedding'}
+                  </h2>
+                  <p className="text-xs text-neutral-500 inline-flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5" />
+                    {formatEventDateTime(plannedIso)}
+                  </p>
+                  {(venue.venueName || venue.venueAddress) && (
+                    <p className="text-xs text-neutral-600 inline-flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 shrink-0 text-accent" />
+                      <span className="truncate">{venue.venueName || venue.venueAddress}</span>
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-xl bg-neutral-950 text-white p-3.5 space-y-2 text-xs">
+                  <div className="flex items-center justify-between text-neutral-300 tabular-nums">
+                    <span>Guest expiry</span>
+                    <span className="font-mono text-white">
+                      {durationDays ? `${durationDays} days` : 'Unlimited'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-neutral-300 tabular-nums">
+                    <span>Day alert</span>
+                    <span className="font-mono text-white">
+                      {notifyEnabled ? notifyTime : 'Off'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-neutral-300">
+                    <span>Slideshow</span>
+                    <span className="font-mono text-white">
+                      {slideshowEnabled ? `Live (${slideshowInterval}s)` : 'Private only'}
+                    </span>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-neutral-500 leading-relaxed">
+                  {description.trim() ||
+                    'Guests scan the venue QR code, snap a 2-second selfie, and only unlock photos featuring them.'}
+                </p>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
     </div>
   );
 }

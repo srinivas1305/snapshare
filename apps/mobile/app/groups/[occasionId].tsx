@@ -5,14 +5,18 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Bell,
   BellOff,
+  Check,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   Lock,
   MessageSquare,
   ScanFace,
   Send,
+  Sparkles,
   Trash2,
 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -28,8 +32,10 @@ import {
   View,
 } from 'react-native';
 import BrandMark from '@/components/BrandMark';
+import { FaceReticleOverlay, projectFaceBoxForCover } from '@/components/FaceReticleOverlay';
 import FaceScanPanel from '@/components/FaceScanPanel';
 import OccasionRsvpCard from '@/components/OccasionRsvpCard';
+import PeopleFilterStrip, { type MobilePeopleFilterMode } from '@/components/PeopleFilterStrip';
 import PhotoLightboxModal from '@/components/PhotoLightboxModal';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import VenueLocationCard from '@/components/VenueLocationCard';
@@ -45,6 +51,9 @@ export default function GroupGalleryScreen() {
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<GroupTab>('photos');
+  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
+  const [peopleFilterMode, setPeopleFilterMode] = useState<MobilePeopleFilterMode>('highlight');
+  const [showFaceBoxes, setShowFaceBoxes] = useState(true);
   const [lightbox, setLightbox] = useState<GroupGalleryPhotoItem | null>(null);
   const [reactionOverrides, setReactionOverrides] = useState<Record<string, PhotoReactionSummary>>({});
   const [reactingId, setReactingId] = useState<string | null>(null);
@@ -125,6 +134,23 @@ export default function GroupGalleryScreen() {
 
   const muted = Boolean(gallery.notificationsMuted);
   const messages = chatQuery.data?.messages ?? [];
+  const smartAlbums = gallery.smartAlbums ?? [];
+  const personAlbums = useMemo(
+    () => smartAlbums.filter((a) => a.type === 'PERSON' && a.photoCount > 0),
+    [smartAlbums]
+  );
+  const selectedPerson = useMemo(
+    () => personAlbums.find((a) => a.id === selectedPersonId) ?? null,
+    [personAlbums, selectedPersonId]
+  );
+  const selectedPersonPhotoIds = useMemo(
+    () => new Set(selectedPerson?.photoIds ?? []),
+    [selectedPerson]
+  );
+  const displayedPhotos = useMemo(() => {
+    if (!selectedPerson || peopleFilterMode !== 'only') return gallery.photos;
+    return gallery.photos.filter((p) => selectedPersonPhotoIds.has(p.id));
+  }, [gallery.photos, selectedPerson, peopleFilterMode, selectedPersonPhotoIds]);
 
   return (
     <KeyboardAvoidingView
@@ -194,6 +220,24 @@ export default function GroupGalleryScreen() {
               variant="card"
             />
           </View>
+          <View style={styles.obsidianStrip}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+              <Sparkles size={13} color="#FF9B71" />
+              <Text style={styles.obsidianText} numberOfLines={1}>
+                {gallery.photoCount} Photos · {gallery.faceProcessedCount} Indexed
+                {personAlbums.length > 0 ? ` · ${personAlbums.length} People` : ''}
+              </Text>
+            </View>
+            {selectedPerson ? (
+              <Pressable
+                onPress={() => setShowFaceBoxes((prev) => !prev)}
+                style={styles.obsidianToggle}
+              >
+                {showFaceBoxes ? <Eye size={12} color="#fff" /> : <EyeOff size={12} color="#a3a3a3" />}
+                <Text style={styles.obsidianToggleTxt}>Reticles</Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
 
         {gallery.rsvp ? <OccasionRsvpCard occasionId={gallery.id} rsvp={gallery.rsvp} /> : null}
@@ -240,18 +284,56 @@ export default function GroupGalleryScreen() {
 
         {tab === 'photos' && (
           <View style={styles.photoList}>
-            {gallery.photos.length === 0 ? (
+            {personAlbums.length > 0 && (
+              <PeopleFilterStrip
+                albums={smartAlbums}
+                mediaToken={gallery.mediaToken}
+                totalPhotoCount={gallery.photos.length}
+                selectedPersonId={selectedPersonId}
+                onSelectPerson={(album) => setSelectedPersonId(album?.id ?? null)}
+                filterMode={peopleFilterMode}
+                onFilterModeChange={setPeopleFilterMode}
+              />
+            )}
+
+            {displayedPhotos.length === 0 ? (
               <View style={[ui.card, { padding: 28, alignItems: 'center', gap: 6 }]}>
                 <ImageIcon size={24} color={colors.subtle} />
                 <Text style={styles.sub}>No photos uploaded to this occasion yet.</Text>
               </View>
             ) : (
-              gallery.photos.map((photo) => {
+              displayedPhotos.map((photo) => {
                 const thumbUrl = resolveMediaUrl(photo.thumbnailUrl, gallery.mediaToken);
+                const isMatch = selectedPerson ? selectedPersonPhotoIds.has(photo.id) : true;
+                const dimCard = Boolean(
+                  selectedPerson && peopleFilterMode === 'highlight' && !isMatch
+                );
+                const rawBox =
+                  selectedPerson && isMatch
+                    ? selectedPerson.faceBoxesByPhoto?.[photo.id]
+                    : undefined;
+                const projected = projectFaceBoxForCover(rawBox, photo.width, photo.height, 1.4);
+                const conf =
+                  selectedPerson && isMatch
+                    ? selectedPerson.confidenceByPhoto?.[photo.id]
+                    : undefined;
                 return (
-                  <View key={photo.id} style={[ui.card, { overflow: 'hidden' }]}>
-                    <Pressable onPress={() => setLightbox(photo)}>
+                  <View
+                    key={photo.id}
+                    style={[
+                      ui.card,
+                      { overflow: 'hidden' },
+                      dimCard && { opacity: 0.32 },
+                    ]}
+                  >
+                    <Pressable onPress={() => setLightbox(photo)} style={styles.photoWrap}>
                       <Image source={{ uri: thumbUrl }} style={styles.photoImg} resizeMode="cover" />
+                      {showFaceBoxes && projected ? <FaceReticleOverlay rect={projected} /> : null}
+                      {typeof conf === 'number' && (
+                        <View style={styles.confBadge}>
+                          <Text style={styles.confText}>{conf}% match</Text>
+                        </View>
+                      )}
                     </Pressable>
                     <View style={{ padding: 10, gap: 6 }}>
                       <Text style={styles.photoFile} numberOfLines={1}>
@@ -362,6 +444,22 @@ export default function GroupGalleryScreen() {
           imageUrl={resolveMediaUrl(lightbox.serveUrl, gallery.mediaToken)}
           downloadUrl={resolveMediaUrl(lightbox.serveUrl, gallery.mediaToken)}
           fileName={lightbox.fileName}
+          photoWidth={lightbox.width}
+          photoHeight={lightbox.height}
+          faceBoxes={
+            selectedPerson?.faceBoxesByPhoto?.[lightbox.id]
+              ? [
+                  {
+                    box: selectedPerson.faceBoxesByPhoto[lightbox.id],
+                    tone: 'accent',
+                    label:
+                      typeof selectedPerson.confidenceByPhoto?.[lightbox.id] === 'number'
+                        ? `${selectedPerson.confidenceByPhoto[lightbox.id]}% ${selectedPerson.name}`
+                        : selectedPerson.name,
+                  },
+                ]
+              : undefined
+          }
           reactionSummary={reactionOverrides[lightbox.id] ?? lightbox.reactionSummary}
           reactionBusy={reactingId === lightbox.id}
           showReactorsButton
@@ -421,10 +519,61 @@ const styles = StyleSheet.create({
   photoList: {
     gap: 12,
   },
+  photoWrap: {
+    position: 'relative',
+    aspectRatio: 1.4,
+    width: '100%',
+    backgroundColor: colors.well,
+    overflow: 'hidden',
+  },
   photoImg: {
     width: '100%',
-    height: 220,
-    backgroundColor: colors.well,
+    height: '100%',
+  },
+  confBadge: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    backgroundColor: 'rgba(10,10,10,0.85)',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  confText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontFamily: monoFont,
+    fontWeight: '700',
+  },
+  obsidianStrip: {
+    backgroundColor: '#0a0a0a',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  obsidianText: {
+    color: '#e5e5e5',
+    fontSize: 11,
+    fontFamily: monoFont,
+  },
+  obsidianToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  obsidianToggleTxt: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '600',
   },
   photoFile: {
     fontSize: 11,

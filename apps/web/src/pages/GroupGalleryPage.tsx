@@ -2,6 +2,7 @@ import {
   ApiError,
   type GroupGalleryPhotoItem,
   type PhotoReactionSummary,
+  type SmartAlbumPublic,
 } from '@snapshare/api-client';
 import { formatEventDate } from '@snapshare/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -13,6 +14,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Eye,
+  EyeOff,
   Heart,
   Images,
   Lock,
@@ -20,15 +23,21 @@ import {
   ScanFace,
   Search,
   Send,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
 import DeliveryPanel from '@/components/DeliveryPanel';
+import {
+  FaceReticleBox,
+  projectFaceBoxToObjectCover,
+} from '@/components/FaceReticleBox';
 import FaceScanSection from '@/components/FaceScanSection';
 import GroupChatPanel from '@/components/GroupChatPanel';
 import OccasionRsvpWidget from '@/components/OccasionRsvpWidget';
+import PeopleFilterBar, { type PeopleFilterMode } from '@/components/PeopleFilterBar';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import VenueLocationCard from '@/components/VenueLocationCard';
 import { api, resolveMediaUrl, triggerBlobDownload } from '@/lib/api';
@@ -48,6 +57,9 @@ export default function GroupGalleryPage() {
   const [tab, setTab] = useState<GroupTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [likedOnly, setLikedOnly] = useState(false);
+  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
+  const [peopleFilterMode, setPeopleFilterMode] = useState<PeopleFilterMode>('highlight');
+  const [showFaceBoxes, setShowFaceBoxes] = useState(true);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
   const [lightboxPhoto, setLightboxPhoto] = useState<GroupGalleryPhotoItem | null>(null);
@@ -74,6 +86,19 @@ export default function GroupGalleryPage() {
 
   const group = galleryQuery.data;
   const photos = group?.photos ?? [];
+  const smartAlbums = group?.smartAlbums ?? [];
+  const personAlbums = useMemo(
+    () => smartAlbums.filter((a) => a.type === 'PERSON' && a.photoCount > 0),
+    [smartAlbums]
+  );
+  const selectedPerson: SmartAlbumPublic | null = useMemo(
+    () => personAlbums.find((a) => a.id === selectedPersonId) ?? null,
+    [personAlbums, selectedPersonId]
+  );
+  const selectedPersonPhotoIds = useMemo(
+    () => new Set(selectedPerson?.photoIds ?? []),
+    [selectedPerson]
+  );
   const muted = localMuted ?? Boolean(group?.notificationsMuted);
 
   useEffect(() => {
@@ -107,17 +132,28 @@ export default function GroupGalleryPage() {
   const filteredPhotos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return photos.filter((p) => {
+      if (selectedPerson && peopleFilterMode === 'only' && !selectedPersonPhotoIds.has(p.id)) {
+        return false;
+      }
       if (likedOnly && ((reactionOverrides[p.id] ?? p.reactionSummary)?.totalCount ?? 0) === 0) {
         return false;
       }
       if (q && !p.fileName.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [photos, searchQuery, likedOnly, reactionOverrides]);
+  }, [
+    photos,
+    searchQuery,
+    likedOnly,
+    reactionOverrides,
+    selectedPerson,
+    peopleFilterMode,
+    selectedPersonPhotoIds,
+  ]);
 
   useEffect(() => {
     lastClickedIdxRef.current = null;
-  }, [searchQuery, likedOnly, tab]);
+  }, [searchQuery, likedOnly, tab, selectedPersonId, peopleFilterMode]);
 
   useEffect(() => {
     if (!lightboxPhoto || filteredPhotos.length === 0) return;
@@ -217,10 +253,15 @@ export default function GroupGalleryPage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 pb-24 space-y-6">
-      <header className="surface-card overflow-hidden">
-        <div className="h-1 w-full" style={{ backgroundColor: group.accentColor }} />
-        <div className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+    <div className="relative overflow-x-clip">
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_at_top,rgba(200,90,50,0.09),transparent_70%)]"
+        aria-hidden="true"
+      />
+      <div className="relative max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 pb-24 space-y-6">
+        <header className="surface-card overflow-hidden shadow-[0_24px_60px_-28px_rgba(24,20,16,0.16)]">
+          <div className="h-1.5 w-full" style={{ backgroundColor: group.accentColor }} />
+          <div className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
             <BrandMark
               logoUrl={group.logoUrl}
@@ -326,26 +367,40 @@ export default function GroupGalleryPage() {
             />
           </div>
         )}
-        <div className="px-5 sm:px-6 py-2.5 bg-stone-50/70 border-t border-neutral-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-neutral-500">
-            {muted
-              ? 'Group message notifications are muted for this occasion.'
-              : 'You will be notified for new group chat messages.'}
-          </span>
-          <button
-            type="button"
-            disabled={togglingMute}
-            onClick={() => void handleToggleMute()}
-            aria-pressed={muted}
-            className={`text-xs py-1 px-2.5 rounded-lg border inline-flex items-center gap-1.5 transition-colors ${
-              muted
-                ? 'bg-amber-50 border-amber-200 text-amber-900 font-medium'
-                : 'bg-white border-neutral-200 text-neutral-700 hover:border-neutral-300'
-            }`}
-          >
-            {muted ? <BellOff className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
-            {muted ? 'Unmute notifications' : 'Mute notifications'}
-          </button>
+        <div className="bg-neutral-950 text-white px-5 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-4 tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-neutral-200">
+              <Sparkles className="w-3.5 h-3.5 text-[#FF9B71]" />
+              <span>{group.photoCount} Photos</span>
+            </span>
+            <span className="text-neutral-600">·</span>
+            <span className="text-neutral-300">{group.faceProcessedCount} AI-indexed</span>
+            {personAlbums.length > 0 && (
+              <>
+                <span className="text-neutral-600">·</span>
+                <span className="text-neutral-300">{personAlbums.length} People clustered</span>
+              </>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="hidden md:inline text-[11px] text-neutral-400">
+              {muted ? 'Alerts muted' : 'Chat notifications on'}
+            </span>
+            <button
+              type="button"
+              disabled={togglingMute}
+              onClick={() => void handleToggleMute()}
+              aria-pressed={muted}
+              className={`text-xs py-1 px-2.5 rounded-lg border inline-flex items-center gap-1.5 transition-colors ${
+                muted
+                  ? 'bg-amber-500/20 border-amber-400/40 text-amber-200 font-medium'
+                  : 'bg-white/10 border-white/15 text-neutral-100 hover:bg-white/15'
+              }`}
+            >
+              {muted ? <BellOff className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+              {muted ? 'Unmute notifications' : 'Mute notifications'}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -353,6 +408,19 @@ export default function GroupGalleryPage() {
 
       {tab === 'all' ? (
         <section className="space-y-5">
+          {personAlbums.length > 0 && (
+            <PeopleFilterBar
+              albums={smartAlbums}
+              mediaToken={group.mediaToken}
+              totalPhotoCount={photos.length}
+              selectedPersonId={selectedPersonId}
+              onSelectPerson={(album) => setSelectedPersonId(album?.id ?? null)}
+              filterMode={peopleFilterMode}
+              onFilterModeChange={setPeopleFilterMode}
+              onSelectMatchedPhotos={(ids) => setSelectedIds(new Set(ids))}
+            />
+          )}
+
           {photos.length > 0 && (
             <div className="surface-card p-3.5 flex flex-wrap items-center justify-between gap-3">
               <div className="relative flex-1 min-w-[200px] sm:max-w-xs">
@@ -367,6 +435,24 @@ export default function GroupGalleryPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {selectedPerson && (
+                  <button
+                    type="button"
+                    onClick={() => setShowFaceBoxes((prev) => !prev)}
+                    className={`text-xs py-1.5 px-3 rounded-lg border inline-flex items-center gap-1.5 transition-colors ${
+                      showFaceBoxes
+                        ? 'bg-neutral-900 border-neutral-900 text-white font-medium'
+                        : 'bg-white border-neutral-200 text-neutral-700 hover:border-neutral-300'
+                    }`}
+                  >
+                    {showFaceBoxes ? (
+                      <Eye className="w-3.5 h-3.5" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    )}
+                    Face boxes
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setLikedOnly((prev) => !prev)}
@@ -417,14 +503,35 @@ export default function GroupGalleryPage() {
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
               {filteredPhotos.map((photo, index) => {
                 const isSelected = selectedIds.has(photo.id);
+                const isPersonMatch = selectedPerson ? selectedPersonPhotoIds.has(photo.id) : true;
+                const dimUnmatched = Boolean(
+                  selectedPerson && peopleFilterMode === 'highlight' && !isPersonMatch
+                );
+                const rawFaceBox =
+                  isPersonMatch && selectedPerson
+                    ? selectedPerson.faceBoxesByPhoto?.[photo.id]
+                    : undefined;
+                const projectedFace = projectFaceBoxToObjectCover(
+                  rawFaceBox,
+                  photo.width,
+                  photo.height,
+                  1
+                );
+                const matchConf =
+                  isPersonMatch && selectedPerson
+                    ? selectedPerson.confidenceByPhoto?.[photo.id]
+                    : undefined;
+
                 return (
                   <div
                     key={photo.id}
-                    className={`group rounded-xl border overflow-hidden bg-white transition-all duration-150 ${
+                    className={`group rounded-2xl border overflow-hidden bg-white transition-all duration-200 ${
                       isSelected
-                        ? 'border-neutral-900 ring-2 ring-neutral-900/15'
+                        ? 'border-neutral-900 ring-2 ring-neutral-900/15 shadow-sm'
+                        : selectedPerson && isPersonMatch
+                        ? 'border-neutral-900/70 ring-1 ring-neutral-900/10 shadow-sm'
                         : 'border-neutral-200/90 hover:border-neutral-300'
-                    }`}
+                    } ${dimUnmatched ? 'opacity-30 grayscale contrast-75 hover:opacity-70' : ''}`}
                   >
                     <div className="relative aspect-square bg-stone-100 overflow-hidden">
                       <button
@@ -435,10 +542,19 @@ export default function GroupGalleryPage() {
                         <img
                           src={resolveMediaUrl(photo.thumbnailUrl, group.mediaToken)}
                           alt={photo.fileName}
+                          style={
+                            projectedFace
+                              ? { objectPosition: projectedFace.objectPosition }
+                              : undefined
+                          }
                           className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                           loading="lazy"
                         />
                       </button>
+
+                      {showFaceBoxes && projectedFace && (
+                        <FaceReticleBox box={projectedFace} tone="white" animated={true} />
+                      )}
 
                       <button
                         type="button"
@@ -452,6 +568,12 @@ export default function GroupGalleryPage() {
                       >
                         ✓
                       </button>
+
+                      {typeof matchConf === 'number' && (
+                        <span className="absolute bottom-2.5 right-2.5 text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-neutral-950/85 backdrop-blur-sm text-white border border-white/15 shadow-sm">
+                          {matchConf}% match
+                        </span>
+                      )}
                     </div>
 
                     <div className="px-3 py-2 flex items-center justify-between gap-2 text-[11px] border-t border-neutral-100">
@@ -569,6 +691,24 @@ export default function GroupGalleryPage() {
                 )}
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {selectedPerson?.faceBoxesByPhoto?.[lightboxPhoto.id] && (
+                  <button
+                    type="button"
+                    onClick={() => setShowFaceBoxes((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                      showFaceBoxes
+                        ? 'bg-[#C85A32] text-white'
+                        : 'bg-white/10 text-neutral-200 hover:bg-white/20'
+                    }`}
+                  >
+                    {showFaceBoxes ? (
+                      <Eye className="w-3.5 h-3.5" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    )}
+                    {showFaceBoxes ? 'Hide Face Box' : 'Show Face Box'}
+                  </button>
+                )}
                 {filteredPhotos.length > 1 && (
                   <div className="inline-flex items-center gap-1">
                     <button
@@ -615,11 +755,34 @@ export default function GroupGalleryPage() {
                 </button>
               </div>
             </div>
-            <img
-              src={resolveMediaUrl(lightboxPhoto.serveUrl, group.mediaToken)}
-              alt={lightboxPhoto.fileName}
-              className="max-h-[78vh] mx-auto rounded-lg object-contain"
-            />
+            <div className="relative flex items-center justify-center">
+              <div className="relative inline-block">
+                <img
+                  src={resolveMediaUrl(lightboxPhoto.serveUrl, group.mediaToken)}
+                  alt={lightboxPhoto.fileName}
+                  className="block max-h-[78vh] max-w-full w-auto h-auto rounded-lg object-contain"
+                />
+                {showFaceBoxes &&
+                  selectedPerson?.faceBoxesByPhoto?.[lightboxPhoto.id] && (
+                    <FaceReticleBox
+                      box={{
+                        leftPct: selectedPerson.faceBoxesByPhoto[lightboxPhoto.id].x * 100,
+                        topPct: selectedPerson.faceBoxesByPhoto[lightboxPhoto.id].y * 100,
+                        widthPct: selectedPerson.faceBoxesByPhoto[lightboxPhoto.id].width * 100,
+                        heightPct:
+                          selectedPerson.faceBoxesByPhoto[lightboxPhoto.id].height * 100,
+                      }}
+                      tone="accent"
+                      label={
+                        typeof selectedPerson.confidenceByPhoto?.[lightboxPhoto.id] === 'number'
+                          ? `${selectedPerson.confidenceByPhoto[lightboxPhoto.id]}% ${selectedPerson.name}`
+                          : selectedPerson.name
+                      }
+                      animated={true}
+                    />
+                  )}
+              </div>
+            </div>
             <div className="flex justify-center">
               <PhotoReactionsBar
                 photoId={lightboxPhoto.id}
@@ -634,6 +797,7 @@ export default function GroupGalleryPage() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

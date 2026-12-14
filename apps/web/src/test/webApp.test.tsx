@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import FaceScanSection from '@/components/FaceScanSection';
 import Navbar from '@/components/Navbar';
 import OccasionGroupPanel from '@/components/OccasionGroupPanel';
 import PhotoUploader from '@/components/PhotoUploader';
@@ -1557,5 +1558,181 @@ describe('Phase 2 React web UI', () => {
     circleSpy.mockRestore();
     chatSpy.mockRestore();
     muteSpy.mockRestore();
+  });
+
+  it('draws face reticles on matched photos and toggles Face Box in FaceScanSection lightbox', async () => {
+    const matchSpy = vi.spyOn(api.faces, 'matchGuestSelfieImage').mockResolvedValue({
+      occasionId: 'occ-scan-1',
+      sensitivity: 'balanced',
+      threshold: 0.56,
+      matchToken: 'tok-scan-1',
+      indexedPhotoCount: 12,
+      totalPhotoCount: 12,
+      matches: [
+        {
+          id: 'pm-1',
+          fileName: 'sangeet-riya.jpg',
+          width: 1000,
+          height: 1000,
+          distance: 0.22,
+          confidence: 97,
+          matchedFace: { x: 0.25, y: 0.2, width: 0.3, height: 0.3 },
+          thumbnailUrl: '/api/v1/photos/pm-1/serve?type=thumb',
+          serveUrl: '/api/v1/photos/pm-1/serve',
+          createdAt: '2026-12-10T10:00:00Z',
+        },
+        {
+          id: 'pm-2',
+          fileName: 'mandap-riya.jpg',
+          width: 1200,
+          height: 800,
+          distance: 0.28,
+          confidence: 94,
+          matchedFace: { x: 0.4, y: 0.15, width: 0.2, height: 0.3 },
+          thumbnailUrl: '/api/v1/photos/pm-2/serve?type=thumb',
+          serveUrl: '/api/v1/photos/pm-2/serve',
+          createdAt: '2026-12-10T10:05:00Z',
+        },
+      ],
+    });
+
+    const { container } = renderWithProviders(
+      <FaceScanSection
+        accessCode="RETICLE1"
+        accentColor="#C85A32"
+        indexedPhotoCount={12}
+      />
+    );
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput).toBeTruthy();
+    const selfieFile = new File(['fake-jpg'], 'selfie.jpg', { type: 'image/jpeg' });
+    fireEvent.change(fileInput, { target: { files: [selfieFile] } });
+
+    expect(await screen.findByText('Your Matched Photos (2)')).toBeInTheDocument();
+    expect(screen.getAllByTestId('face-reticle-box')).toHaveLength(2);
+    expect(screen.getByText('97% match')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByAltText('sangeet-riya.jpg'));
+    expect(await screen.findByRole('button', { name: 'Hide Face Box' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('face-reticle-box')).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Face Box' }));
+    expect(screen.queryByTestId('face-reticle-box')).not.toBeInTheDocument();
+
+    matchSpy.mockRestore();
+  });
+
+  it('filters and highlights matched person faces in GroupGalleryPage PeopleFilterBar', async () => {
+    const gallerySpy = vi.spyOn(api.groups, 'getGallery').mockResolvedValue({
+      id: 'occ-grp-faces',
+      name: 'Riya & Kabir Reception',
+      description: 'Night celebrations',
+      date: '2027-01-15T18:00:00Z',
+      expiresAt: '2027-01-25T18:00:00Z',
+      isExpired: false,
+      accessCode: 'PARTY99',
+      brandName: 'SnapShare Studio',
+      accentColor: '#C85A32',
+      logoUrl: null,
+      photographerBio: null,
+      photoCount: 2,
+      faceProcessedCount: 2,
+      mediaToken: 'grp-media-tok',
+      isStudioTeam: false,
+      membership: {
+        id: 'gm-1',
+        occasionId: 'occ-grp-faces',
+        userId: 'u-riya',
+        userName: 'Riya',
+        userEmail: 'riya@example.com',
+        requestedName: 'Riya',
+        note: null,
+        status: 'APPROVED',
+        createdAt: '2026-12-10T10:00:00Z',
+        reviewedAt: '2026-12-10T10:01:00Z',
+      },
+      smartAlbums: [
+        {
+          id: 'alb-riya',
+          occasionId: 'occ-grp-faces',
+          name: 'Riya',
+          type: 'PERSON',
+          coverPhotoId: 'p-riya',
+          coverUrl: '/api/v1/photos/p-riya/serve?type=thumb',
+          faceBox: { x: 0.2, y: 0.2, width: 0.25, height: 0.25 },
+          faceBoxesByPhoto: {
+            'p-riya': { x: 0.2, y: 0.2, width: 0.25, height: 0.25 },
+          },
+          confidenceByPhoto: { 'p-riya': 98 },
+          photoCount: 1,
+          photoIds: ['p-riya'],
+          createdAt: '2026-12-10T10:00:00Z',
+        },
+        {
+          id: 'alb-kabir',
+          occasionId: 'occ-grp-faces',
+          name: 'Kabir',
+          type: 'PERSON',
+          coverPhotoId: 'p-kabir',
+          coverUrl: '/api/v1/photos/p-kabir/serve?type=thumb',
+          faceBox: { x: 0.4, y: 0.2, width: 0.2, height: 0.2 },
+          faceBoxesByPhoto: {
+            'p-kabir': { x: 0.4, y: 0.2, width: 0.2, height: 0.2 },
+          },
+          confidenceByPhoto: { 'p-kabir': 95 },
+          photoCount: 1,
+          photoIds: ['p-kabir'],
+          createdAt: '2026-12-10T10:00:00Z',
+        },
+      ],
+      photos: [
+        {
+          id: 'p-riya',
+          fileName: 'riya-portrait.jpg',
+          width: 1000,
+          height: 1000,
+          faceProcessed: true,
+          faceCount: 1,
+          thumbnailUrl: '/api/v1/photos/p-riya/serve?type=thumb',
+          serveUrl: '/api/v1/photos/p-riya/serve',
+          createdAt: '2026-12-10T10:00:00Z',
+        },
+        {
+          id: 'p-kabir',
+          fileName: 'kabir-toast.jpg',
+          width: 1000,
+          height: 1000,
+          faceProcessed: true,
+          faceCount: 1,
+          thumbnailUrl: '/api/v1/photos/p-kabir/serve?type=thumb',
+          serveUrl: '/api/v1/photos/p-kabir/serve',
+          createdAt: '2026-12-10T10:02:00Z',
+        },
+      ],
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/groups/:occasionId" element={<GroupGalleryPage />} />
+      </Routes>,
+      '/groups/occ-grp-faces'
+    );
+
+    expect(await screen.findByTestId('people-filter-bar')).toBeInTheDocument();
+    expect(screen.getByText('Riya')).toBeInTheDocument();
+    expect(screen.getByText('Kabir')).toBeInTheDocument();
+    expect(screen.getByText('Show all (2)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Riya'));
+    expect(await screen.findByText('98% match')).toBeInTheDocument();
+    expect(screen.getAllByTestId('face-reticle-box')).toHaveLength(1);
+    expect(screen.getByText('kabir-toast.jpg')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Only \(1\)/i }));
+    expect(screen.queryByText('kabir-toast.jpg')).not.toBeInTheDocument();
+    expect(screen.getByText('riya-portrait.jpg')).toBeInTheDocument();
+
+    gallerySpy.mockRestore();
   });
 });

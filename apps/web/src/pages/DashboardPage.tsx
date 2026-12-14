@@ -12,6 +12,7 @@ import {
   Lock,
   MessageCircle,
   Plus,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -224,25 +225,53 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200/80 pb-6">
-        <div className="space-y-1">
-          <h1 className="text-2xl sm:text-3xl font-display font-bold text-neutral-900">
-            Your Occasions
-          </h1>
-          <p className="text-xs text-neutral-500 tabular-nums">
-            {occasionsQuery.isLoading
-              ? 'Loading your studio workspace...'
-              : occasions.length === 0
-              ? 'Create an event gallery to upload photos and share a guest QR code.'
-              : `${occasions.length} occasion${occasions.length === 1 ? '' : 's'} · ${totalPhotos} photo${totalPhotos === 1 ? '' : 's'} · ${overallPct}% face-indexed`}
-          </p>
-        </div>
-        <Link to="/occasions/new" className="btn-primary">
-          <Plus className="w-4 h-4" />
-          New occasion
-        </Link>
-      </div>
+    <div className="relative overflow-x-clip">
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_at_top,rgba(200,90,50,0.09),transparent_70%)]"
+        aria-hidden="true"
+      />
+      <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+        <section className="surface-card overflow-hidden shadow-[0_24px_60px_-28px_rgba(24,20,16,0.16)]">
+          <div className="p-6 sm:p-8 flex flex-wrap items-end justify-between gap-4 bg-white">
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.16em] text-neutral-500">
+                <span className="w-1.5 h-1.5 rounded-full bg-accent" aria-hidden="true" />
+                Studio &amp; Crew Workspace
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-neutral-900">
+                Your Occasions
+              </h1>
+              <p className="text-xs text-neutral-500 tabular-nums">
+                {occasionsQuery.isLoading
+                  ? 'Loading your studio workspace...'
+                  : occasions.length === 0
+                  ? 'Create an event gallery to upload photos and share a guest QR code.'
+                  : `${occasions.length} occasion${occasions.length === 1 ? '' : 's'} · ${totalPhotos} photo${totalPhotos === 1 ? '' : 's'} · ${overallPct}% face-indexed`}
+              </p>
+            </div>
+            <Link to="/occasions/new" className="btn-primary shadow-xs">
+              <Plus className="w-4 h-4" />
+              New occasion
+            </Link>
+          </div>
+          <div className="bg-neutral-950 text-white px-6 sm:px-8 py-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs border-t border-neutral-800/80">
+            <div className="flex items-center gap-2 tabular-nums">
+              <Sparkles className="w-3.5 h-3.5 text-[#FF9B71] shrink-0" />
+              <span className="text-neutral-300">
+                <strong className="text-white">{occasions.length}</strong> occasions
+              </span>
+            </div>
+            <div className="tabular-nums text-neutral-300">
+              <strong className="text-white">{totalPhotos}</strong> event photos
+            </div>
+            <div className="tabular-nums text-neutral-300">
+              <strong className="text-white">{overallPct}%</strong> AI face-indexed
+            </div>
+            <div className="tabular-nums text-neutral-300">
+              <strong className="text-white">{myCircles.length}</strong> private groups
+            </div>
+          </div>
+        </section>
 
       {circleInvites.length > 0 && (
         <section className="border border-amber-200/90 border-l-4 border-l-accent bg-amber-50/40 rounded-xl p-5 space-y-3">
@@ -1080,6 +1109,7 @@ export default function DashboardPage() {
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }

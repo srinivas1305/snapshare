@@ -18,6 +18,7 @@ import {
   ScanFace,
   Settings,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserCheck,
   UserPlus,
@@ -235,6 +236,12 @@ export default function CircleDetailScreen() {
                 <Text style={ui.btnSecondaryText}>Invite</Text>
               </Pressable>
             </View>
+          </View>
+          <View style={styles.obsidianStrip}>
+            <Sparkles size={13} color="#FF9B71" />
+            <Text style={styles.obsidianStripTxt} numberOfLines={1}>
+              {circle.memberCount} Members · {occasions.length} Occasions · One Shared Group Chat
+            </Text>
           </View>
         </View>
 
@@ -600,6 +607,20 @@ export default function CircleDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  obsidianStrip: {
+    backgroundColor: '#0a0a0a',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  obsidianStripTxt: {
+    color: '#e5e5e5',
+    fontSize: 11,
+    fontFamily: monoFont,
+    flex: 1,
+  },
   centered: {
     flex: 1,
     backgroundColor: colors.canvas,

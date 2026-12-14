@@ -1,7 +1,7 @@
 import { ApiError } from '@snapshare/api-client';
 import { formatEventDate } from '@snapshare/shared';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, Lock, Play, Share2 } from 'lucide-react';
+import { CalendarClock, Lock, Play, Share2, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
@@ -108,10 +108,15 @@ export default function GuestGalleryPage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 pb-24 space-y-8">
-      <header className="surface-card overflow-hidden">
-        <div className="h-1 w-full" style={{ backgroundColor: gallery.accentColor }} />
-        <div className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+    <div className="relative overflow-x-clip">
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_at_top,rgba(200,90,50,0.09),transparent_70%)]"
+        aria-hidden="true"
+      />
+      <div className="relative max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 pb-24 space-y-8">
+        <header className="surface-card overflow-hidden shadow-[0_24px_60px_-28px_rgba(24,20,16,0.16)]">
+          <div className="h-1.5 w-full" style={{ backgroundColor: gallery.accentColor }} />
+          <div className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 bg-white">
           <div className="flex items-center gap-4 min-w-0">
             <BrandMark
               logoUrl={gallery.logoUrl}
@@ -154,7 +159,7 @@ export default function GuestGalleryPage() {
           </div>
         </div>
         {(gallery.venueName || gallery.venueAddress) && (
-          <div className="px-5 sm:px-6 pb-5">
+          <div className="px-5 sm:px-6 pb-5 bg-white">
             <VenueLocationCard
               venueName={gallery.venueName}
               venueAddress={gallery.venueAddress}
@@ -166,6 +171,16 @@ export default function GuestGalleryPage() {
             />
           </div>
         )}
+        <div className="bg-neutral-950 text-white px-5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs border-t border-neutral-800/80">
+          <span className="inline-flex items-center gap-1.5 text-neutral-200 tabular-nums">
+            <Sparkles className="w-3.5 h-3.5 text-[#FF9B71]" />
+            {gallery.photoCount} Photos · {gallery.faceProcessedCount} AI-indexed
+          </span>
+          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-neutral-400">
+            <Lock className="w-3 h-3" />
+            Private selfie-only unlock
+          </span>
+        </div>
       </header>
 
       {shareToast && (
@@ -181,6 +196,7 @@ export default function GuestGalleryPage() {
         initialPhotoId={highlightedPhotoId}
         onSharePhoto={(photoId) => void handleShareGallery(photoId)}
       />
+      </div>
     </div>
   );
 }

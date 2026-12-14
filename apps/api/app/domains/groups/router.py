@@ -28,6 +28,7 @@ from app.core.deps import (
     to_iso,
 )
 from app.core.security import create_group_media_token, create_studio_media_token
+from app.domains.faces.router import list_occasion_smart_albums_public
 from app.domains.groups.notifications import (
     is_user_muted_for_occasion,
     send_chat_message_notifications,
@@ -510,6 +511,7 @@ def get_group_gallery(
         isStudioTeam=is_team,
         membership=_serialize_member(membership_row, current_user) if membership_row else None,
         rsvp=build_occasion_rsvp_summary(db, occ, current_user.id) if occ.circleId else None,
+        smartAlbums=list_occasion_smart_albums_public(occ.id, db, auto_build=True),
         photos=[
             GroupGalleryPhotoItem(
                 id=p.id,

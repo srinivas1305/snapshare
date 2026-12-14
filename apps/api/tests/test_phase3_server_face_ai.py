@@ -144,8 +144,12 @@ def test_server_background_indexing_sse_match_image_and_arcface_albums(client, m
         files={"file": ("selfie.jpg", base_jpeg + b"SELFIE", "image/jpeg")},
     )
     assert match_resp.status_code == 200, match_resp.text
-    matched_ids = {m["id"] for m in match_resp.json()["matches"]}
+    matches_by_id = {m["id"]: m for m in match_resp.json()["matches"]}
+    matched_ids = set(matches_by_id)
     assert matched_ids == {p_alice1, p_alice2}
+    assert matches_by_id[p_alice1]["matchedFace"] is not None
+    assert matches_by_id[p_alice1]["matchedFace"]["width"] > 0
+    assert matches_by_id[p_alice2]["matchedFace"] is not None
     assert p_bob not in matched_ids
     assert p_decor not in matched_ids
 
@@ -169,6 +173,10 @@ def test_server_background_indexing_sse_match_image_and_arcface_albums(client, m
     assert len(person_albums) == 2
     assert any(set(a["photoIds"]) == {p_alice1, p_alice2} for a in person_albums)
     assert any(set(a["photoIds"]) == {p_bob} for a in person_albums)
+    alice_cluster = next(a for a in person_albums if p_alice1 in a["photoIds"])
+    assert alice_cluster["faceBox"] is not None
+    assert p_alice1 in alice_cluster["faceBoxesByPhoto"]
+    assert p_alice2 in alice_cluster["confidenceByPhoto"]
 
     # Studio occasion list includes preview thumbnails and photo list includes face boxes
     occ_list = client.get("/api/v1/occasions", headers=headers).json()

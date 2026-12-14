@@ -10,12 +10,15 @@ import {
   Camera,
   Check,
   Download,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   Lock,
   Mail,
   ScanFace,
   Send,
   Share2,
+  Sparkles,
 } from 'lucide-react-native';
 import { useState } from 'react';
 import {
@@ -29,6 +32,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { FaceReticleOverlay, projectFaceBoxForCover } from '@/components/FaceReticleOverlay';
 import PhotoLightboxModal from '@/components/PhotoLightboxModal';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import { api, resolveMediaUrl, resolveWebBaseUrl, saveImageToDevice } from '@/lib/api';
@@ -68,6 +72,7 @@ export default function FaceScanPanel({
   const [matchResult, setMatchResult] = useState<FaceMatchResponse | null>(null);
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [showFaceBoxes, setShowFaceBoxes] = useState(true);
   const [savingBatch, setSavingBatch] = useState(false);
   const [lightboxPhoto, setLightboxPhoto] = useState<MatchedPhotoItem | null>(null);
   const [reactionOverrides, setReactionOverrides] = useState<Record<string, PhotoReactionSummary>>({});
@@ -323,24 +328,37 @@ export default function FaceScanPanel({
 
       {matchResult && (
         <View style={[ui.card, styles.resultsCard]}>
-          <View style={styles.resultsHead}>
-            <View>
-              <Text style={styles.resultsTitle}>Your Matched Photos ({matched.length})</Text>
-              <Text style={styles.resultsSub}>Tap any photo to preview, react, or save</Text>
+          <View style={styles.obsidianHead}>
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <Sparkles size={12} color="#FF9B71" />
+                <Text style={styles.obsidianKicker}>FACE RECOGNITION</Text>
+              </View>
+              <Text style={styles.obsidianTitle}>Your Matched Photos ({matched.length})</Text>
+              <Text style={styles.obsidianSub}>Tap any frame to inspect or save</Text>
             </View>
             {matched.length > 0 && (
-              <Pressable
-                disabled={savingBatch || selectedIds.size === 0}
-                onPress={() => void handleSaveSelected()}
-                style={ui.btnPrimary}
-              >
-                {savingBatch ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <Download size={14} color="#fff" />
-                )}
-                <Text style={ui.btnPrimaryText}>Save ({selectedIds.size})</Text>
-              </Pressable>
+              <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                <Pressable
+                  onPress={() => setShowFaceBoxes((prev) => !prev)}
+                  style={styles.obsidianToggle}
+                >
+                  {showFaceBoxes ? <Eye size={12} color="#fff" /> : <EyeOff size={12} color="#a3a3a3" />}
+                  <Text style={styles.obsidianToggleTxt}>Reticles</Text>
+                </Pressable>
+                <Pressable
+                  disabled={savingBatch || selectedIds.size === 0}
+                  onPress={() => void handleSaveSelected()}
+                  style={styles.obsidianSaveBtn}
+                >
+                  {savingBatch ? (
+                    <ActivityIndicator size="small" color="#171717" />
+                  ) : (
+                    <Download size={13} color="#171717" />
+                  )}
+                  <Text style={styles.obsidianSaveTxt}>Save ({selectedIds.size})</Text>
+                </Pressable>
+              </View>
             )}
           </View>
 
@@ -353,6 +371,12 @@ export default function FaceScanPanel({
               {matched.map((item) => {
                 const selected = selectedIds.has(item.id);
                 const thumbUrl = resolveMediaUrl(item.thumbnailUrl, matchResult.matchToken);
+                const projected = projectFaceBoxForCover(
+                  item.matchedFace,
+                  item.width,
+                  item.height,
+                  1.4
+                );
                 return (
                   <View key={item.id} style={styles.photoCard}>
                     <Pressable
@@ -360,8 +384,9 @@ export default function FaceScanPanel({
                       style={styles.thumbPress}
                     >
                       <Image source={{ uri: thumbUrl }} style={styles.gridThumb} resizeMode="cover" />
+                      {showFaceBoxes && projected ? <FaceReticleOverlay rect={projected} /> : null}
                       <View style={styles.confBadge}>
-                        <Text style={styles.confText}>{Math.round(item.confidence)}%</Text>
+                        <Text style={styles.confText}>{Math.round(item.confidence)}% match</Text>
                       </View>
                     </Pressable>
                     <View style={styles.photoCardFoot}>
@@ -451,6 +476,19 @@ export default function FaceScanPanel({
           downloadUrl={resolveMediaUrl(lightboxPhoto.serveUrl, matchResult.matchToken)}
           fileName={lightboxPhoto.fileName}
           caption={`${Math.round(lightboxPhoto.confidence)}% face match`}
+          photoWidth={lightboxPhoto.width}
+          photoHeight={lightboxPhoto.height}
+          faceBoxes={
+            lightboxPhoto.matchedFace
+              ? [
+                  {
+                    box: lightboxPhoto.matchedFace,
+                    tone: 'accent',
+                    label: `${Math.round(lightboxPhoto.confidence)}% match`,
+                  },
+                ]
+              : undefined
+          }
           reactionSummary={reactionOverrides[lightboxPhoto.id] ?? lightboxPhoto.reactionSummary}
           reactionBusy={reactingId === lightboxPhoto.id}
           showReactorsButton={deliveryUseAuth}
@@ -562,6 +600,61 @@ const styles = StyleSheet.create({
   resultsCard: {
     padding: 16,
     gap: 14,
+  },
+  obsidianHead: {
+    backgroundColor: '#0a0a0a',
+    borderRadius: 12,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  obsidianKicker: {
+    fontSize: 10,
+    fontFamily: monoFont,
+    letterSpacing: 1.2,
+    color: '#FF9B71',
+    fontWeight: '700',
+  },
+  obsidianTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#ffffff',
+    marginTop: 2,
+  },
+  obsidianSub: {
+    fontSize: 11,
+    color: '#a3a3a3',
+    marginTop: 2,
+  },
+  obsidianToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  obsidianToggleTxt: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  obsidianSaveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  obsidianSaveTxt: {
+    color: '#171717',
+    fontSize: 12,
+    fontWeight: '700',
   },
   resultsHead: {
     flexDirection: 'row',

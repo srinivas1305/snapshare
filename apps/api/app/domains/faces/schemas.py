@@ -33,6 +33,13 @@ class FaceMatchRequest(BaseModel):
     sensitivity: Literal["strict", "balanced", "broad"] = "balanced"
 
 
+class MatchedFaceBox(BaseModel):
+    x: float
+    y: float
+    width: float
+    height: float
+
+
 class MatchedPhotoItem(BaseModel):
     id: str
     fileName: str
@@ -40,6 +47,7 @@ class MatchedPhotoItem(BaseModel):
     height: int | None
     distance: float
     confidence: int
+    matchedFace: MatchedFaceBox | None = None
     thumbnailUrl: str
     serveUrl: str
     createdAt: str
@@ -63,8 +71,11 @@ class SmartAlbumPublic(BaseModel):
     type: str
     coverPhotoId: str | None
     coverUrl: str | None
+    faceBox: MatchedFaceBox | None = None
     photoCount: int
     photoIds: list[str]
+    faceBoxesByPhoto: dict[str, MatchedFaceBox] = Field(default_factory=dict)
+    confidenceByPhoto: dict[str, int] = Field(default_factory=dict)
     createdAt: str
 
 

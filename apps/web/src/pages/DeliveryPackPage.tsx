@@ -1,7 +1,7 @@
 import { ApiError } from '@snapshare/api-client';
 import { formatEventDate } from '@snapshare/shared';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, CheckSquare, Download, X } from 'lucide-react';
+import { CalendarClock, CheckSquare, Download, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import BrandMark from '@/components/BrandMark';
@@ -88,10 +88,15 @@ export default function DeliveryPackPage() {
   const activePhoto = pack.photos.find((p) => p.id === lightboxId);
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
-      <header className="surface-card overflow-hidden">
-        <div className="h-1 w-full" style={{ backgroundColor: pack.occasion.accentColor }} />
-        <div className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+    <div className="relative overflow-x-clip">
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top,rgba(200,90,50,0.09),transparent_70%)]"
+        aria-hidden="true"
+      />
+      <div className="relative max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+        <header className="surface-card overflow-hidden shadow-[0_24px_60px_-28px_rgba(24,20,16,0.16)]">
+          <div className="h-1.5 w-full" style={{ backgroundColor: pack.occasion.accentColor }} />
+          <div className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 bg-white">
           <div className="flex items-center gap-4 min-w-0">
             <BrandMark
               logoUrl={pack.occasion.logoUrl}
@@ -136,6 +141,15 @@ export default function DeliveryPackPage() {
               {downloading ? 'Preparing...' : `Download (${selectedIds.size})`}
             </button>
           </div>
+        </div>
+        <div className="bg-neutral-950 text-white px-5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border-t border-neutral-800/80">
+          <span className="inline-flex items-center gap-1.5 text-neutral-200 tabular-nums">
+            <Sparkles className="w-3.5 h-3.5 text-[#FF9B71]" />
+            Curated full-resolution originals ({pack.photos.length} photos)
+          </span>
+          <span className="font-mono text-[11px] text-neutral-400 tabular-nums">
+            {selectedIds.size} ready for ZIP download
+          </span>
         </div>
       </header>
 
@@ -224,6 +238,7 @@ export default function DeliveryPackPage() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

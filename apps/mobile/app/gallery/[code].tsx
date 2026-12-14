@@ -2,7 +2,7 @@ import { ApiError } from '@snapshare/api-client';
 import { formatEventDate } from '@snapshare/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CalendarClock, Lock, Share2 } from 'lucide-react-native';
+import { CalendarClock, Lock, Share2, Sparkles } from 'lucide-react-native';
 import { useEffect } from 'react';
 import {
   ActivityIndicator,
@@ -144,6 +144,12 @@ export default function GuestGalleryScreen() {
             variant="card"
           />
         </View>
+        <View style={styles.obsidianStrip}>
+          <Sparkles size={13} color="#FF9B71" />
+          <Text style={styles.obsidianTxt} numberOfLines={1}>
+            {gallery.photoCount} Photos · {gallery.faceProcessedCount} AI-indexed · Private Selfie Unlock
+          </Text>
+        </View>
       </View>
 
       <FaceScanPanel
@@ -157,6 +163,20 @@ export default function GuestGalleryScreen() {
 }
 
 const styles = StyleSheet.create({
+  obsidianStrip: {
+    backgroundColor: '#0a0a0a',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  obsidianTxt: {
+    color: '#e5e5e5',
+    fontSize: 11,
+    fontFamily: 'monospace',
+    flex: 1,
+  },
   centered: {
     flex: 1,
     backgroundColor: colors.canvas,

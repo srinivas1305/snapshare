@@ -170,6 +170,12 @@ def test_face_matching_smart_albums_privacy_download_delivery_analytics(client) 
     balanced_body = balanced_match.json()
     balanced_ids = {m["id"] for m in balanced_body["matches"]}
     assert balanced_ids == {p1, p2, p3}
+    matched_by_id = {m["id"]: m for m in balanced_body["matches"]}
+    assert matched_by_id[p1]["matchedFace"] == {"x": 0.2, "y": 0.2, "width": 0.2, "height": 0.2}
+    assert all(m["matchedFace"] is not None for m in balanced_body["matches"])
+    assert alice_album["faceBox"] is not None
+    assert p1 in alice_album["faceBoxesByPhoto"]
+    assert p1 in alice_album["confidenceByPhoto"]
 
     match_token = balanced_body["matchToken"]
     assert verify_photo_access_token(match_token, occ_id, p1) == [p1, p3, p2] or set(

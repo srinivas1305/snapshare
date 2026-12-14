@@ -164,6 +164,11 @@ def test_occasion_group_invites_requests_by_name_and_member_scan(client) -> None
     body = group_gallery.json()
     assert body["membership"]["userId"] == riya_user["user"]["id"]
     assert len(body["photos"]) == 2
+    person_albums = [a for a in body["smartAlbums"] if a["type"] == "PERSON"]
+    assert len(person_albums) == 1
+    assert person_albums[0]["photoIds"] == [p_riya]
+    assert person_albums[0]["faceBox"] == {"x": 0.2, "y": 0.2, "width": 0.2, "height": 0.2}
+    assert p_riya in person_albums[0]["faceBoxesByPhoto"]
     group_token = body["mediaToken"]
 
     # Riya can view any photo (including scenery) & download/deliver as group member
@@ -196,6 +201,12 @@ def test_occasion_group_invites_requests_by_name_and_member_scan(client) -> None
     )
     assert scan.status_code == 200
     assert [m["id"] for m in scan.json()["matches"]] == [p_riya]
+    assert scan.json()["matches"][0]["matchedFace"] == {
+        "x": 0.2,
+        "y": 0.2,
+        "width": 0.2,
+        "height": 0.2,
+    }
 
     # Riya still cannot perform studio mutations
     assert client.delete(f"/api/v1/photos/{p_scenery}", headers=riya_headers).status_code == 403

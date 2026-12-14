@@ -10,6 +10,7 @@ import {
   Lock,
   MessageCircle,
   Plus,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react-native';
@@ -197,15 +198,24 @@ export default function StudioScreen() {
         contentContainerStyle={ui.scrollContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
-        <View style={styles.headerRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={ui.kicker}>Photographer Studio</Text>
-            <Text style={styles.pageTitle}>Your Occasions</Text>
+        <View style={[ui.card, styles.heroCard]}>
+          <View style={styles.headerRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={ui.kicker}>Photographer Studio</Text>
+              <Text style={styles.pageTitle}>Your Occasions</Text>
+            </View>
+            <Pressable onPress={() => router.push('/occasions/new')} style={ui.btnPrimary}>
+              <Plus size={15} color="#ffffff" />
+              <Text style={ui.btnPrimaryText}>New Occasion</Text>
+            </Pressable>
           </View>
-          <Pressable onPress={() => router.push('/occasions/new')} style={ui.btnPrimary}>
-            <Plus size={15} color="#ffffff" />
-            <Text style={ui.btnPrimaryText}>New Occasion</Text>
-          </Pressable>
+          <View style={styles.obsidianStrip}>
+            <Sparkles size={13} color="#FF9B71" />
+            <Text style={styles.obsidianText} numberOfLines={1}>
+              {(occasionsQuery.data ?? []).length} Occasions · {myCircles.length} Private Groups ·{' '}
+              {myGroups.length} Group Galleries
+            </Text>
+          </View>
         </View>
 
         {circleInvites.length > 0 && (
@@ -734,6 +744,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
+    padding: 16,
+  },
+  heroCard: {
+    overflow: 'hidden',
+  },
+  obsidianStrip: {
+    backgroundColor: '#0a0a0a',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  obsidianText: {
+    color: '#e5e5e5',
+    fontSize: 11,
+    fontFamily: monoFont,
+    flex: 1,
   },
   pageTitle: {
     fontSize: 22,

@@ -380,7 +380,12 @@ export default function CircleDetailPage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-7 space-y-6">
+    <div className="relative overflow-x-clip">
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_at_top,rgba(200,90,50,0.09),transparent_70%)]"
+        aria-hidden="true"
+      />
+      <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-7 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           to="/dashboard"
@@ -459,12 +464,12 @@ export default function CircleDetailPage() {
       </div>
 
       {/* Group Hero Header */}
-      <section className="surface-card overflow-hidden">
+      <section className="surface-card overflow-hidden shadow-[0_24px_60px_-28px_rgba(24,20,16,0.16)]">
         <div className="h-1.5 w-full" style={{ backgroundColor: circle.accentColor || '#171717' }} />
-        <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white">
           <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-100 border border-neutral-200/80 text-[10px] font-mono uppercase tracking-wider text-neutral-600">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-stone-100 border border-neutral-200/80 text-[10px] font-mono uppercase tracking-wider text-neutral-700">
                 <ShieldCheck className="w-3 h-3 text-emerald-600" />
                 Private Group · {circle.myRole}
               </span>
@@ -473,7 +478,7 @@ export default function CircleDetailPage() {
                 {occasions.length} {occasions.length === 1 ? 'occasion' : 'occasions'}
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-tight text-neutral-900">
+            <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-neutral-900">
               {circle.name}
             </h1>
             <p className="text-xs text-neutral-500 max-w-2xl leading-relaxed">
@@ -504,6 +509,28 @@ export default function CircleDetailPage() {
               Invite Friends
             </button>
           </div>
+        </div>
+        <div className="bg-neutral-950 text-white px-5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs border-t border-neutral-800/80">
+          <div className="flex flex-wrap items-center gap-4 tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-neutral-200">
+              <Sparkles className="w-3.5 h-3.5 text-[#FF9B71]" />
+              {circle.memberCount} Members
+            </span>
+            <span className="text-neutral-600">·</span>
+            <span className="text-neutral-300">{occasions.length} Occasions</span>
+            <span className="text-neutral-600">·</span>
+            <span className="text-neutral-300">{messageCountBadge} Chat messages</span>
+          </div>
+          {circle.inviteUrl && (
+            <button
+              type="button"
+              onClick={() => void handleCopyInviteLink()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-neutral-100 hover:bg-white/15 transition-colors text-[11px]"
+            >
+              {copiedLink ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              {copiedLink ? 'Invite link copied' : 'Copy invite link'}
+            </button>
+          )}
         </div>
       </section>
 
@@ -832,6 +859,7 @@ export default function CircleDetailPage() {
           </section>
         </div>
       )}
+      </div>
     </div>
   );
 }

@@ -1,8 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowRight } from 'lucide-react-native';
+import { ArrowRight, Sparkles } from 'lucide-react-native';
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,8 +13,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { FaceReticleOverlay } from '@/components/FaceReticleOverlay';
 import { useAuth } from '@/contexts/AuthContext';
-import { colors, ui } from '@/theme';
+import { colors, monoFont, ui } from '@/theme';
+
+const weddingCoupleImg = require('../assets/showcase/wedding-couple.jpg');
 
 export default function LoginScreen() {
   const { login } = useAuth();
@@ -48,6 +52,14 @@ export default function LoginScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView contentContainerStyle={styles.scroll}>
+        <View style={[ui.card, styles.showcaseCard]}>
+          <Image source={weddingCoupleImg} style={styles.showcaseImg} resizeMode="cover" />
+          <FaceReticleOverlay rect={{ leftPct: 33, topPct: 14, widthPct: 16, heightPct: 28 }} />
+          <View style={styles.showcaseStrip}>
+            <Sparkles size={12} color="#FF9B71" />
+            <Text style={styles.showcaseTxt}>Private groups, party RSVPs &amp; AI selfie finder</Text>
+          </View>
+        </View>
         <View style={[ui.card, styles.card]}>
           <View style={styles.head}>
             <Text style={ui.kicker}>Photographer Studio</Text>
@@ -129,6 +141,29 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     padding: 16,
+    gap: 14,
+  },
+  showcaseCard: {
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  showcaseImg: {
+    width: '100%',
+    height: 150,
+  },
+  showcaseStrip: {
+    backgroundColor: '#0a0a0a',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  showcaseTxt: {
+    color: '#e5e5e5',
+    fontSize: 11,
+    fontFamily: monoFont,
+    flex: 1,
   },
   card: {
     padding: 20,

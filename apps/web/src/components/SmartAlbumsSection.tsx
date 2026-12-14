@@ -1,6 +1,11 @@
 import type { SmartAlbumPublic } from '@snapshare/api-client';
 import { Pencil, RefreshCw, Sparkles, X } from 'lucide-react';
 import { useState } from 'react';
+import {
+  FaceReticleBox,
+  projectFaceBoxToObjectCover,
+} from '@/components/FaceReticleBox';
+import PeopleFilterBar from '@/components/PeopleFilterBar';
 import { resolveMediaUrl } from '@/lib/api';
 
 interface SmartAlbumsSectionProps {
@@ -50,12 +55,15 @@ export default function SmartAlbumsSection({
 
   return (
     <section className="space-y-5">
-      <div className="surface-card p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-0.5">
-          <span className="section-kicker">AI Face Clustering</span>
-          <h2 className="text-lg font-display font-semibold text-neutral-900">Smart Albums</h2>
-          <p className="text-xs text-neutral-500 max-w-prose">
-            Cluster indexed faces into person albums plus Portraits, Groups, and Details.
+      <div className="rounded-2xl bg-neutral-950 text-white border border-neutral-800 shadow-lg p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.16em] text-[#FF9B71]">
+            <Sparkles className="w-3 h-3" />
+            AI Face Clustering
+          </span>
+          <h2 className="text-lg sm:text-xl font-display font-bold text-white">Smart Albums</h2>
+          <p className="text-xs text-neutral-400 max-w-prose">
+            Cluster indexed faces into clickable guest portraits plus Portraits, Groups, and Details.
           </p>
         </div>
 
@@ -64,7 +72,7 @@ export default function SmartAlbumsSection({
             <button
               type="button"
               onClick={() => onSelectAlbum(null)}
-              className="btn-secondary text-xs py-1.5 px-3"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 text-white border border-white/20 text-xs font-medium hover:bg-white/20 transition-colors"
             >
               <X className="w-3.5 h-3.5" />
               Show all photos
@@ -74,7 +82,7 @@ export default function SmartAlbumsSection({
             type="button"
             onClick={onGenerate}
             disabled={generating || indexedPhotoCount === 0}
-            className="btn-primary text-xs py-1.5 px-3.5"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-neutral-900 font-semibold text-xs hover:bg-stone-100 disabled:opacity-50 transition-colors"
           >
             {generating ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -85,6 +93,21 @@ export default function SmartAlbumsSection({
           </button>
         </div>
       </div>
+
+      {albums.some((a) => a.type === 'PERSON' && a.photoCount > 0) && (
+        <PeopleFilterBar
+          albums={albums}
+          mediaToken={mediaToken}
+          totalPhotoCount={indexedPhotoCount}
+          selectedPersonId={selectedAlbumId}
+          onSelectPerson={(album) => onSelectAlbum(album)}
+          filterMode="only"
+          onFilterModeChange={() => {}}
+          onRename={onRename}
+          title="Guest face clusters"
+          subtitle="Pick any guest portrait to inspect their detected photos in the studio catalog."
+        />
+      )}
 
       {albums.length === 0 ? (
         <div className="surface-well p-10 text-center space-y-2">
@@ -99,12 +122,16 @@ export default function SmartAlbumsSection({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
           {albums.map((album) => {
             const isSelected = selectedAlbumId === album.id;
+            const projectedFace =
+              album.type === 'PERSON'
+                ? projectFaceBoxToObjectCover(album.faceBox, undefined, undefined, 4 / 3)
+                : null;
             return (
               <div
                 key={album.id}
-                className={`group rounded-xl border overflow-hidden bg-white transition-all duration-150 ${
+                className={`group rounded-2xl border overflow-hidden bg-white transition-all duration-150 ${
                   isSelected
-                    ? 'border-neutral-900 ring-2 ring-neutral-900/15'
+                    ? 'border-neutral-900 ring-2 ring-neutral-900/15 shadow-sm'
                     : 'border-neutral-200/90 hover:border-neutral-300'
                 }`}
               >
@@ -118,6 +145,11 @@ export default function SmartAlbumsSection({
                       <img
                         src={resolveMediaUrl(album.coverUrl, mediaToken)}
                         alt={album.name}
+                        style={
+                          projectedFace
+                            ? { objectPosition: projectedFace.objectPosition }
+                            : undefined
+                        }
                         className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                         loading="lazy"
                       />
@@ -126,7 +158,10 @@ export default function SmartAlbumsSection({
                         Empty
                       </div>
                     )}
-                    <span className="absolute top-2.5 left-2.5 text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/95 backdrop-blur-sm text-neutral-700 border border-neutral-200/80">
+                    {projectedFace && (
+                      <FaceReticleBox box={projectedFace} tone="white" animated={isSelected} />
+                    )}
+                    <span className="absolute top-2.5 left-2.5 text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-neutral-950/80 backdrop-blur-sm text-white border border-white/15">
                       {album.type}
                     </span>
                   </div>

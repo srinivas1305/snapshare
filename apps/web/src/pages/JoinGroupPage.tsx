@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Images,
+  Lock,
   UserPlus,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -93,10 +94,27 @@ export default function JoinGroupPage() {
   const membership = invite.myMembership;
 
   return (
-    <div className="max-w-lg mx-auto px-4 sm:px-6 py-12 sm:py-16">
-      <div className="surface-card overflow-hidden">
-        <div className="h-1.5 w-full" style={{ backgroundColor: invite.accentColor }} />
-        <div className="p-6 sm:p-8 space-y-6">
+    <div className="relative overflow-x-clip">
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top,rgba(200,90,50,0.09),transparent_70%)]"
+        aria-hidden="true"
+      />
+      <div className="relative max-w-lg mx-auto px-4 sm:px-6 py-12 sm:py-16">
+        <div className="surface-card overflow-hidden shadow-[0_24px_60px_-28px_rgba(24,20,16,0.16)]">
+          <div className="h-1.5 w-full" style={{ backgroundColor: invite.accentColor }} />
+          <div className="px-5 py-2.5 bg-stone-50/90 border-b border-neutral-200/70 flex items-center justify-between text-[11px] font-mono text-neutral-500">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-red-400/70" />
+              <span className="w-2 h-2 rounded-full bg-amber-400/70" />
+              <span className="w-2 h-2 rounded-full bg-emerald-400/70" />
+              <span className="ml-1">Occasion Group Access</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-neutral-600">
+              <Lock className="w-3 h-3" />
+              Private
+            </span>
+          </div>
+          <div className="p-6 sm:p-8 space-y-6">
           <div className="flex items-start gap-4 border-b border-neutral-100 pb-5">
             <BrandMark
               logoUrl={invite.logoUrl}
@@ -268,6 +286,7 @@ export default function JoinGroupPage() {
             </form>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

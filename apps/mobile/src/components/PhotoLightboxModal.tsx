@@ -1,10 +1,11 @@
-import type { PhotoReactionSummary } from '@snapshare/api-client';
-import { Download, Share2, Trash2, X } from 'lucide-react-native';
+import type { MatchedFaceBox, PhotoReactionSummary } from '@snapshare/api-client';
+import { Download, Eye, EyeOff, Share2, Trash2, X } from 'lucide-react-native';
 import { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Image,
+  type LayoutChangeEvent,
   Modal,
   Pressable,
   Share,
@@ -13,8 +14,15 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FaceReticleOverlay } from '@/components/FaceReticleOverlay';
 import PhotoReactionsBar from '@/components/PhotoReactionsBar';
 import { saveImageToDevice } from '@/lib/api';
+
+export interface LightboxFaceBox {
+  box: MatchedFaceBox;
+  tone?: 'white' | 'accent';
+  label?: string;
+}
 
 interface PhotoLightboxModalProps {
   visible: boolean;
@@ -23,6 +31,9 @@ interface PhotoLightboxModalProps {
   fileName: string;
   shareUrl?: string;
   caption?: string;
+  photoWidth?: number | null;
+  photoHeight?: number | null;
+  faceBoxes?: LightboxFaceBox[];
   reactionSummary?: PhotoReactionSummary | null;
   reactionBusy?: boolean;
   showReactorsButton?: boolean;
@@ -38,6 +49,9 @@ export default function PhotoLightboxModal({
   fileName,
   shareUrl,
   caption,
+  photoWidth,
+  photoHeight,
+  faceBoxes = [],
   reactionSummary,
   reactionBusy = false,
   showReactorsButton = false,
@@ -46,6 +60,30 @@ export default function PhotoLightboxModal({
   onClose,
 }: PhotoLightboxModalProps) {
   const [saving, setSaving] = useState(false);
+  const [showBoxes, setShowBoxes] = useState(true);
+  const [stageLayout, setStageLayout] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+
+  const handleStageLayout = (e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    setStageLayout({ width, height });
+  };
+
+  let drawnW = stageLayout.width;
+  let drawnH = stageLayout.height;
+  if (stageLayout.width > 0 && stageLayout.height > 0 && photoWidth && photoHeight && photoHeight > 0) {
+    const imgRatio = photoWidth / photoHeight;
+    const stageRatio = stageLayout.width / stageLayout.height;
+    if (imgRatio > stageRatio) {
+      drawnW = stageLayout.width;
+      drawnH = stageLayout.width / imgRatio;
+    } else {
+      drawnH = stageLayout.height;
+      drawnW = stageLayout.height * imgRatio;
+    }
+  }
 
   const handleSave = async () => {
     setSaving(true);
@@ -89,14 +127,45 @@ export default function PhotoLightboxModal({
               </Text>
             )}
           </View>
+          {faceBoxes.length > 0 && (
+            <Pressable
+              onPress={() => setShowBoxes((prev) => !prev)}
+              style={[styles.iconBtn, showBoxes && styles.iconBtnActive]}
+              accessibilityLabel={showBoxes ? 'Hide face box' : 'Show face box'}
+            >
+              {showBoxes ? <Eye size={18} color="#ffffff" /> : <EyeOff size={18} color="#ffffff" />}
+            </Pressable>
+          )}
           <Pressable onPress={onClose} style={styles.iconBtn}>
             <X size={20} color="#ffffff" />
           </Pressable>
         </View>
 
-        <View style={styles.stage}>
+        <View style={styles.stage} onLayout={handleStageLayout}>
           {Boolean(imageUrl) && (
-            <Image source={{ uri: imageUrl }} style={styles.image} resizeMode="contain" />
+            <View
+              style={
+                drawnW > 0 && drawnH > 0
+                  ? { width: drawnW, height: drawnH, position: 'relative' }
+                  : styles.image
+              }
+            >
+              <Image source={{ uri: imageUrl }} style={styles.image} resizeMode="contain" />
+              {showBoxes &&
+                faceBoxes.map((item, idx) => (
+                  <FaceReticleOverlay
+                    key={`lb-face-${idx}`}
+                    rect={{
+                      leftPct: item.box.x * 100,
+                      topPct: item.box.y * 100,
+                      widthPct: item.box.width * 100,
+                      heightPct: item.box.height * 100,
+                    }}
+                    tone={item.tone ?? 'accent'}
+                    label={item.label}
+                  />
+                ))}
+            </View>
           )}
         </View>
 
@@ -171,6 +240,9 @@ const styles = StyleSheet.create({
     padding: 8,
     borderRadius: 999,
     backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  iconBtnActive: {
+    backgroundColor: '#C85A32',
   },
   stage: {
     flex: 1,

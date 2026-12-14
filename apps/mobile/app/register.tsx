@@ -1,8 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowRight } from 'lucide-react-native';
+import { ArrowRight, Sparkles } from 'lucide-react-native';
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,8 +13,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { FaceReticleOverlay } from '@/components/FaceReticleOverlay';
 import { useAuth } from '@/contexts/AuthContext';
-import { colors, ui } from '@/theme';
+import { colors, monoFont, ui } from '@/theme';
+
+const selfieScanImg = require('../assets/showcase/selfie-scan.jpg');
 
 export default function RegisterScreen() {
   const { register } = useAuth();
@@ -49,6 +53,14 @@ export default function RegisterScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView contentContainerStyle={styles.scroll}>
+        <View style={[ui.card, styles.showcaseCard]}>
+          <Image source={selfieScanImg} style={styles.showcaseImg} resizeMode="cover" />
+          <FaceReticleOverlay rect={{ leftPct: 37, topPct: 16, widthPct: 24, heightPct: 34 }} />
+          <View style={styles.showcaseStrip}>
+            <Sparkles size={12} color="#FF9B71" />
+            <Text style={styles.showcaseTxt}>2-second selfie scan · Only your photos unlocked</Text>
+          </View>
+        </View>
         <View style={[ui.card, styles.card]}>
           <View style={styles.head}>
             <Text style={ui.kicker}>SnapShare Studio & Guest Access</Text>
@@ -141,6 +153,29 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     padding: 16,
+    gap: 14,
+  },
+  showcaseCard: {
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  showcaseImg: {
+    width: '100%',
+    height: 150,
+  },
+  showcaseStrip: {
+    backgroundColor: '#0a0a0a',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  showcaseTxt: {
+    color: '#e5e5e5',
+    fontSize: 11,
+    fontFamily: monoFont,
+    flex: 1,
   },
   card: {
     padding: 20,

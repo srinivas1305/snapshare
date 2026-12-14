@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.domains.faces.schemas import SmartAlbumPublic
 from app.domains.occasions.invitations import OccasionRsvpSummary
 from app.domains.photos.reaction_schemas import PhotoReactionSummary
 
@@ -182,6 +183,7 @@ class GroupGalleryResponse(BaseModel):
     isStudioTeam: bool = False
     membership: GroupMemberPublic | None = None
     rsvp: OccasionRsvpSummary | None = None
+    smartAlbums: list[SmartAlbumPublic] = Field(default_factory=list)
     photos: list[GroupGalleryPhotoItem] = Field(default_factory=list)
 
 
