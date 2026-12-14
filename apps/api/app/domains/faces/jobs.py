@@ -8,7 +8,7 @@ import threading
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -42,9 +42,19 @@ class FaceIndexQueueManager:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._executor: ThreadPoolExecutor | None = None
+        self._inflight_job_ids: set[str] = set()
+        self._occasion_locks: dict[str, threading.Lock] = {}
         self._subscribers: dict[
             str, list[tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict]]]
         ] = defaultdict(list)
+
+    def _get_occasion_lock(self, occasion_id: str) -> threading.Lock:
+        with self._lock:
+            lock = self._occasion_locks.get(occasion_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._occasion_locks[occasion_id] = lock
+            return lock
 
     def _get_executor(self) -> ThreadPoolExecutor:
         with self._lock:
@@ -161,14 +171,35 @@ class FaceIndexQueueManager:
             for p in photos:
                 p.faceProcessed = False
 
-        active_photo_ids = set(
+        active_jobs = list(
             db.scalars(
-                select(FaceIndexJob.photoId).where(
+                select(FaceIndexJob).where(
                     FaceIndexJob.occasionId == occasion_id,
                     FaceIndexJob.status.in_(["QUEUED", "RUNNING"]),
                 )
             ).all()
         )
+        stale_cutoff = datetime.now(UTC) - timedelta(seconds=90)
+        stale_job_ids: list[str] = []
+        active_photo_ids: set[str] = set()
+        with self._lock:
+            inflight_snapshot = set(self._inflight_job_ids)
+
+        for existing_job in active_jobs:
+            created_at = existing_job.createdAt
+            if created_at is not None and created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=UTC)
+            is_inflight = existing_job.id in inflight_snapshot
+            is_stale = not is_inflight and (
+                reindex_all or (created_at is not None and created_at <= stale_cutoff)
+            )
+            if is_stale:
+                stale_job_ids.append(existing_job.id)
+            else:
+                active_photo_ids.add(existing_job.photoId)
+
+        if stale_job_ids:
+            db.execute(delete(FaceIndexJob).where(FaceIndexJob.id.in_(stale_job_ids)))
 
         created_jobs: list[FaceIndexJob] = []
         queued_photo_ids: list[str] = []
@@ -204,119 +235,177 @@ class FaceIndexQueueManager:
                 bind=db.get_bind(), autoflush=False, autocommit=False, future=True
             )
             executor = self._get_executor()
+            with self._lock:
+                for job in created_jobs:
+                    self._inflight_job_ids.add(job.id)
             for job in created_jobs:
                 executor.submit(self._run_job, job.id, factory)
 
         return created_jobs
 
+    def recover_orphaned_jobs(self, session_factory: sessionmaker[Session]) -> int:
+        """Re-queue unindexed photos whose background jobs were interrupted by a server restart."""
+        if not get_settings().face_ai_enabled:
+            return 0
+        recovered = 0
+        with session_factory() as db:
+            orphaned = list(
+                db.scalars(
+                    select(FaceIndexJob).where(FaceIndexJob.status.in_(["QUEUED", "RUNNING"]))
+                ).all()
+            )
+            if not orphaned:
+                return 0
+            occasion_to_photos: dict[str, list[str]] = defaultdict(list)
+            for job in orphaned:
+                occasion_to_photos[job.occasionId].append(job.photoId)
+            db.execute(delete(FaceIndexJob).where(FaceIndexJob.status.in_(["QUEUED", "RUNNING"])))
+            db.commit()
+
+            for occ_id, pids in occasion_to_photos.items():
+                pending_pids = list(
+                    db.scalars(
+                        select(Photo.id).where(
+                            Photo.occasionId == occ_id,
+                            Photo.id.in_(pids),
+                            Photo.faceProcessed.is_(False),
+                        )
+                    ).all()
+                )
+                if pending_pids:
+                    jobs = self.enqueue_photos(
+                        db=db,
+                        occasion_id=occ_id,
+                        photo_ids=pending_pids,
+                        session_factory=session_factory,
+                    )
+                    recovered += len(jobs)
+        return recovered
+
     def _run_job(self, job_id: str, session_factory: sessionmaker[Session]) -> None:
         occasion_id: str | None = None
-        with session_factory() as db:
-            job = db.get(FaceIndexJob, job_id)
-            if job is None:
-                return
-            occasion_id = job.occasionId
-            job.status = "RUNNING"
-            job.error = None
-            db.commit()
-            self._publish(
-                occasion_id,
-                {"type": "progress", **asdict(self.build_status_snapshot(db, occasion_id))},
-            )
-
-            debug_ctx = f"photoId={job.photoId}"
-            try:
-                photo = db.get(Photo, job.photoId)
-                if photo is None:
-                    raise FileNotFoundError("Photo no longer exists")
-                debug_ctx = (
-                    f"photoId={photo.id} file={photo.fileName} "
-                    f"mime={photo.mimeType} key={photo.originalPath}"
-                )
-
-                data = storage.get_file_bytes(photo.originalPath)
-                if data is None:
-                    raise FileNotFoundError(f"Missing image bytes at {photo.originalPath}")
-                debug_ctx += f" bytes={len(data)} magic={data[:12].hex()}"
-
-                if not photo.thumbnailPath:
-                    thumb_key, width, height = storage.ensure_thumbnail(
-                        original_key=photo.originalPath,
-                        content_type=photo.mimeType or "image/jpeg",
-                        data=data,
-                    )
-                    if thumb_key:
-                        photo.thumbnailPath = thumb_key
-                    if photo.width is None and width is not None:
-                        photo.width = width
-                    if photo.height is None and height is not None:
-                        photo.height = height
-
-                faces = face_ai_engine.extract_faces(data)
-                db.execute(delete(FaceDescriptor).where(FaceDescriptor.photoId == photo.id))
-
-                saved_rows: list[tuple[FaceDescriptor, list[float]]] = []
-                for face in faces:
-                    row = FaceDescriptor(
-                        photoId=photo.id,
-                        descriptor=json.dumps([float(v) for v in face.descriptor]),
-                        modelVersion=MODEL_ARCFACE_512,
-                        x=float(face.x),
-                        y=float(face.y),
-                        width=float(face.width),
-                        height=float(face.height),
-                    )
-                    db.add(row)
-                    saved_rows.append((row, face.descriptor))
-
-                db.flush()
-
-                if db.bind is not None and db.bind.dialect.name == "postgresql" and saved_rows:
-                    try:
-                        for row, vec in saved_rows:
-                            db.execute(
-                                text(
-                                    'UPDATE "FaceDescriptor" '
-                                    'SET "embedding512" = CAST(:vec AS vector) '
-                                    "WHERE id = :fid"
-                                ),
-                                {"vec": format_pgvector_literal(vec), "fid": row.id},
-                            )
-                    except SQLAlchemyError as pg_exc:
-                        logger.warning("Could not write pgvector embedding512: %s", pg_exc)
-
-                db.execute(
-                    delete(FaceIndexJob).where(
-                        FaceIndexJob.photoId == photo.id,
-                        FaceIndexJob.status == "FAILED",
-                    )
-                )
-                photo.faceProcessed = True
-                job.status = "COMPLETED"
-                job.facesDetected = len(saved_rows)
-                job.completedAt = datetime.now(UTC)
-                db.commit()
-            except Exception as exc:
-                logger.exception(
-                    "Background face indexing failed for job %s (%s)", job_id, debug_ctx
-                )
-                db.rollback()
-                failed_job = db.get(FaceIndexJob, job_id)
-                if failed_job is not None:
-                    failed_job.status = "FAILED"
-                    failed_job.error = str(exc)[:500]
-                    failed_job.completedAt = datetime.now(UTC)
-                    db.commit()
-
-        if occasion_id is not None:
+        try:
             with session_factory() as db:
-                snapshot = self.build_status_snapshot(db, occasion_id)
-                event_type = (
-                    "completed"
-                    if snapshot.queuedJobs == 0 and snapshot.runningJobs == 0
-                    else "progress"
+                job = db.get(FaceIndexJob, job_id)
+                if job is None:
+                    return
+                occasion_id = job.occasionId
+                job.status = "RUNNING"
+                job.error = None
+                db.commit()
+                self._publish(
+                    occasion_id,
+                    {"type": "progress", **asdict(self.build_status_snapshot(db, occasion_id))},
                 )
+
+                debug_ctx = f"photoId={job.photoId}"
+                try:
+                    photo = db.get(Photo, job.photoId)
+                    if photo is None:
+                        raise FileNotFoundError("Photo no longer exists")
+                    debug_ctx = (
+                        f"photoId={photo.id} file={photo.fileName} "
+                        f"mime={photo.mimeType} key={photo.originalPath}"
+                    )
+
+                    data = storage.get_file_bytes(photo.originalPath)
+                    if data is None:
+                        raise FileNotFoundError(f"Missing image bytes at {photo.originalPath}")
+                    debug_ctx += f" bytes={len(data)} magic={data[:12].hex()}"
+
+                    if not photo.thumbnailPath:
+                        thumb_key, width, height = storage.ensure_thumbnail(
+                            original_key=photo.originalPath,
+                            content_type=photo.mimeType or "image/jpeg",
+                            data=data,
+                        )
+                        if thumb_key:
+                            photo.thumbnailPath = thumb_key
+                        if photo.width is None and width is not None:
+                            photo.width = width
+                        if photo.height is None and height is not None:
+                            photo.height = height
+
+                    faces = face_ai_engine.extract_faces(data)
+                    db.execute(delete(FaceDescriptor).where(FaceDescriptor.photoId == photo.id))
+
+                    saved_rows: list[tuple[FaceDescriptor, list[float]]] = []
+                    for face in faces:
+                        row = FaceDescriptor(
+                            photoId=photo.id,
+                            descriptor=json.dumps([float(v) for v in face.descriptor]),
+                            modelVersion=MODEL_ARCFACE_512,
+                            x=float(face.x),
+                            y=float(face.y),
+                            width=float(face.width),
+                            height=float(face.height),
+                        )
+                        db.add(row)
+                        saved_rows.append((row, face.descriptor))
+
+                    db.flush()
+
+                    if db.bind is not None and db.bind.dialect.name == "postgresql" and saved_rows:
+                        try:
+                            for row, vec in saved_rows:
+                                db.execute(
+                                    text(
+                                        'UPDATE "FaceDescriptor" '
+                                        'SET "embedding512" = CAST(:vec AS vector) '
+                                        "WHERE id = :fid"
+                                    ),
+                                    {"vec": format_pgvector_literal(vec), "fid": row.id},
+                                )
+                        except SQLAlchemyError as pg_exc:
+                            logger.warning("Could not write pgvector embedding512: %s", pg_exc)
+
+                    db.execute(
+                        delete(FaceIndexJob).where(
+                            FaceIndexJob.photoId == photo.id,
+                            FaceIndexJob.status == "FAILED",
+                        )
+                    )
+                    photo.faceProcessed = True
+                    job.status = "COMPLETED"
+                    job.facesDetected = len(saved_rows)
+                    job.completedAt = datetime.now(UTC)
+                    db.commit()
+                except Exception as exc:
+                    logger.exception(
+                        "Background face indexing failed for job %s (%s)", job_id, debug_ctx
+                    )
+                    db.rollback()
+                    failed_job = db.get(FaceIndexJob, job_id)
+                    if failed_job is not None:
+                        failed_job.status = "FAILED"
+                        failed_job.error = str(exc)[:500]
+                        failed_job.completedAt = datetime.now(UTC)
+                        db.commit()
+
+            if occasion_id is not None:
+                with session_factory() as db:
+                    snapshot = self.build_status_snapshot(db, occasion_id)
+                batch_done = snapshot.queuedJobs == 0 and snapshot.runningJobs == 0
+                if batch_done and snapshot.indexedPhotos > 0:
+                    from app.domains.faces.smart_albums import rebuild_occasion_smart_albums
+
+                    with (
+                        self._get_occasion_lock(occasion_id),
+                        session_factory() as rebuild_db,
+                    ):
+                        try:
+                            rebuild_occasion_smart_albums(occasion_id, rebuild_db)
+                        except (SQLAlchemyError, RuntimeError, ValueError, OSError) as album_exc:
+                            logger.warning(
+                                "Auto smart-album refresh skipped for occasion %s: %s",
+                                occasion_id,
+                                album_exc,
+                            )
+                event_type = "completed" if batch_done else "progress"
                 self._publish(occasion_id, {"type": event_type, **asdict(snapshot)})
+        finally:
+            with self._lock:
+                self._inflight_job_ids.discard(job_id)
 
 
 face_index_queue = FaceIndexQueueManager()

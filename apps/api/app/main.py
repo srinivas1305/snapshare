@@ -8,7 +8,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.database import check_database_health, engine, ensure_phase3_schema, get_db
+from app.core.database import (
+    SessionLocal,
+    check_database_health,
+    engine,
+    ensure_phase3_schema,
+    get_db,
+)
 from app.domains.analytics import router as analytics_router
 from app.domains.auth import router as auth_router
 from app.domains.circles.router import router as circles_router
@@ -27,6 +33,7 @@ from app.models import db_models  # noqa: F401  # Ensure all tables are register
 async def lifespan(application: FastAPI):
     """Initialize schema tables, pgvector extension, and shutdown worker queue."""
     application.state.pgvector_ready = ensure_phase3_schema(engine)
+    face_index_queue.recover_orphaned_jobs(SessionLocal)
     notification_scheduler.start()
     yield
     notification_scheduler.shutdown()

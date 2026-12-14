@@ -44,6 +44,7 @@ export default function PeopleFilterBar({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
   const [savingRename, setSavingRename] = useState(false);
+  const [brokenAvatarSrcs, setBrokenAvatarSrcs] = useState<Record<string, true>>({});
 
   const personAlbums = albums.filter((a) => a.type === 'PERSON' && a.photoCount > 0);
   const activePerson = personAlbums.find((a) => a.id === selectedPersonId) ?? null;
@@ -184,18 +185,29 @@ export default function PeopleFilterBar({
                 className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
               >
                 <div className="w-10 h-10 rounded-full overflow-hidden bg-stone-100 border border-neutral-200/90 shrink-0 relative">
-                  {person.coverUrl ? (
-                    <img
-                      src={resolveMediaUrl(person.coverUrl, mediaToken)}
-                      alt={person.name}
-                      style={getFaceAvatarStyles(person.faceBox)}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-neutral-400">
-                      <Users className="w-4 h-4" />
-                    </div>
-                  )}
+                  {(() => {
+                    const avatarSrc = resolveMediaUrl(person.coverUrl, mediaToken);
+                    if (avatarSrc && !brokenAvatarSrcs[avatarSrc]) {
+                      return (
+                        <img
+                          src={avatarSrc}
+                          alt={person.name}
+                          style={getFaceAvatarStyles(person.faceBox)}
+                          onError={() =>
+                            setBrokenAvatarSrcs((prev) =>
+                              prev[avatarSrc] ? prev : { ...prev, [avatarSrc]: true }
+                            )
+                          }
+                          className="w-full h-full object-cover"
+                        />
+                      );
+                    }
+                    return (
+                      <div className="w-full h-full flex items-center justify-center text-neutral-400">
+                        <Users className="w-4 h-4" />
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="min-w-0 flex-1">

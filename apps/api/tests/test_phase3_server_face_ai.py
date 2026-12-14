@@ -242,3 +242,121 @@ def test_requeue_clears_stale_failed_job_counts(client, monkeypatch) -> None:
     assert st_after["failedJobs"] == 0
     assert st_after["indexedPhotos"] == 1
     assert st_after["completedJobs"] == 1
+
+
+def test_exif_transpose_deleted_cover_fallback_and_orphan_recovery(test_env, monkeypatch) -> None:
+    client, testing_session_local = test_env
+
+    # 1. Verify _decode_image_bgr transposes portrait EXIF Orientation=6 JPEGs cleanly
+    raw_landscape = Image.new("RGB", (300, 120), (80, 130, 200))
+    exif = raw_landscape.getexif()
+    exif[274] = 6  # Rotate 90 CW -> portrait (120w x 300h)
+    exif_buf = io.BytesIO()
+    raw_landscape.save(exif_buf, format="JPEG", exif=exif.tobytes())
+    decoded_bgr = _decode_image_bgr(exif_buf.getvalue())
+    assert decoded_bgr.shape == (300, 120, 3)
+
+    # 2. Deleting a cluster's coverPhotoId must fall back to a live photo (never 404 coverUrl)
+    alice_vec = make_arcface_vector(seed=11)
+    bob_vec = make_arcface_vector(seed=22)
+
+    def extract_two_photos(data: bytes, max_faces: int = 50) -> list[ExtractedFace]:
+        if b"COVER_SHOT" in data:
+            return [ExtractedFace(alice_vec, 0.99, 0.2, 0.2, 0.3, 0.3)]
+        if b"BACKUP_SHOT" in data:
+            return [ExtractedFace(alice_vec, 0.95, 0.35, 0.25, 0.25, 0.25)]
+        if b"NEW_BOB" in data:
+            return [ExtractedFace(bob_vec, 0.97, 0.2, 0.2, 0.25, 0.25)]
+        return []
+
+    monkeypatch.setattr(face_ai_engine, "extract_faces", extract_two_photos)
+
+    headers, _ = register_and_auth_headers(client, "Cover Studio", "cover@snap.dev")
+    occ = client.post(
+        "/api/v1/occasions",
+        headers=headers,
+        json={"name": "Cover Resilience Party", "date": "2026-12-23T18:00:00Z"},
+    ).json()
+    occ_id = occ["id"]
+
+    base_jpeg = make_test_image_bytes(320, 320, "JPEG", (150, 110, 90))
+    up = client.post(
+        f"/api/v1/occasions/{occ_id}/photos?autoIndex=true",
+        headers=headers,
+        files=[
+            ("files", ("cover.jpg", base_jpeg + b"COVER_SHOT", "image/jpeg")),
+            ("files", ("backup.jpg", base_jpeg + b"BACKUP_SHOT", "image/jpeg")),
+        ],
+    )
+    assert up.status_code == 201
+    p_cover, p_backup = [item["id"] for item in up.json()["uploaded"]]
+
+    for _ in range(40):
+        st = client.get(f"/api/v1/occasions/{occ_id}/index/status", headers=headers).json()
+        if st["queuedJobs"] == 0 and st["runningJobs"] == 0:
+            break
+        time.sleep(0.05)
+
+    # Auto-rebuild after indexing created Person 1 with p_cover as largest cover
+    albums_before = client.get(f"/api/v1/occasions/{occ_id}/albums", headers=headers).json()
+    person_before = next(a for a in albums_before if a["type"] == "PERSON")
+    assert person_before["coverPhotoId"] == p_cover
+    assert set(person_before["photoIds"]) == {p_cover, p_backup}
+
+    # Delete the cover photo; /albums must never point coverUrl at the deleted photo
+    del_resp = client.delete(f"/api/v1/photos/{p_cover}", headers=headers)
+    assert del_resp.status_code == 200
+    albums_after = client.get(f"/api/v1/occasions/{occ_id}/albums", headers=headers).json()
+    person_after = next(a for a in albums_after if a["type"] == "PERSON")
+    assert person_after["coverPhotoId"] == p_backup
+    assert person_after["coverUrl"] == f"/api/v1/photos/{p_backup}/serve?type=thumb"
+
+    # 3. Uploading an additional photo with a new face auto-updates Smart Albums cleanly
+    up2 = client.post(
+        f"/api/v1/occasions/{occ_id}/photos?autoIndex=true",
+        headers=headers,
+        files=[("files", ("bob.jpg", base_jpeg + b"NEW_BOB", "image/jpeg"))],
+    )
+    assert up2.status_code == 201
+    for _ in range(40):
+        st2 = client.get(f"/api/v1/occasions/{occ_id}/index/status", headers=headers).json()
+        if st2["queuedJobs"] == 0 and st2["runningJobs"] == 0:
+            break
+        time.sleep(0.05)
+
+    albums_final = client.get(f"/api/v1/occasions/{occ_id}/albums", headers=headers).json()
+    person_finals = [a for a in albums_final if a["type"] == "PERSON"]
+    assert len(person_finals) == 2
+
+    # 4. Orphaned RUNNING job left after a restart recovers cleanly via recover_orphaned_jobs
+    from app.domains.faces.jobs import face_index_queue
+    from app.models.db_models import FaceIndexJob, Photo
+
+    up_orphan = client.post(
+        f"/api/v1/occasions/{occ_id}/photos?autoIndex=false",
+        headers=headers,
+        files=[("files", ("orphan.jpg", base_jpeg + b"NEW_BOB", "image/jpeg"))],
+    )
+    assert up_orphan.status_code == 201
+    orphan_pid = up_orphan.json()["uploaded"][0]["id"]
+    with testing_session_local() as db:
+        db.add(
+            FaceIndexJob(
+                occasionId=occ_id,
+                photoId=orphan_pid,
+                status="RUNNING",
+            )
+        )
+        db.commit()
+
+    recovered = face_index_queue.recover_orphaned_jobs(testing_session_local)
+    assert recovered == 1
+    for _ in range(40):
+        st3 = client.get(f"/api/v1/occasions/{occ_id}/index/status", headers=headers).json()
+        if st3["queuedJobs"] == 0 and st3["runningJobs"] == 0:
+            break
+        time.sleep(0.05)
+
+    with testing_session_local() as db:
+        refreshed = db.get(Photo, orphan_pid)
+        assert refreshed is not None and refreshed.faceProcessed is True

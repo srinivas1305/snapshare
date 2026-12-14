@@ -8,10 +8,12 @@ import FaceScanSection from '@/components/FaceScanSection';
 import LiveFolderSyncPanel from '@/components/LiveFolderSyncPanel';
 import Navbar from '@/components/Navbar';
 import OccasionGroupPanel from '@/components/OccasionGroupPanel';
+import PeopleFilterBar from '@/components/PeopleFilterBar';
 import PhotoUploader from '@/components/PhotoUploader';
 import { AuthProvider } from '@/contexts/AuthContext';
 import CircleDetailPage from '@/pages/CircleDetailPage';
 import JoinCirclePage from '@/pages/JoinCirclePage';
+import OccasionDetailPage from '@/pages/OccasionDetailPage';
 import OccasionRsvpWidget from '@/components/OccasionRsvpWidget';
 import DashboardPage from '@/pages/DashboardPage';
 import GroupGalleryPage from '@/pages/GroupGalleryPage';
@@ -1840,7 +1842,7 @@ describe('Phase 2 React web UI', () => {
         liveJpeg,
         'live-tok'
       );
-      expect(await screen.findByText(/1 beamed/i)).toBeInTheDocument();
+      expect(await screen.findByText(/1 uploaded/i)).toBeInTheDocument();
       expect(screen.getByText(/1 RAW\/sidecar kept local/i)).toBeInTheDocument();
 
       // Copying a Finder/SD photo with an older capture timestamp into the folder must STILL upload!
@@ -1863,5 +1865,203 @@ describe('Phase 2 React web UI', () => {
       presignSpy.mockRestore();
       uploadSpy.mockRestore();
     }
+  });
+
+  it('keeps LiveFolderSyncPanel running across tab switches and shows synced photos immediately in OccasionDetailPage', async () => {
+    await tokenStorage.setTokens({
+      accessToken: 'studio-access',
+      refreshToken: 'studio-refresh',
+    });
+    const folderEntries: Array<{ kind: 'file'; name: string; getFile: () => Promise<File> }> = [];
+    const originalPicker = (window as { showDirectoryPicker?: unknown }).showDirectoryPicker;
+    (window as { showDirectoryPicker?: unknown }).showDirectoryPicker = vi.fn(async () => ({
+      kind: 'directory' as const,
+      name: 'Wedding_SD_Live',
+      values: async function* () {
+        for (const item of folderEntries) {
+          yield item;
+        }
+      },
+    }));
+
+    const meSpy = vi.spyOn(api.auth, 'me').mockResolvedValue({
+      id: 'u1',
+      name: 'Aarav Studio',
+      email: 'aarav@studio.test',
+      createdAt: '2026-12-01T10:00:00Z',
+    });
+    const occSpy = vi.spyOn(api.occasions, 'get').mockResolvedValue({
+      id: 'occ-live-tabs',
+      name: 'Live Sync Wedding',
+      description: null,
+      venueName: null,
+      venueAddress: null,
+      venueLat: null,
+      venueLng: null,
+      venuePlaceId: null,
+      venueMapUrl: null,
+      date: '2027-02-01T18:00:00Z',
+      durationDays: 7,
+      expiresAt: '2027-02-08T18:00:00Z',
+      isExpired: false,
+      notificationAt: null,
+      notificationMessage: null,
+      notificationSentAt: null,
+      accessCode: 'LIVE88',
+      groupInviteCode: 'GRP88',
+      isActive: true,
+      brandName: null,
+      accentColor: '#18181b',
+      logoUrl: null,
+      photographerBio: null,
+      slideshowEnabled: false,
+      slideshowInterval: 5,
+      circleId: null,
+      circleName: null,
+      groupRestricted: false,
+      userId: 'u1',
+      role: 'OWNER',
+      isOwner: true,
+      photoCount: 0,
+      faceProcessedCount: 0,
+      collaboratorCount: 0,
+      pendingGroupRequestCount: 0,
+      previewThumbnailUrls: [],
+      mediaToken: null,
+      createdAt: '2026-12-01T10:00:00Z',
+      updatedAt: '2026-12-01T10:00:00Z',
+    });
+    const serverPhotos: Array<{
+      id: string;
+      fileName: string;
+      fileSize: number;
+      mimeType: string;
+      width: number;
+      height: number;
+      faceProcessed: boolean;
+      faceCount: number;
+      occasionId: string;
+      uploadedById: string;
+      thumbnailUrl: string;
+      serveUrl: string;
+      createdAt: string;
+    }> = [];
+    const listSpy = vi.spyOn(api.photos, 'list').mockImplementation(async () => ({
+      photos: [...serverPhotos],
+      total: serverPhotos.length,
+      indexedCount: 0,
+      unindexedCount: serverPhotos.length,
+      mediaToken: serverPhotos.length > 0 ? 'live-media-tok' : null,
+    }));
+    const albumsSpy = vi.spyOn(api.albums, 'list').mockResolvedValue([]);
+    const statusSpy = vi.spyOn(api.faces, 'getIndexStatus').mockResolvedValue({
+      occasionId: 'occ-live-tabs',
+      totalPhotos: 0,
+      indexedPhotos: 0,
+      queuedJobs: 0,
+      runningJobs: 0,
+      completedJobs: 0,
+      failedJobs: 0,
+      jobs: [],
+    });
+    const presignSpy = vi
+      .spyOn(api.photos, 'presignUploads')
+      .mockRejectedValue(new ApiError(501, 'Not configured'));
+    const uploadSpy = vi.spyOn(api.photos, 'uploadMultipart').mockImplementation(async () => {
+      const created = {
+        id: 'p-live-immediate-1',
+        fileName: 'IMG_LIVE_99.jpg',
+        fileSize: 42,
+        mimeType: 'image/jpeg',
+        width: 1200,
+        height: 800,
+        faceProcessed: false,
+        faceCount: 0,
+        occasionId: 'occ-live-tabs',
+        uploadedById: 'u1',
+        thumbnailUrl: '/api/v1/photos/p-live-immediate-1/serve?type=thumb',
+        serveUrl: '/api/v1/photos/p-live-immediate-1/serve',
+        createdAt: '2026-12-14T19:00:00Z',
+      };
+      serverPhotos.unshift(created);
+      return {
+        uploaded: [created],
+        errors: [],
+        mediaToken: 'live-media-tok',
+      };
+    });
+
+    try {
+      renderWithProviders(
+        <Routes>
+          <Route path="/occasions/:id" element={<OccasionDetailPage />} />
+        </Routes>,
+        '/occasions/occ-live-tabs'
+      );
+
+      fireEvent.click(await screen.findByRole('button', { name: /Watch camera folder/i }));
+      expect(await screen.findByTestId('live-folder-sync-active')).toBeInTheDocument();
+      expect(screen.getByTestId('catalog-tab-live-indicator')).toHaveTextContent('Live');
+
+      // Switch away from Catalog tab -> Smart Albums tab; indicator stays visible on Catalog tab!
+      fireEvent.click(screen.getByRole('button', { name: /Smart Albums/i }));
+      expect(screen.getByTestId('catalog-tab-live-indicator')).toHaveTextContent('Live');
+
+      // Add a copied SD photo while on the Smart Albums tab and verify live watcher still uploads it
+      const copiedShot = new File(['live-jpeg-payload'], 'IMG_LIVE_99.jpg', {
+        type: 'image/jpeg',
+        lastModified: Date.now() - 5000,
+      });
+      folderEntries.push({ kind: 'file', name: 'IMG_LIVE_99.jpg', getFile: async () => copiedShot });
+
+      await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(1), { timeout: 3500 });
+
+      // Return to Catalog tab -> live sync is STILL active (not stopped!) and the uploaded photo is immediately visible
+      fireEvent.click(screen.getByRole('button', { name: /Catalog/i }));
+      expect(screen.getByTestId('live-folder-sync-active')).toBeInTheDocument();
+      expect(await screen.findByText('IMG_LIVE_99.jpg')).toBeInTheDocument();
+    } finally {
+      (window as { showDirectoryPicker?: unknown }).showDirectoryPicker = originalPicker;
+      await tokenStorage.clearTokens();
+      meSpy.mockRestore();
+      occSpy.mockRestore();
+      listSpy.mockRestore();
+      albumsSpy.mockRestore();
+      statusSpy.mockRestore();
+      presignSpy.mockRestore();
+      uploadSpy.mockRestore();
+    }
+  });
+
+  it('falls back cleanly when a PeopleFilterBar face avatar fails to load', () => {
+    renderWithProviders(
+      <PeopleFilterBar
+        albums={[
+          {
+            id: 'alb-broken-1',
+            occasionId: 'occ-1',
+            name: 'Guest 1',
+            type: 'PERSON',
+            coverPhotoId: 'missing-photo',
+            coverUrl: '/api/v1/photos/missing-photo/serve?type=thumb',
+            faceBox: { x: 0.2, y: 0.2, width: 0.2, height: 0.2 },
+            photoCount: 3,
+            photoIds: ['p1', 'p2', 'p3'],
+            createdAt: '2026-12-14T10:00:00Z',
+          },
+        ]}
+        mediaToken="tok"
+        totalPhotoCount={3}
+        selectedPersonId={null}
+        onSelectPerson={() => {}}
+        filterMode="highlight"
+        onFilterModeChange={() => {}}
+      />
+    );
+
+    const img = screen.getByAltText('Guest 1');
+    fireEvent.error(img);
+    expect(screen.queryByAltText('Guest 1')).not.toBeInTheDocument();
+    expect(screen.getByText('Guest 1')).toBeInTheDocument();
   });
 });

@@ -165,11 +165,13 @@ class InsightFaceOnnxEngine:
             if self._det_session is not None and self._rec_session is not None:
                 return self._det_session, self._rec_session
 
-            cache_dir = get_settings().resolved_model_cache_dir
+            settings = get_settings()
+            cache_dir = settings.resolved_model_cache_dir
             det_path, rec_path = self._ensure_models_downloaded(cache_dir)
             opts = ort.SessionOptions()
-            opts.inter_op_num_threads = 2
-            opts.intra_op_num_threads = 2
+            threads_per_session = 1 if settings.face_index_workers > 1 else 2
+            opts.inter_op_num_threads = threads_per_session
+            opts.intra_op_num_threads = threads_per_session
             self._det_session = ort.InferenceSession(
                 str(det_path), sess_options=opts, providers=["CPUExecutionProvider"]
             )
@@ -180,18 +182,22 @@ class InsightFaceOnnxEngine:
 
     def _anchor_centers(self, height: int, width: int, stride: int) -> np.ndarray:
         key = (height, width, stride)
-        if key not in self._center_cache:
-            centers = np.stack(np.mgrid[:height, :width][::-1], axis=-1).astype(np.float32)
-            centers = (centers * stride).reshape((-1, 2))
-            self._center_cache[key] = np.stack([centers, centers], axis=1).reshape((-1, 2))
-        return self._center_cache[key]
+        with self._lock:
+            cached = self._center_cache.get(key)
+            if cached is not None:
+                return cached
+        centers = np.stack(np.mgrid[:height, :width][::-1], axis=-1).astype(np.float32)
+        centers = (centers * stride).reshape((-1, 2))
+        computed = np.stack([centers, centers], axis=1).reshape((-1, 2))
+        with self._lock:
+            return self._center_cache.setdefault(key, computed)
 
     def _detect_faces(
         self,
         det_session: ort.InferenceSession,
         img_bgr: np.ndarray,
-        score_thresh: float = 0.45,
-        input_size: int = 640,
+        score_thresh: float = 0.36,
+        input_size: int = 960,
     ) -> tuple[np.ndarray, np.ndarray]:
         img_h, img_w = img_bgr.shape[:2]
         im_ratio = float(img_h) / img_w
@@ -289,17 +295,27 @@ class InsightFaceOnnxEngine:
         img_bgr = _decode_image_bgr(image_bytes)
         img_h, img_w = img_bgr.shape[:2]
 
-        boxes, kps = self._detect_faces(det_session, img_bgr)
+        boxes, kps = self._detect_faces(det_session, img_bgr, score_thresh=0.36, input_size=960)
+        if len(boxes) == 0 and max(img_h, img_w) >= 1200:
+            # High-res crowd or wide shot fallback at 1280px input for smaller distant faces.
+            boxes, kps = self._detect_faces(
+                det_session, img_bgr, score_thresh=0.32, input_size=1280
+            )
         if len(boxes) == 0:
             return []
 
+        min_pixel_face = 12.0 if max(img_w, img_h) >= 400 else 4.0
         results: list[ExtractedFace] = []
-        for idx in range(min(len(boxes), max_faces)):
+        for idx in range(len(boxes)):
+            if len(results) >= max_faces:
+                break
             x1, y1, x2, y2, score = boxes[idx]
             x1_c = max(0.0, min(float(img_w), float(x1)))
             y1_c = max(0.0, min(float(img_h), float(y1)))
             x2_c = max(0.0, min(float(img_w), float(x2)))
             y2_c = max(0.0, min(float(img_h), float(y2)))
+            if (x2_c - x1_c) < min_pixel_face or (y2_c - y1_c) < min_pixel_face:
+                continue
             bw = max(0.0, (x2_c - x1_c) / img_w)
             bh = max(0.0, (y2_c - y1_c) / img_h)
             if bw <= 0 or bh <= 0:

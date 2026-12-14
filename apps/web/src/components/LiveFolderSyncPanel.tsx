@@ -36,12 +36,22 @@ interface QueuedFolderFile {
   lastError?: string;
 }
 
+export interface LiveFolderSyncState {
+  watching: boolean;
+  paused: boolean;
+  folderName: string | null;
+  syncedCount: number;
+  queuedCount: number;
+  failedCount: number;
+}
+
 interface LiveFolderSyncPanelProps {
   occasionId: string;
   autoIndex: boolean;
   existingFileNames: string[];
   onPhotoUploaded: (photo: PhotoPublic, sourceFile: File, mediaToken?: string | null) => void;
   onSyncBatchFinished: () => void;
+  onSyncStateChange?: (state: LiveFolderSyncState) => void;
 }
 
 function makeFileSignature(file: File): string {
@@ -75,6 +85,7 @@ export default function LiveFolderSyncPanel({
   existingFileNames,
   onPhotoUploaded,
   onSyncBatchFinished,
+  onSyncStateChange,
 }: LiveFolderSyncPanelProps) {
   const supportsDirectoryPicker =
     typeof window !== 'undefined' &&
@@ -109,6 +120,19 @@ export default function LiveFolderSyncPanel({
   const onlyNewRef = useRef(onlyNewAfterStart);
   const autoIndexRef = useRef(autoIndex);
   const existingNamesRef = useRef(existingNameSet);
+  const onSyncStateChangeRef = useRef(onSyncStateChange);
+  onSyncStateChangeRef.current = onSyncStateChange;
+
+  useEffect(() => {
+    onSyncStateChangeRef.current?.({
+      watching: watching && Boolean(dirHandle),
+      paused,
+      folderName: dirHandle?.name ?? null,
+      syncedCount,
+      queuedCount,
+      failedCount: failedItems.length,
+    });
+  }, [watching, paused, dirHandle, syncedCount, queuedCount, failedItems.length]);
 
   useEffect(() => {
     onlyNewRef.current = onlyNewAfterStart;
@@ -308,8 +332,8 @@ export default function LiveFolderSyncPanel({
       setWatching(true);
       setStatusNote(
         onlyNewAfterStart && baseline.size > 0
-          ? `Watching "${handle.name}" — ignoring ${baseline.size} older file(s); any photo added or saved now will beam live.`
-          : `Watching "${handle.name}" — scanning & beaming shots live.`
+          ? `Watching "${handle.name}" — ignoring ${baseline.size} older file(s); any photo added or saved now will upload live.`
+          : `Watching "${handle.name}" — scanning & uploading shots live.`
       );
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -423,7 +447,7 @@ export default function LiveFolderSyncPanel({
               Watching folder: <span className="font-mono text-[#FF9B71]">{dirHandle.name}</span>
             </p>
             <p className="text-[11px] text-neutral-400 tabular-nums">
-              {syncedCount} beamed · {queuedCount} queued
+              {syncedCount} uploaded · {queuedCount} queued
               {alreadyCatalogCount > 0 ? ` · ${alreadyCatalogCount} already in catalog` : ''}
               {skippedRawCount > 0 ? ` · ${skippedRawCount} RAW/sidecar kept local` : ''}
               {lastSyncedName ? ` · Latest: ${lastSyncedName}` : ''}

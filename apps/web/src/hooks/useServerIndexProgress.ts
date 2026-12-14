@@ -21,6 +21,7 @@ export function useServerIndexProgress(
   const mediaTokenRef = useRef(mediaToken);
   const callbackRef = useRef(onCompletedOrProgressed);
   const lastIndexedCountRef = useRef<number | null>(null);
+  const wasRunningRef = useRef(false);
 
   mediaTokenRef.current = mediaToken;
   callbackRef.current = onCompletedOrProgressed;
@@ -39,6 +40,7 @@ export function useServerIndexProgress(
       .then((res) => {
         if (active) {
           lastIndexedCountRef.current = res.indexedPhotos;
+          wasRunningRef.current = res.queuedJobs > 0 || res.runningJobs > 0;
           setSnapshot(res);
         }
       })
@@ -63,12 +65,15 @@ export function useServerIndexProgress(
       try {
         const parsed = JSON.parse(event.data) as SseProgressPayload;
         const prevIndexed = lastIndexedCountRef.current;
+        const runningNow = parsed.queuedJobs > 0 || parsed.runningJobs > 0;
+        const finishedTransition = wasRunningRef.current && !runningNow;
+        wasRunningRef.current = runningNow;
         lastIndexedCountRef.current = parsed.indexedPhotos;
         setSnapshot(parsed);
 
         const indexedAdvanced =
           prevIndexed !== null && parsed.indexedPhotos > prevIndexed;
-        if (parsed.type === 'completed' || indexedAdvanced) {
+        if (parsed.type === 'completed' || finishedTransition || indexedAdvanced) {
           callbackRef.current?.();
         }
       } catch {
@@ -97,10 +102,13 @@ export function useServerIndexProgress(
         .then((res) => {
           if (cancelled) return;
           const prevIndexed = lastIndexedCountRef.current;
-          const finished = res.queuedJobs === 0 && res.runningJobs === 0;
+          const runningNow = res.queuedJobs > 0 || res.runningJobs > 0;
+          const finished = !runningNow;
+          const finishedTransition = wasRunningRef.current && finished;
+          wasRunningRef.current = runningNow;
           lastIndexedCountRef.current = res.indexedPhotos;
           setSnapshot(res);
-          if (finished || (prevIndexed !== null && res.indexedPhotos > prevIndexed)) {
+          if (finished || finishedTransition || (prevIndexed !== null && res.indexedPhotos > prevIndexed)) {
             callbackRef.current?.();
           }
         })

@@ -71,10 +71,10 @@ export function getFaceAvatarStyles(box?: MatchedFaceBox | null): CSSProperties 
   if (!box || box.width <= 0 || box.height <= 0) {
     return { objectPosition: '50% 25%' };
   }
-  const cx = Math.round(clamp(box.x + box.width / 2, 0.1, 0.9) * 100);
-  const cy = Math.round(clamp(box.y + box.height / 2, 0.1, 0.9) * 100);
+  const cx = Math.round(clamp(box.x + box.width / 2, 0.04, 0.96) * 100);
+  const cy = Math.round(clamp(box.y + box.height / 2, 0.04, 0.96) * 100);
   const faceSpan = Math.max(box.width, box.height);
-  const zoom = Number(clamp(0.56 / Math.max(faceSpan, 0.16), 1.25, 2.75).toFixed(2));
+  const zoom = Number(clamp(0.62 / Math.max(faceSpan, 0.14), 1.15, 3.25).toFixed(2));
   return {
     objectPosition: `${cx}% ${cy}%`,
     transformOrigin: `${cx}% ${cy}%`,

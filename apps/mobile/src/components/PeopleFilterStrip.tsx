@@ -1,5 +1,6 @@
 import type { SmartAlbumPublic } from '@snapshare/api-client';
 import { Check, Sparkles, Users } from 'lucide-react-native';
+import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { resolveMediaUrl } from '@/lib/api';
 import { colors, monoFont, ui } from '@/theme';
@@ -29,6 +30,7 @@ export default function PeopleFilterStrip({
   onGenerate,
   generating = false,
 }: PeopleFilterStripProps) {
+  const [brokenAvatarSrcs, setBrokenAvatarSrcs] = useState<Record<string, true>>({});
   const personAlbums = albums.filter((a) => a.type === 'PERSON' && a.photoCount > 0);
   const activePerson = personAlbums.find((a) => a.id === selectedPersonId) ?? null;
 
@@ -100,15 +102,24 @@ export default function PeopleFilterStrip({
               style={[styles.personPill, active && styles.personPillActive]}
             >
               <View style={styles.avatarWrap}>
-                {person.coverUrl ? (
-                  <Image
-                    source={{ uri: resolveMediaUrl(person.coverUrl, mediaToken) }}
-                    style={styles.avatarImg}
-                    resizeMode="cover"
-                  />
-                ) : (
-                  <Users size={15} color={colors.muted} />
-                )}
+                {(() => {
+                  const avatarSrc = resolveMediaUrl(person.coverUrl, mediaToken);
+                  if (avatarSrc && !brokenAvatarSrcs[avatarSrc]) {
+                    return (
+                      <Image
+                        source={{ uri: avatarSrc }}
+                        style={styles.avatarImg}
+                        resizeMode="cover"
+                        onError={() =>
+                          setBrokenAvatarSrcs((prev) =>
+                            prev[avatarSrc] ? prev : { ...prev, [avatarSrc]: true }
+                          )
+                        }
+                      />
+                    );
+                  }
+                  return <Users size={15} color={colors.muted} />;
+                })()}
               </View>
               <View style={{ maxWidth: 110 }}>
                 <Text style={styles.personName} numberOfLines={1}>

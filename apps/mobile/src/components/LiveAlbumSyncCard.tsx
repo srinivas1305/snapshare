@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { PhotoPublic } from '@snapshare/api-client';
 import { resolveSupportedPhotoMimeType } from '@snapshare/shared';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import {
@@ -21,10 +22,18 @@ interface QueuedMobileAsset {
   input: MobilePhotoAssetInput;
 }
 
+export interface LiveAlbumSyncState {
+  active: boolean;
+  paused: boolean;
+  syncedCount: number;
+  queuedCount: number;
+}
+
 interface LiveAlbumSyncCardProps {
   occasionId: string;
   existingFileNames: string[];
-  onPhotosSynced: () => void;
+  onPhotosSynced: (photo?: PhotoPublic, mediaToken?: string | null) => void;
+  onSyncStateChange?: (state: LiveAlbumSyncState) => void;
 }
 
 const SYNCED_IDS_KEY_PREFIX = '@snapshare/live_album_synced_';
@@ -33,6 +42,7 @@ export default function LiveAlbumSyncCard({
   occasionId,
   existingFileNames,
   onPhotosSynced,
+  onSyncStateChange,
 }: LiveAlbumSyncCardProps) {
   const [albums, setAlbums] = useState<MediaLibrary.Album[]>([]);
   const [selectedAlbumId, setSelectedAlbumId] = useState<string>('ALL');
@@ -53,6 +63,17 @@ export default function LiveAlbumSyncCard({
   const uploadingRef = useRef(false);
   const selectedAlbumRef = useRef(selectedAlbumId);
   const onlyNewRef = useRef(onlyNewAfterStart);
+  const onSyncStateChangeRef = useRef(onSyncStateChange);
+  onSyncStateChangeRef.current = onSyncStateChange;
+
+  useEffect(() => {
+    onSyncStateChangeRef.current?.({
+      active,
+      paused,
+      syncedCount,
+      queuedCount,
+    });
+  }, [active, paused, syncedCount, queuedCount]);
 
   const existingNameSet = useMemo(
     () => new Set(existingFileNames.map((n) => n.toLowerCase())),
@@ -146,6 +167,7 @@ export default function LiveAlbumSyncCard({
             uploadedAny = true;
             setSyncedCount((c) => c + 1);
             setLastSyncedName(nextItem.input.fileName);
+            onPhotosSynced(res.uploaded[0], res.mediaToken);
           }
         } catch {
           setFailedItems((prev) => {
@@ -311,8 +333,8 @@ export default function LiveAlbumSyncCard({
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>DSLR / Camera Roll Live Sync</Text>
             <Text style={styles.sub}>
-              Pair Canon Camera Connect, Sony Creators&apos; App, or a USB-C SD reader to beam new
-              JPEGs straight into Face AI as you shoot.
+              Pair Canon Camera Connect, Sony Creators&apos; App, or a USB-C SD reader to upload new
+              shots straight into Face AI as you shoot.
             </Text>
           </View>
         </View>
@@ -398,7 +420,7 @@ export default function LiveAlbumSyncCard({
       </View>
 
       <Text style={styles.statsLine}>
-        {syncedCount} beamed · {queuedCount} queued
+        {syncedCount} uploaded · {queuedCount} queued
         {skippedRawCount > 0 ? ` · ${skippedRawCount} non-JPEG skipped` : ''}
       </Text>
       {lastSyncedName ? (

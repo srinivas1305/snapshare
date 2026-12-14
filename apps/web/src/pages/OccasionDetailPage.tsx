@@ -1,4 +1,6 @@
 import type {
+  OccasionPhotoListResponse,
+  OccasionSummary,
   PhotoPublic,
   PhotoReactionSummary,
   ServerIndexJobItem,
@@ -46,7 +48,7 @@ import AnalyticsPanel from '@/components/AnalyticsPanel';
 import BrandMark from '@/components/BrandMark';
 import DurationPicker from '@/components/DurationPicker';
 import LocationAutocompleteInput, { type VenueLocationValue } from '@/components/LocationAutocompleteInput';
-import LiveFolderSyncPanel from '@/components/LiveFolderSyncPanel';
+import LiveFolderSyncPanel, { type LiveFolderSyncState } from '@/components/LiveFolderSyncPanel';
 import OccasionGroupPanel from '@/components/OccasionGroupPanel';
 import OccasionRsvpWidget from '@/components/OccasionRsvpWidget';
 import PeopleFilterBar, { type PeopleFilterMode } from '@/components/PeopleFilterBar';
@@ -99,6 +101,14 @@ export default function OccasionDetailPage() {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedGuestUrl, setCopiedGuestUrl] = useState(false);
   const [generatingAlbums, setGeneratingAlbums] = useState(false);
+  const [liveSyncState, setLiveSyncState] = useState<LiveFolderSyncState>({
+    watching: false,
+    paused: false,
+    folderName: null,
+    syncedCount: 0,
+    queuedCount: 0,
+    failedCount: 0,
+  });
   const lastClickedIdxRef = useRef<number | null>(null);
 
   // Branding & Settings form state
@@ -241,15 +251,63 @@ export default function OccasionDetailPage() {
     return map;
   }, [indexSnapshot]);
 
-  const handlePhotoUploaded = useCallback(() => {
-    invalidateCatalog();
-    if (autoIndex) {
-      void api.faces
-        .getIndexStatus(occasionId)
-        .then((status) => setIndexSnapshot(status))
-        .catch(() => {});
-    }
-  }, [autoIndex, invalidateCatalog, occasionId, setIndexSnapshot]);
+  const handlePhotoUploaded = useCallback(
+    (uploadedPhoto?: PhotoPublic, _sourceFile?: File, nextMediaToken?: string | null) => {
+      if (!uploadedPhoto) {
+        invalidateCatalog();
+      } else {
+        let added = false;
+        void queryClient.cancelQueries({ queryKey: ['occasion-photos', occasionId] });
+        queryClient.setQueryData<OccasionPhotoListResponse>(
+          ['occasion-photos', occasionId],
+          (prev) => {
+            if (!prev) {
+              added = true;
+              return {
+                photos: [uploadedPhoto],
+                total: 1,
+                indexedCount: uploadedPhoto.faceProcessed ? 1 : 0,
+                unindexedCount: uploadedPhoto.faceProcessed ? 0 : 1,
+                mediaToken: nextMediaToken ?? null,
+              };
+            }
+            const exists = prev.photos.some((p) => p.id === uploadedPhoto.id);
+            added = !exists;
+            const nextPhotos = exists
+              ? prev.photos.map((p) => (p.id === uploadedPhoto.id ? uploadedPhoto : p))
+              : [uploadedPhoto, ...prev.photos];
+            return {
+              ...prev,
+              photos: nextPhotos,
+              total: exists ? prev.total : prev.total + 1,
+              unindexedCount: exists
+                ? prev.unindexedCount
+                : prev.unindexedCount + (uploadedPhoto.faceProcessed ? 0 : 1),
+              mediaToken: nextMediaToken ?? prev.mediaToken,
+            };
+          }
+        );
+
+        queryClient.setQueryData<OccasionSummary>(['occasion', occasionId], (prev) =>
+          prev
+            ? {
+                ...prev,
+                photoCount: prev.photoCount + (added ? 1 : 0),
+                mediaToken: nextMediaToken ?? prev.mediaToken,
+              }
+            : prev
+        );
+      }
+
+      if (autoIndex) {
+        void api.faces
+          .getIndexStatus(occasionId)
+          .then((status) => setIndexSnapshot(status))
+          .catch(() => {});
+      }
+    },
+    [autoIndex, invalidateCatalog, occasionId, queryClient, setIndexSnapshot]
+  );
 
   const smartAlbums = albumsQuery.data ?? [];
   const personAlbums = useMemo(
@@ -389,6 +447,7 @@ export default function OccasionDetailPage() {
       });
       if (lightboxPhoto?.id === photoId) setLightboxPhoto(null);
       invalidateCatalog();
+      void queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to delete photo');
     }
@@ -691,6 +750,32 @@ export default function OccasionDetailPage() {
             >
               <Icon className="w-3.5 h-3.5" />
               <span className="tabular-nums">{label}</span>
+              {id === 'catalog' && liveSyncState.watching && (
+                <span
+                  data-testid="catalog-tab-live-indicator"
+                  className={`ml-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums border ${
+                    liveSyncState.paused
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}
+                  title={
+                    liveSyncState.folderName
+                      ? `Live sync ${liveSyncState.paused ? 'paused' : 'active'} (${liveSyncState.folderName})`
+                      : 'Live folder sync active'
+                  }
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      liveSyncState.paused ? 'bg-amber-500' : 'bg-emerald-500 animate-pulse'
+                    }`}
+                  />
+                  {liveSyncState.paused
+                    ? 'Paused'
+                    : liveSyncState.queuedCount > 0
+                    ? `Live · ${liveSyncState.queuedCount}`
+                    : 'Live'}
+                </span>
+              )}
               {badge !== undefined && badge > 0 && (
                 <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-amber-100 text-amber-900 border border-amber-200 tabular-nums">
                   {badge}
@@ -738,8 +823,11 @@ export default function OccasionDetailPage() {
         </div>
       )}
 
-      {activeTab === 'catalog' && (
-        <div className="space-y-5 pb-16">
+      <div
+        hidden={activeTab !== 'catalog'}
+        className={activeTab === 'catalog' ? 'space-y-5 pb-16' : 'hidden'}
+      >
+        {activeTab === 'catalog' && (
           <PhotoUploader
             occasionId={occasion.id}
             compact={photos.length > 0}
@@ -748,14 +836,19 @@ export default function OccasionDetailPage() {
             onPhotoUploaded={handlePhotoUploaded}
             onUploadBatchFinished={() => invalidateCatalog()}
           />
+        )}
 
-          <LiveFolderSyncPanel
-            occasionId={occasion.id}
-            autoIndex={autoIndex}
-            existingFileNames={photos.map((p) => p.fileName)}
-            onPhotoUploaded={handlePhotoUploaded}
-            onSyncBatchFinished={() => invalidateCatalog()}
-          />
+        <LiveFolderSyncPanel
+          occasionId={occasion.id}
+          autoIndex={autoIndex}
+          existingFileNames={photos.map((p) => p.fileName)}
+          onPhotoUploaded={handlePhotoUploaded}
+          onSyncBatchFinished={() => invalidateCatalog()}
+          onSyncStateChange={setLiveSyncState}
+        />
+
+        {activeTab === 'catalog' && (
+          <>
 
           <div className="surface-card p-4 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1150,8 +1243,9 @@ export default function OccasionDetailPage() {
               </button>
             </div>
           )}
-        </div>
-      )}
+          </>
+        )}
+      </div>
 
       {activeTab === 'albums' && (
         <SmartAlbumsSection

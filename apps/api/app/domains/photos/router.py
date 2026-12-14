@@ -13,7 +13,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -59,7 +59,7 @@ from app.domains.photos.schemas import (
     PresignTarget,
     UploadErrorItem,
 )
-from app.models.db_models import FaceDescriptor, Occasion, Photo, User
+from app.models.db_models import FaceDescriptor, Occasion, Photo, SmartAlbum, User
 
 router = APIRouter(tags=["Photos & Uploads"])
 
@@ -376,6 +376,9 @@ def delete_single_photo(
         keys.append(photo.thumbnailPath)
     storage.delete_files(keys)
 
+    db.execute(
+        update(SmartAlbum).where(SmartAlbum.coverPhotoId == photo_id).values(coverPhotoId=None)
+    )
     db.delete(photo)
     db.commit()
     return {"deleted": True, "id": photo_id}
@@ -407,6 +410,12 @@ def bulk_delete_photos(
         deleted_ids.append(photo.id)
         db.delete(photo)
 
+    if deleted_ids:
+        db.execute(
+            update(SmartAlbum)
+            .where(SmartAlbum.coverPhotoId.in_(deleted_ids))
+            .values(coverPhotoId=None)
+        )
     storage.delete_files(keys)
     db.commit()
     return BulkDeleteResponse(deletedCount=len(deleted_ids), deletedIds=deleted_ids)

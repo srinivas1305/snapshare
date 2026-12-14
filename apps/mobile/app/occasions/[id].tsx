@@ -1,4 +1,9 @@
-import type { PhotoPublic, PhotoReactionSummary } from '@snapshare/api-client';
+import type {
+  OccasionPhotoListResponse,
+  OccasionSummary,
+  PhotoPublic,
+  PhotoReactionSummary,
+} from '@snapshare/api-client';
 import {
   combineDateAndTimeToIso,
   formatBytes,
@@ -54,7 +59,7 @@ import {
 import BrandMark from '@/components/BrandMark';
 import DurationPicker from '@/components/DurationPicker';
 import { FaceReticleOverlay, projectFaceBoxForCover } from '@/components/FaceReticleOverlay';
-import LiveAlbumSyncCard from '@/components/LiveAlbumSyncCard';
+import LiveAlbumSyncCard, { type LiveAlbumSyncState } from '@/components/LiveAlbumSyncCard';
 import LocationAutocompleteField, { type MobileVenueValue } from '@/components/LocationAutocompleteField';
 import OccasionRsvpCard from '@/components/OccasionRsvpCard';
 import PeopleFilterStrip, { type MobilePeopleFilterMode } from '@/components/PeopleFilterStrip';
@@ -92,6 +97,12 @@ export default function OccasionDetailScreen() {
   const [announceText, setAnnounceText] = useState('');
   const [chatText, setChatText] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [liveSyncState, setLiveSyncState] = useState<LiveAlbumSyncState>({
+    active: false,
+    paused: false,
+    syncedCount: 0,
+    queuedCount: 0,
+  });
 
   // Settings / Branding edit state
   const [editName, setEditName] = useState('');
@@ -561,14 +572,30 @@ export default function OccasionDetailScreen() {
             >
               <Icon size={13} color={active ? '#fff' : colors.inkSoft} />
               <Text style={[styles.tabChipText, active && { color: '#fff' }]}>{label}</Text>
+              {key === 'catalog' && liveSyncState.active && (
+                <View style={styles.tabLivePill}>
+                  <View
+                    style={[
+                      styles.tabLiveDot,
+                      { backgroundColor: liveSyncState.paused ? '#f59e0b' : '#10b981' },
+                    ]}
+                  />
+                  <Text style={styles.tabLiveTxt}>
+                    {liveSyncState.paused
+                      ? 'Paused'
+                      : liveSyncState.queuedCount > 0
+                      ? `Live · ${liveSyncState.queuedCount}`
+                      : 'Live'}
+                  </Text>
+                </View>
+              )}
             </Pressable>
           );
         })}
       </ScrollView>
 
-      {/* CATALOG TAB */}
-      {tab === 'catalog' && (
-        <View style={{ gap: 14 }}>
+      {/* CATALOG TAB (kept mounted across tab switches so Live Sync keeps running) */}
+      <View style={{ display: tab === 'catalog' ? 'flex' : 'none', gap: 14 }}>
           <View style={[ui.card, { padding: 14, gap: 10 }]}>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Pressable
@@ -637,12 +664,54 @@ export default function OccasionDetailScreen() {
           <LiveAlbumSyncCard
             occasionId={occasion.id}
             existingFileNames={photos.map((p) => p.fileName)}
-            onPhotosSynced={() => {
-              void Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['occasion-photos', occasionId] }),
-                queryClient.invalidateQueries({ queryKey: ['index-status', occasionId] }),
-                queryClient.invalidateQueries({ queryKey: ['occasion', occasionId] }),
-              ]);
+            onSyncStateChange={setLiveSyncState}
+            onPhotosSynced={(uploadedPhoto, nextMediaToken) => {
+              if (uploadedPhoto) {
+                let added = false;
+                void queryClient.cancelQueries({ queryKey: ['occasion-photos', occasionId] });
+                queryClient.setQueryData<OccasionPhotoListResponse>(
+                  ['occasion-photos', occasionId],
+                  (prev) => {
+                    if (!prev) {
+                      added = true;
+                      return {
+                        photos: [uploadedPhoto],
+                        total: 1,
+                        indexedCount: uploadedPhoto.faceProcessed ? 1 : 0,
+                        unindexedCount: uploadedPhoto.faceProcessed ? 0 : 1,
+                        mediaToken: nextMediaToken ?? null,
+                      };
+                    }
+                    const exists = prev.photos.some((p) => p.id === uploadedPhoto.id);
+                    added = !exists;
+                    const nextPhotos = exists
+                      ? prev.photos.map((p) => (p.id === uploadedPhoto.id ? uploadedPhoto : p))
+                      : [uploadedPhoto, ...prev.photos];
+                    return {
+                      ...prev,
+                      photos: nextPhotos,
+                      total: exists ? prev.total : prev.total + 1,
+                      unindexedCount: exists
+                        ? prev.unindexedCount
+                        : prev.unindexedCount + (uploadedPhoto.faceProcessed ? 0 : 1),
+                      mediaToken: nextMediaToken ?? prev.mediaToken,
+                    };
+                  }
+                );
+                queryClient.setQueryData<OccasionSummary>(['occasion', occasionId], (prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        photoCount: prev.photoCount + (added ? 1 : 0),
+                        mediaToken: nextMediaToken ?? prev.mediaToken,
+                      }
+                    : prev
+                );
+              } else {
+                void queryClient.invalidateQueries({ queryKey: ['occasion-photos', occasionId] });
+                void queryClient.invalidateQueries({ queryKey: ['occasion', occasionId] });
+              }
+              void queryClient.invalidateQueries({ queryKey: ['index-status', occasionId] });
             }}
           />
 
@@ -738,8 +807,7 @@ export default function OccasionDetailScreen() {
               })}
             </View>
           )}
-        </View>
-      )}
+      </View>
 
       {/* ALBUMS TAB */}
       {tab === 'albums' && (
@@ -1266,6 +1334,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: colors.inkSoft,
+  },
+  tabLivePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: '#ecfdf5',
+    borderWidth: 1,
+    borderColor: '#a7f3d0',
+  },
+  tabLiveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  tabLiveTxt: {
+    fontSize: 10,
+    fontFamily: monoFont,
+    fontWeight: '700',
+    color: '#047857',
   },
   monoSmall: {
     flex: 1,

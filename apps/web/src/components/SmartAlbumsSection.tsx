@@ -32,6 +32,7 @@ export default function SmartAlbumsSection({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [brokenCoverSrcs, setBrokenCoverSrcs] = useState<Record<string, true>>({});
 
   const startRename = (album: SmartAlbumPublic) => {
     setEditingId(album.id);
@@ -141,23 +142,34 @@ export default function SmartAlbumsSection({
                   className="block w-full text-left"
                 >
                   <div className="aspect-[4/3] bg-stone-100 overflow-hidden relative">
-                    {album.coverUrl ? (
-                      <img
-                        src={resolveMediaUrl(album.coverUrl, mediaToken)}
-                        alt={album.name}
-                        style={
-                          projectedFace
-                            ? { objectPosition: projectedFace.objectPosition }
-                            : undefined
-                        }
-                        className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-xs text-neutral-400 font-mono">
-                        Empty
-                      </div>
-                    )}
+                    {(() => {
+                      const coverSrc = resolveMediaUrl(album.coverUrl, mediaToken);
+                      if (coverSrc && !brokenCoverSrcs[coverSrc]) {
+                        return (
+                          <img
+                            src={coverSrc}
+                            alt={album.name}
+                            style={
+                              projectedFace
+                                ? { objectPosition: projectedFace.objectPosition }
+                                : undefined
+                            }
+                            onError={() =>
+                              setBrokenCoverSrcs((prev) =>
+                                prev[coverSrc] ? prev : { ...prev, [coverSrc]: true }
+                              )
+                            }
+                            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                            loading="lazy"
+                          />
+                        );
+                      }
+                      return (
+                        <div className="w-full h-full flex items-center justify-center text-xs text-neutral-400 font-mono">
+                          {album.photoCount > 0 ? album.name : 'Empty'}
+                        </div>
+                      );
+                    })()}
                     {projectedFace && (
                       <FaceReticleBox box={projectedFace} tone="white" animated={isSelected} />
                     )}
