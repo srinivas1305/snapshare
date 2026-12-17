@@ -304,6 +304,9 @@ class Occasion(Base):
     circleMessages: Mapped[list["CircleMessage"]] = relationship(
         back_populates="occasion", passive_deletes=True
     )
+    cameraFtpCredential: Mapped["CameraFtpCredential | None"] = relationship(
+        back_populates="occasion", cascade="all, delete-orphan", uselist=False
+    )
 
 
 class Photo(Base):
@@ -856,3 +859,55 @@ class CircleNotification(Base):
 
     circle: Mapped["Circle"] = relationship(back_populates="notifications")
     user: Mapped["User"] = relationship(back_populates="circleNotifications")
+
+
+class CameraFtpCredential(Base):
+    """Per-occasion FTP ingest credentials and live transfer metrics for cameras."""
+
+    __tablename__ = "CameraFtpCredential"
+
+    id: Mapped[str] = mapped_column("id", String, primary_key=True, default=generate_id)
+    occasionId: Mapped[str] = mapped_column(
+        "occasionId",
+        String,
+        ForeignKey("Occasion.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    createdById: Mapped[str] = mapped_column(
+        "createdById",
+        String,
+        ForeignKey("User.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    username: Mapped[str] = mapped_column(
+        "username", String, unique=True, nullable=False, index=True
+    )
+    passwordHash: Mapped[str] = mapped_column("passwordHash", String, nullable=False)
+    passwordEncrypted: Mapped[str] = mapped_column("passwordEncrypted", String, nullable=False)
+    enabled: Mapped[bool] = mapped_column("enabled", Boolean, nullable=False, default=True)
+    autoIndex: Mapped[bool] = mapped_column("autoIndex", Boolean, nullable=False, default=True)
+    ignoreRawFiles: Mapped[bool] = mapped_column(
+        "ignoreRawFiles", Boolean, nullable=False, default=True
+    )
+    uploadedCount: Mapped[int] = mapped_column("uploadedCount", Integer, nullable=False, default=0)
+    rawSkippedCount: Mapped[int] = mapped_column(
+        "rawSkippedCount", Integer, nullable=False, default=0
+    )
+    failedCount: Mapped[int] = mapped_column("failedCount", Integer, nullable=False, default=0)
+    lastFileName: Mapped[str | None] = mapped_column("lastFileName", String, nullable=True)
+    lastClientIp: Mapped[str | None] = mapped_column("lastClientIp", String, nullable=True)
+    lastUploadAt: Mapped[datetime | None] = mapped_column(
+        "lastUploadAt", DateTime(timezone=True), nullable=True
+    )
+    createdAt: Mapped[datetime] = mapped_column(
+        "createdAt", DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updatedAt: Mapped[datetime] = mapped_column(
+        "updatedAt", DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    occasion: Mapped["Occasion"] = relationship(back_populates="cameraFtpCredential")
+    createdBy: Mapped["User"] = relationship()

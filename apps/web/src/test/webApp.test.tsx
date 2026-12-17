@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import FaceScanSection from '@/components/FaceScanSection';
+import CameraFtpPanel from '@/components/CameraFtpPanel';
 import LiveFolderSyncPanel from '@/components/LiveFolderSyncPanel';
 import Navbar from '@/components/Navbar';
 import OccasionGroupPanel from '@/components/OccasionGroupPanel';
@@ -1964,6 +1965,27 @@ describe('Phase 2 React web UI', () => {
       failedJobs: 0,
       jobs: [],
     });
+    const ftpSpy = vi.spyOn(api.occasions, 'getFtpConfig').mockResolvedValue({
+      configured: false,
+      occasionId: 'occ-live-tabs',
+      enabled: false,
+      autoIndex: true,
+      ignoreRawFiles: true,
+      host: 'localhost',
+      port: 2121,
+      ftpEnabled: false,
+      serverRunning: false,
+      tlsSupported: false,
+      username: null,
+      password: null,
+      ftpUrl: null,
+      ingestPushUrl: 'http://localhost:8000/api/v1/ingest/ftp-push',
+      uploadedCount: 0,
+      rawSkippedCount: 0,
+      failedCount: 0,
+      lastFileName: null,
+      lastUploadAt: null,
+    });
     const presignSpy = vi
       .spyOn(api.photos, 'presignUploads')
       .mockRejectedValue(new ApiError(501, 'Not configured'));
@@ -2028,6 +2050,7 @@ describe('Phase 2 React web UI', () => {
       listSpy.mockRestore();
       albumsSpy.mockRestore();
       statusSpy.mockRestore();
+      ftpSpy.mockRestore();
       presignSpy.mockRestore();
       uploadSpy.mockRestore();
     }
@@ -2063,5 +2086,96 @@ describe('Phase 2 React web UI', () => {
     fireEvent.error(img);
     expect(screen.queryByAltText('Guest 1')).not.toBeInTheDocument();
     expect(screen.getByText('Guest 1')).toBeInTheDocument();
+  });
+
+  it('provisions, pauses, and rotates Direct Camera FTP credentials in CameraFtpPanel', async () => {
+    const getFtpSpy = vi.spyOn(api.occasions, 'getFtpConfig').mockResolvedValue({
+      configured: false,
+      occasionId: 'occ-ftp-1',
+      enabled: false,
+      autoIndex: true,
+      ignoreRawFiles: true,
+      host: 'ftp.snapshare.test',
+      port: 2121,
+      ftpEnabled: true,
+      serverRunning: true,
+      tlsSupported: false,
+      username: null,
+      password: null,
+      ftpUrl: null,
+      ingestPushUrl: 'https://api.snapshare.test/api/v1/ingest/ftp-push',
+      uploadedCount: 0,
+      rawSkippedCount: 0,
+      failedCount: 0,
+      lastFileName: null,
+      lastUploadAt: null,
+    });
+    const setupFtpSpy = vi.spyOn(api.occasions, 'setupFtp').mockResolvedValue({
+      configured: true,
+      occasionId: 'occ-ftp-1',
+      enabled: true,
+      autoIndex: true,
+      ignoreRawFiles: true,
+      host: 'ftp.snapshare.test',
+      port: 2121,
+      ftpEnabled: true,
+      serverRunning: true,
+      tlsSupported: false,
+      username: 'cam-abc123',
+      password: 'K7P9W3M2XA',
+      ftpUrl: 'ftp://ftp.snapshare.test:2121',
+      ingestPushUrl: 'https://api.snapshare.test/api/v1/ingest/ftp-push',
+      uploadedCount: 0,
+      rawSkippedCount: 0,
+      failedCount: 0,
+      lastFileName: null,
+      lastUploadAt: null,
+    });
+    const rotateSpy = vi.spyOn(api.occasions, 'rotateFtpPassword').mockResolvedValue({
+      configured: true,
+      occasionId: 'occ-ftp-1',
+      enabled: true,
+      autoIndex: true,
+      ignoreRawFiles: true,
+      host: 'ftp.snapshare.test',
+      port: 2121,
+      ftpEnabled: true,
+      serverRunning: true,
+      tlsSupported: false,
+      username: 'cam-abc123',
+      password: 'Z8Q2N4T6RM',
+      ftpUrl: 'ftp://ftp.snapshare.test:2121',
+      ingestPushUrl: 'https://api.snapshare.test/api/v1/ingest/ftp-push',
+      uploadedCount: 0,
+      rawSkippedCount: 0,
+      failedCount: 0,
+      lastFileName: null,
+      lastUploadAt: null,
+    });
+
+    const onNewPhotos = vi.fn();
+    try {
+      renderWithProviders(
+        <CameraFtpPanel occasionId="occ-ftp-1" onNewCameraPhotos={onNewPhotos} />
+      );
+
+      const enableBtn = await screen.findByRole('button', { name: /Enable Camera FTP/i });
+      fireEvent.click(enableBtn);
+
+      expect(await screen.findByTestId('camera-ftp-active')).toBeInTheDocument();
+      expect(screen.getAllByText('ftp.snapshare.test').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText('cam-abc123')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Canon/i }));
+      expect(screen.getByText(/Automatic Image Transfer/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Rotate password/i }));
+      await waitFor(() => expect(rotateSpy).toHaveBeenCalledTimes(1));
+      expect(screen.getByText('Z8Q2N4T6RM')).toBeInTheDocument();
+    } finally {
+      getFtpSpy.mockRestore();
+      setupFtpSpy.mockRestore();
+      rotateSpy.mockRestore();
+    }
   });
 });

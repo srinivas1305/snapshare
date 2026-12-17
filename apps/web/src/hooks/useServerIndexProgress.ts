@@ -21,6 +21,7 @@ export function useServerIndexProgress(
   const mediaTokenRef = useRef(mediaToken);
   const callbackRef = useRef(onCompletedOrProgressed);
   const lastIndexedCountRef = useRef<number | null>(null);
+  const lastTotalCountRef = useRef<number | null>(null);
   const wasRunningRef = useRef(false);
 
   mediaTokenRef.current = mediaToken;
@@ -34,12 +35,14 @@ export function useServerIndexProgress(
     if (!occasionId) return;
     let active = true;
     lastIndexedCountRef.current = null;
+    lastTotalCountRef.current = null;
 
     void api.faces
       .getIndexStatus(occasionId)
       .then((res) => {
         if (active) {
           lastIndexedCountRef.current = res.indexedPhotos;
+          lastTotalCountRef.current = res.totalPhotos;
           wasRunningRef.current = res.queuedJobs > 0 || res.runningJobs > 0;
           setSnapshot(res);
         }
@@ -65,15 +68,24 @@ export function useServerIndexProgress(
       try {
         const parsed = JSON.parse(event.data) as SseProgressPayload;
         const prevIndexed = lastIndexedCountRef.current;
+        const prevTotal = lastTotalCountRef.current;
         const runningNow = parsed.queuedJobs > 0 || parsed.runningJobs > 0;
         const finishedTransition = wasRunningRef.current && !runningNow;
         wasRunningRef.current = runningNow;
         lastIndexedCountRef.current = parsed.indexedPhotos;
+        lastTotalCountRef.current = parsed.totalPhotos;
         setSnapshot(parsed);
 
         const indexedAdvanced =
           prevIndexed !== null && parsed.indexedPhotos > prevIndexed;
-        if (parsed.type === 'completed' || finishedTransition || indexedAdvanced) {
+        const totalAdvanced =
+          prevTotal !== null && parsed.totalPhotos > prevTotal;
+        if (
+          parsed.type === 'completed' ||
+          finishedTransition ||
+          indexedAdvanced ||
+          totalAdvanced
+        ) {
           callbackRef.current?.();
         }
       } catch {
@@ -102,13 +114,20 @@ export function useServerIndexProgress(
         .then((res) => {
           if (cancelled) return;
           const prevIndexed = lastIndexedCountRef.current;
+          const prevTotal = lastTotalCountRef.current;
           const runningNow = res.queuedJobs > 0 || res.runningJobs > 0;
           const finished = !runningNow;
           const finishedTransition = wasRunningRef.current && finished;
           wasRunningRef.current = runningNow;
           lastIndexedCountRef.current = res.indexedPhotos;
+          lastTotalCountRef.current = res.totalPhotos;
           setSnapshot(res);
-          if (finished || finishedTransition || (prevIndexed !== null && res.indexedPhotos > prevIndexed)) {
+          if (
+            finished ||
+            finishedTransition ||
+            (prevIndexed !== null && res.indexedPhotos > prevIndexed) ||
+            (prevTotal !== null && res.totalPhotos > prevTotal)
+          ) {
             callbackRef.current?.();
           }
         })

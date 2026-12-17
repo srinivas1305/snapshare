@@ -21,6 +21,8 @@ from app.domains.circles.router import router as circles_router
 from app.domains.delivery import router as delivery_router
 from app.domains.faces import router as faces_router
 from app.domains.faces.jobs import face_index_queue
+from app.domains.ftp.router import router as ftp_router
+from app.domains.ftp.server import camera_ftp_server
 from app.domains.gallery import router as gallery_router
 from app.domains.groups import router as groups_router
 from app.domains.groups.notifications import notification_scheduler
@@ -31,11 +33,25 @@ from app.models import db_models  # noqa: F401  # Ensure all tables are register
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    """Initialize schema tables, pgvector extension, and shutdown worker queue."""
+    """Initialize schema tables, pgvector extension, and background workers."""
+    settings = get_settings()
     application.state.pgvector_ready = ensure_phase3_schema(engine)
     face_index_queue.recover_orphaned_jobs(SessionLocal)
     notification_scheduler.start()
+    if settings.ftp_enabled:
+        await camera_ftp_server.start(
+            bind_host=settings.ftp_bind_host,
+            port=settings.ftp_port,
+            public_host=settings.effective_ftp_host,
+            passive_port_min=settings.ftp_passive_port_min,
+            passive_port_max=settings.ftp_passive_port_max,
+            max_upload_bytes=settings.max_file_size_bytes,
+            tls_cert_path=settings.ftp_tls_cert_path,
+            tls_key_path=settings.ftp_tls_key_path,
+            session_factory=SessionLocal,
+        )
     yield
+    await camera_ftp_server.stop()
     notification_scheduler.shutdown()
     face_index_queue.shutdown()
 
@@ -71,6 +87,11 @@ def create_app() -> FastAPI:
             "database": "connected" if db_ok else "unreachable",
             "storage": "s3" if settings.s3_enabled else "local",
             "faceAi": "insightface-onnx" if settings.face_ai_enabled else "disabled",
+            "ftpIngest": (
+                "active"
+                if camera_ftp_server.is_running
+                else ("configured" if settings.ftp_enabled else "http-push-only")
+            ),
             "pgvector": bool(getattr(app.state, "pgvector_ready", False)),
             "version": settings.app_version,
         }
@@ -82,6 +103,7 @@ def create_app() -> FastAPI:
     app.include_router(occasions_router, prefix=api_prefix)
     app.include_router(photos_router, prefix=api_prefix)
     app.include_router(faces_router, prefix=api_prefix)
+    app.include_router(ftp_router, prefix=api_prefix)
     app.include_router(gallery_router, prefix=api_prefix)
     app.include_router(groups_router, prefix=api_prefix)
     app.include_router(circles_router, prefix=api_prefix)

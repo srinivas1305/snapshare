@@ -58,6 +58,7 @@ import {
 } from 'react-native';
 import BrandMark from '@/components/BrandMark';
 import DurationPicker from '@/components/DurationPicker';
+import CameraFtpCard from '@/components/CameraFtpCard';
 import { FaceReticleOverlay, projectFaceBoxForCover } from '@/components/FaceReticleOverlay';
 import LiveAlbumSyncCard, { type LiveAlbumSyncState } from '@/components/LiveAlbumSyncCard';
 import LocationAutocompleteField, { type MobileVenueValue } from '@/components/LocationAutocompleteField';
@@ -103,6 +104,7 @@ export default function OccasionDetailScreen() {
     syncedCount: 0,
     queuedCount: 0,
   });
+  const [cameraFtpEnabled, setCameraFtpEnabled] = useState(false);
 
   // Settings / Branding edit state
   const [editName, setEditName] = useState('');
@@ -589,6 +591,12 @@ export default function OccasionDetailScreen() {
                   </Text>
                 </View>
               )}
+              {key === 'catalog' && cameraFtpEnabled && (
+                <View style={styles.tabLivePill}>
+                  <View style={[styles.tabLiveDot, { backgroundColor: '#10b981' }]} />
+                  <Text style={styles.tabLiveTxt}>FTP</Text>
+                </View>
+              )}
             </Pressable>
           );
         })}
@@ -712,6 +720,18 @@ export default function OccasionDetailScreen() {
                 void queryClient.invalidateQueries({ queryKey: ['occasion', occasionId] });
               }
               void queryClient.invalidateQueries({ queryKey: ['index-status', occasionId] });
+            }}
+          />
+
+          <CameraFtpCard
+            occasionId={occasion.id}
+            onFtpStateChange={setCameraFtpEnabled}
+            onNewCameraPhotos={() => {
+              void Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['occasion-photos', occasionId] }),
+                queryClient.invalidateQueries({ queryKey: ['index-status', occasionId] }),
+                queryClient.invalidateQueries({ queryKey: ['occasion', occasionId] }),
+              ]);
             }}
           />
 

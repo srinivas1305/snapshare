@@ -89,6 +89,11 @@ class FaceIndexQueueManager:
             with contextlib.suppress(RuntimeError):
                 loop.call_soon_threadsafe(self._safe_put, queue, event)
 
+    def notify_catalog_changed(self, occasion_id: str, db: Session) -> None:
+        """Broadcast updated photo counts to open SSE studio subscribers immediately."""
+        snapshot = self.build_status_snapshot(db, occasion_id)
+        self._publish(occasion_id, {"type": "progress", **asdict(snapshot)})
+
     @staticmethod
     def _safe_put(queue: asyncio.Queue[dict], event: dict) -> None:
         if queue.full():

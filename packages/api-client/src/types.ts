@@ -141,6 +141,41 @@ export interface OccasionQrResponse {
   qrDataUrl: string;
 }
 
+export interface CameraFtpSetupInput {
+  enabled?: boolean;
+  autoIndex?: boolean;
+  ignoreRawFiles?: boolean;
+  rotatePassword?: boolean;
+}
+
+export interface CameraFtpUpdateInput {
+  enabled?: boolean;
+  autoIndex?: boolean;
+  ignoreRawFiles?: boolean;
+}
+
+export interface CameraFtpConfigResponse {
+  configured: boolean;
+  occasionId: string;
+  enabled: boolean;
+  autoIndex: boolean;
+  ignoreRawFiles: boolean;
+  host: string;
+  port: number;
+  ftpEnabled: boolean;
+  serverRunning: boolean;
+  tlsSupported: boolean;
+  username: string | null;
+  password: string | null;
+  ftpUrl: string | null;
+  ingestPushUrl: string;
+  uploadedCount: number;
+  rawSkippedCount: number;
+  failedCount: number;
+  lastFileName: string | null;
+  lastUploadAt: string | null;
+}
+
 export interface CollaboratorPublic {
   id: string;
   occasionId: string;

@@ -5,6 +5,9 @@ import type {
   AuthTokenResponse,
   BatchUploadResponse,
   BulkDeleteResponse,
+  CameraFtpConfigResponse,
+  CameraFtpSetupInput,
+  CameraFtpUpdateInput,
   CircleChatListResponse,
   CircleChatMessagePublic,
   CircleCreateInput,
@@ -390,6 +393,32 @@ export class SnapShareApiClient {
     removeCollaborator: (occasionId: string, collabId: string): Promise<{ removed: boolean }> =>
       this.request<{ removed: boolean }>(`/occasions/${occasionId}/collaborators/${collabId}`, {
         method: 'DELETE',
+      }),
+
+    getFtpConfig: (occasionId: string): Promise<CameraFtpConfigResponse> =>
+      this.request<CameraFtpConfigResponse>(`/occasions/${occasionId}/ftp`),
+
+    setupFtp: (
+      occasionId: string,
+      input: CameraFtpSetupInput = {}
+    ): Promise<CameraFtpConfigResponse> =>
+      this.request<CameraFtpConfigResponse>(`/occasions/${occasionId}/ftp`, {
+        method: 'POST',
+        ...this.jsonBody(input),
+      }),
+
+    updateFtp: (
+      occasionId: string,
+      input: CameraFtpUpdateInput
+    ): Promise<CameraFtpConfigResponse> =>
+      this.request<CameraFtpConfigResponse>(`/occasions/${occasionId}/ftp`, {
+        method: 'PATCH',
+        ...this.jsonBody(input),
+      }),
+
+    rotateFtpPassword: (occasionId: string): Promise<CameraFtpConfigResponse> =>
+      this.request<CameraFtpConfigResponse>(`/occasions/${occasionId}/ftp/rotate`, {
+        method: 'POST',
       }),
   };
 

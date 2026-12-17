@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -60,6 +61,16 @@ class Settings(BaseSettings):
     model_cache_dir: str = str(API_ROOT / "models_cache")
     face_index_workers: int = 2
     face_ai_enabled: bool = True
+
+    # Camera Built-in FTP/FTPS Ingest (Sony / Canon / Nikon / Fujifilm)
+    ftp_enabled: bool = False
+    ftp_bind_host: str = "0.0.0.0"
+    ftp_port: int = 2121
+    ftp_public_host: str = ""
+    ftp_passive_port_min: int = 50000
+    ftp_passive_port_max: int = 50050
+    ftp_tls_cert_path: str = ""
+    ftp_tls_key_path: str = ""
 
     @property
     def normalized_database_url(self) -> str:
@@ -123,6 +134,13 @@ class Settings(BaseSettings):
         if raw.is_absolute():
             return raw
         return (API_ROOT / raw).resolve()
+
+    @property
+    def effective_ftp_host(self) -> str:
+        if self.ftp_public_host.strip():
+            return self.ftp_public_host.strip()
+        parsed_host = urlparse(self.api_base_url).hostname
+        return parsed_host or "localhost"
 
     @property
     def resolved_model_cache_dir(self) -> Path:

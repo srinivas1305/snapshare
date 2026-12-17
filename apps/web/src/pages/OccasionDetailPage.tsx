@@ -46,6 +46,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import AnalyticsPanel from '@/components/AnalyticsPanel';
 import BrandMark from '@/components/BrandMark';
+import CameraFtpPanel from '@/components/CameraFtpPanel';
 import DurationPicker from '@/components/DurationPicker';
 import LocationAutocompleteInput, { type VenueLocationValue } from '@/components/LocationAutocompleteInput';
 import LiveFolderSyncPanel, { type LiveFolderSyncState } from '@/components/LiveFolderSyncPanel';
@@ -109,6 +110,7 @@ export default function OccasionDetailPage() {
     queuedCount: 0,
     failedCount: 0,
   });
+  const [cameraFtpEnabled, setCameraFtpEnabled] = useState(false);
   const lastClickedIdxRef = useRef<number | null>(null);
 
   // Branding & Settings form state
@@ -232,6 +234,7 @@ export default function OccasionDetailPage() {
   const handleServerIndexUpdate = useCallback(() => {
     invalidateCatalog();
     void queryClient.invalidateQueries({ queryKey: ['occasion-albums', occasionId] });
+    void queryClient.invalidateQueries({ queryKey: ['occasion-ftp', occasionId] });
   }, [invalidateCatalog, occasionId, queryClient]);
 
   const {
@@ -776,6 +779,16 @@ export default function OccasionDetailPage() {
                     : 'Live'}
                 </span>
               )}
+              {id === 'catalog' && cameraFtpEnabled && (
+                <span
+                  data-testid="catalog-tab-ftp-indicator"
+                  className="ml-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono border bg-stone-100 text-neutral-800 border-neutral-300"
+                  title="Camera Direct FTP ingest enabled"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  FTP
+                </span>
+              )}
               {badge !== undefined && badge > 0 && (
                 <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-amber-100 text-amber-900 border border-amber-200 tabular-nums">
                   {badge}
@@ -849,6 +862,11 @@ export default function OccasionDetailPage() {
 
         {activeTab === 'catalog' && (
           <>
+          <CameraFtpPanel
+            occasionId={occasion.id}
+            onNewCameraPhotos={() => invalidateCatalog()}
+            onFtpStateChange={(s) => setCameraFtpEnabled(s.enabled)}
+          />
 
           <div className="surface-card p-4 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
